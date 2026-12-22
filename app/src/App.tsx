@@ -798,18 +798,22 @@ const AppScreens = ({
       }
     });
 
-  const update = async (session: Session, chosen: ReadonlySet<string>) => {
-    // A change still building may yet put the previous choice back (it never rejects): build from what it leaves stored.
+  const update = async (
+    session: Session,
+    chosen: ReadonlySet<string>,
+  ): Promise<void> => {
+    // A change still building may yet put the previous choice back (it never rejects): build from what it leaves stored. Read again until no
+    // newer change has started meanwhile (a queued one starts as the one before it ends).
     let ids = chosen;
-    // Awaited until no newer one has started: a queued change starts as the one before it ends.
-    for (let seen = null; seen !== changing.current;) {
+    let seen: typeof changing.current;
+    do {
       seen = changing.current;
       await seen;
-    }
-    const after = await selection
-      .load(session.server.id.value, session.userId.value)
-      .catch(() => null);
-    if (after?.kind === "chosen") ids = after.ids;
+      const after = await selection
+        .load(session.server.id.value, session.userId.value)
+        .catch(() => null);
+      if (after?.kind === "chosen") ids = after.ids;
+    } while (seen !== changing.current);
     // Signed out while that was awaited: another session's loads are not to be touched.
     if (holder.current() !== session) return;
     // The launch's refresh still out is older than this: neither swapped in nor stored.
@@ -817,17 +821,15 @@ const AppScreens = ({
     const mine = ++newestBuild.current;
     const wanted = () => newestBuild.current === mine;
     const held = () => mounted.current && holder.current() === session;
-    const say = (line: string | null) => {
-      if (held()) {
-        setUpdateStatus(line === null ? null : { session, line });
-      }
+    const say = (line: string) => {
+      if (held()) setUpdateStatus({ session, line });
     };
     const source = serverSourceFor(session, ids);
     try {
       const result = await buildBehind(source, () => held() && wanted());
       if (!held()) return;
-      // A library change overtook this one.
-      if (!wanted()) say(null);
+      // A library or channel change overtook this one: run again after it, so the press still gets its answer.
+      if (!wanted()) return update(session, ids);
       else if (result === null) say(updateFailedLine(null));
       else if (result.kind === "failure") {
         // A refused token signs out, as for any load.
@@ -845,7 +847,8 @@ const AppScreens = ({
       }
     } catch {
       // No detail: a thrown value could hold something that must not be shown.
-      say(wanted() ? updateFailedLine(null) : null);
+      if (!wanted()) return update(session, ids);
+      say(updateFailedLine(null));
     }
   };
 

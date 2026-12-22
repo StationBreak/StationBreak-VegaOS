@@ -2065,7 +2065,7 @@ describe("App launch", () => {
           act(() => tree.unmount());
         });
 
-        it("a change made while an update is out wins: the update's older lineup is dropped, and its line with it", async () => {
+        it("a change made while an update is out wins: the update's build is stopped, then run again from what the change left", async () => {
           const tree = await live();
           await act(async () => mockLive.props?.onUpdate?.());
           await startLoads();
@@ -2076,9 +2076,34 @@ describe("App launch", () => {
           expect(mockLoads[2].wanted?.()).toBe(true);
           await act(async () => mockLoads[2].settle(built(5n)));
           await act(async () => mockPanel.props.onDone());
+          mockSelection.load.mockResolvedValue({ kind: "chosen", ids: BOTH });
           await act(async () => mockLoads[1].settle(built(9n)));
+          await startLoads();
           expect(mockLive.props?.run?.nowMs).toBe(5n);
-          expect(mockLive.props?.updateLine).toBeNull();
+          expect(mockLive.props?.updateLine).toBe("Updating…");
+          expect(mockLoads[3].chosen).toEqual(BOTH);
+          await act(async () => mockLoads[3].settle(built(11n)));
+          expect(mockLive.props?.run?.nowMs).toBe(11n);
+          act(() => tree.unmount());
+        });
+
+        it("Update pressed while a change is building waits for it, and builds from what a failed one puts back", async () => {
+          const tree = await asked();
+          await ticked();
+          await act(async () => mockPanel.props.onDone());
+          await act(async () => mockLive.props?.onUpdate?.());
+          await startLoads();
+          // Only the change's own load so far.
+          expect(mockLoads).toHaveLength(2);
+          await act(async () =>
+            mockLoads[1].settle({
+              kind: "failure",
+              error: { kind: "Timeout", causes: [] },
+            }),
+          );
+          await startLoads();
+          expect(mockLoads).toHaveLength(3);
+          expect(mockLoads[2].chosen).toBe(CHOSEN_IDS);
           act(() => tree.unmount());
         });
 
@@ -2351,8 +2376,10 @@ describe("App launch", () => {
           await act(async () => {
             mockLoads[1].settle(built(9n));
           });
+          await startLoads();
           expect(mockLive.props?.run?.nowMs).not.toBe(9n);
-          expect(mockLive.props?.updateLine).toBeNull();
+          expect(mockLive.props?.updateLine).toBe("Updating…");
+          expect(mockLoads).toHaveLength(3);
           act(() => tree.unmount());
         });
 
@@ -2363,6 +2390,14 @@ describe("App launch", () => {
             mockLive.props?.onUpdate?.();
           });
           await startLoads();
+          expect(mockLoads).toHaveLength(2);
+          act(() => tree.unmount());
+        });
+
+        it("a second press while an update is building starts nothing", async () => {
+          const tree = await live();
+          await update();
+          await update();
           expect(mockLoads).toHaveLength(2);
           act(() => tree.unmount());
         });

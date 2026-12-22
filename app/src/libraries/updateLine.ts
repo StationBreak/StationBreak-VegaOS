@@ -6,7 +6,7 @@ import { formatClock } from "../guide/guideDetails";
 // so a failure always leaves the lineup that was playing, which is the Fire's "Nothing changed.".
 
 /** Why an update did not finish: the listing's or the build's error, "gone" (none of the chosen libraries is on the server any more), or a throw. */
-export type UpdateWhy = MediaServerError | "gone" | null;
+type UpdateWhy = MediaServerError | "gone" | null;
 
 // Fire's classification (`MediaServerError.toSyncFailure`, data/library FirstSyncEngine.kt at 94c4c413): a refused sign-in, the network kinds, and
 // everything else (forbidden, not found, an unsupported version, ...) as "the server had a problem".
