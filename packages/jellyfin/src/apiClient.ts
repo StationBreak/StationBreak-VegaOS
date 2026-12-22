@@ -22,7 +22,11 @@ import { buildAuthHeader } from "./authHeader";
 import { fromStatus, mapTransportFailure } from "./errorMapper";
 import { sameOrigin } from "./origin";
 import type { Probe } from "./probe";
-import type { RawResponse, RawTransport } from "./rawTransport";
+import {
+  finalUrlReport,
+  type RawResponse,
+  type RawTransport,
+} from "./rawTransport";
 
 /** The most of an answer that is read (1 MiB): more is a server error, never a memory problem. */
 export const MAX_BODY_BYTES = 1 << 20;
@@ -631,10 +635,13 @@ export class ApiClient {
    */
   private answeredElsewhere(url: string, answer: RawResponse): boolean {
     if (answer.kind === "failure") return false;
-    if (answer.finalUrl === undefined) {
+    const reported = finalUrlReport(answer.finalUrl);
+    // Unreported is a failure on a following transport (unlike the probe, where it means "use current").
+    if (reported.kind === "unreported") {
       return this.transport.refusesRedirects !== true;
     }
-    return answer.finalUrl === null || !sameOrigin(url, answer.finalUrl);
+    // Origin only: a same-origin redirect to a different path is accepted by design.
+    return reported.kind === "unbelieved" || !sameOrigin(url, reported.url);
   }
 
   private async send(
