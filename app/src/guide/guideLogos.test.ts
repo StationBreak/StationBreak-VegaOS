@@ -7,12 +7,27 @@ import {
   type MediaServer,
   type Session,
 } from "@stationbreak/core";
+import { base64FromBytes } from "../keystore/blobCodec";
 import { createGuideLogos, LOGO_CACHE_CAP, LOGO_HEIGHT_PX } from "./guideLogos";
 
 // The guide's logos: fetched with the signed-in session, kept per account, and never handed to another. Synthetic ids and bytes.
 
-const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
-const PNG_URI = "data:image/png;base64,iVBORwECAw==";
+// A PNG's signature and IHDR, claiming `width` x `height`: all the logos read of it.
+const png = (width: number, height: number): Uint8Array => {
+  const bytes = new Uint8Array(24);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13]);
+  bytes.set([0x49, 0x48, 0x44, 0x52], 12);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  return bytes;
+};
+const PNG = png(400, 150);
+const PNG_LOGO = {
+  uri: `data:image/png;base64,${base64FromBytes(PNG)}`,
+  width: 400,
+  height: 150,
+};
 const logo = (n: number): ItemLogo => ({
   owner: itemId(`0123456789abcdef0123456789abc${String(n).padStart(3, "0")}`),
   tag: `tag${n}`,
@@ -67,9 +82,9 @@ describe("createGuideLogos", () => {
     expect(t.logos.cached(logo(1))).toBeNull();
     const pending = t.logos.load(logo(1));
     t.flush();
-    expect(await pending).toBe(PNG_URI);
-    expect(t.logos.cached(logo(1))).toBe(PNG_URI);
-    expect(await t.logos.load(logo(1))).toBe(PNG_URI);
+    expect(await pending).toEqual(PNG_LOGO);
+    expect(t.logos.cached(logo(1))).toEqual(PNG_LOGO);
+    expect(await t.logos.load(logo(1))).toEqual(PNG_LOGO);
     expect(t.asked).toHaveLength(1);
   });
 
@@ -78,8 +93,8 @@ describe("createGuideLogos", () => {
     const a = t.logos.load(logo(1));
     const b = t.logos.load(logo(1));
     t.flush();
-    expect(await a).toBe(PNG_URI);
-    expect(await b).toBe(PNG_URI);
+    expect(await a).toEqual(PNG_LOGO);
+    expect(await b).toEqual(PNG_LOGO);
     expect(t.asked).toHaveLength(1);
   });
 
@@ -99,8 +114,26 @@ describe("createGuideLogos", () => {
     t.set("bytes");
     const again = t.logos.load(logo(1));
     t.flush();
-    expect(await again).toBe(PNG_URI);
+    expect(await again).toEqual(PNG_LOGO);
     expect(t.asked).toHaveLength(4);
+  });
+
+  test("a picture that claims more than a logo is, or states no size, is not drawn", async () => {
+    for (const bytes of [
+      png(4096, 100),
+      png(100, 600),
+      png(2048, 500),
+      png(0, 10),
+      png(400, 150).slice(0, 20),
+    ]) {
+      const server: Pick<MediaServer, "logo"> = {
+        logo: () => Promise.resolve(ok(bytes)),
+      };
+      const logos = createGuideLogos(server, {
+        current: () => session("u1"),
+      });
+      expect(await logos.load(logo(1))).toBeNull();
+    }
   });
 
   test("another account never sees a logo the first fetched", async () => {
@@ -134,12 +167,12 @@ describe("createGuideLogos", () => {
       await p;
     }
     // Using the first makes the second the oldest.
-    expect(t.logos.cached(logo(0))).toBe(PNG_URI);
+    expect(t.logos.cached(logo(0))).toEqual(PNG_LOGO);
     const extra = t.logos.load(logo(LOGO_CACHE_CAP));
     t.flush();
     await extra;
-    expect(t.logos.cached(logo(0))).toBe(PNG_URI);
+    expect(t.logos.cached(logo(0))).toEqual(PNG_LOGO);
     expect(t.logos.cached(logo(1))).toBeNull();
-    expect(t.logos.cached(logo(LOGO_CACHE_CAP))).toBe(PNG_URI);
+    expect(t.logos.cached(logo(LOGO_CACHE_CAP))).toEqual(PNG_LOGO);
   });
 });

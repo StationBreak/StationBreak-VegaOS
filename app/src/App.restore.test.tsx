@@ -1433,6 +1433,41 @@ describe("App launch", () => {
       });
     });
 
+    // No picker between the sign-in and the lineup, so no Continue either.
+    it("a first-run sign-in with a stored selection leaves no step line for a picker opened later", async () => {
+      mockRestore.mockResolvedValue({ kind: "signedOut", address: null });
+      const tree = await mount(<App />);
+      await act(async () => {
+        mockSignInRenders.props.onFirstRun?.(true);
+      });
+      await act(async () => {
+        mockHolder.current.set(SESSION);
+      });
+      await startLoads();
+      expect(mockLibraries.count).toBe(0);
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "ok",
+          value: {
+            counts: { selectionEmpty: true, listedLibraries: 2 },
+            channels: [],
+            source: "server",
+            nowMs: 0n,
+          },
+        });
+      });
+      await act(async () => {
+        tree.root
+          .find(
+            (n) =>
+              n.props["aria-label"] === "Choose libraries" && n.props.onPress,
+          )
+          .props.onPress();
+      });
+      expect(mockLibraries.props.showStep).toBe(false);
+      act(() => tree.unmount());
+    });
+
     describe("Back from the first-run or sign-in picker (Fire: Signed in as)", () => {
       const picker = async () => {
         mockSelection.load.mockResolvedValue({ kind: "none" });

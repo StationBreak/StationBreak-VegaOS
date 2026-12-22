@@ -769,6 +769,8 @@ const AppScreens = ({
     restore?: { readonly run: LineupResult },
   ) => {
     const mine = ++loadId.current;
+    // Setup is done: a picker opened later has no step line (Fire: a new route, `firstRun` false).
+    setFirstRun(false);
     // This load is still wanted (mounted, not replaced); `current` also says it has not been given up by the watchdog, which takes effect at
     // once (before any await), so whatever the load settles afterwards is ignored and only the watchdog's own restore goes on.
     let gaveUp = false;
@@ -1174,11 +1176,9 @@ const AppScreens = ({
           )
         }
         showStep={firstRun}
-        onFinished={(ids, collections) => {
-          // Setup is done: a picker opened later has no step line (Fire: a new route, `firstRun` false).
-          setFirstRun(false);
-          load(serverSourceFor(held, ids, collections));
-        }}
+        onFinished={(ids, collections) =>
+          load(serverSourceFor(held, ids, collections))
+        }
         // A refused session: signed out (cleared), and sign-in says why (the Fire app routes back through launch).
         onSessionLost={refuse}
         onBack={() => setScreen({ kind: "signedIn" })}

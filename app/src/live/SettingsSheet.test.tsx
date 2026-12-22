@@ -1,8 +1,9 @@
 import React from "react";
-import { BackHandler } from "react-native";
+import { BackHandler, Dimensions, StyleSheet } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { SettingsSheet } from "./SettingsSheet";
-import type { FamilyView } from "./settingsSheet";
+import { LOCKED_NOTE, type FamilyView } from "./settingsSheet";
+import { scaleFor } from "../layout/designScale";
 import { leftPanelStyle } from "../layout/fitLayout";
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import { safeInsets } from "../layout/screenFit";
@@ -87,6 +88,28 @@ describe("SettingsSheet", () => {
     // The first row is a choice: Fire's hint row is "◂ ▸ Change", "OK Next", "Back Close".
     expect(hintLine(tree)).toBe("Left or right Change   OK Next   Back Close");
     expect(t).toContain("\u25C2 \u25B8");
+  });
+
+  it("draws the title, flags and locked note in Fire's type (two design pixels to its dp)", () => {
+    const { tree } = mount({ family: { known: false } as FamilyView });
+    const s = scaleFor(Dimensions.get("window").width);
+    const styleOf = (words: string) =>
+      StyleSheet.flatten(
+        // The locked note shows under several rows: the first stands for all.
+        tree.root.findAll(
+          (n) =>
+            (n.type as unknown) === "Text" && n.children.join("") === words,
+        )[0].props.style,
+      );
+    expect(styleOf("Settings")).toMatchObject({
+      fontSize: s(48),
+      fontFamily: "Manrope-SemiBold",
+    });
+    expect(styleOf("PICTURE")).toMatchObject({
+      fontSize: s(20),
+      fontFamily: "SpaceMono-Bold",
+    });
+    expect(styleOf(LOCKED_NOTE)).toMatchObject({ fontSize: s(28) });
   });
 
   it("hint row follows the row under the D-pad: a link says Open, Update library Update, Sign out Sign out", () => {

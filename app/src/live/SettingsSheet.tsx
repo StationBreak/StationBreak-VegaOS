@@ -4,6 +4,8 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { KeyCap, KeyHintRow } from "../layout/KeyHintRow";
 import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
+import { teletype } from "../stan/stanStyle";
+import { TELETYPE_TRACKING } from "../guide/MetaRow";
 import { traceFields } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
 import { leftPanelStyle } from "../layout/fitLayout";
@@ -439,7 +441,9 @@ export function SettingsSheet({
             choice={choiceValues[row]}
             styles={styles}
           />
-          <KeyHintRow pairs={hintsOf(row, family)} />
+          <View style={styles.hints}>
+            <KeyHintRow pairs={hintsOf(row, family)} />
+          </View>
         </View>
       </View>
     </View>
@@ -537,19 +541,29 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       ...leftPanelStyle(s, insets),
       backgroundColor: colors.sheet,
     },
-    title: { color: colors.textPrimary, fontSize: s(44), ...guideText("700") },
+    // Sizes and spacing are Fire's (`SheetMeasures`, GuideSettingsSheet.kt), two design pixels to the dp. The gap under the title is padding,
+    // so the title's measured height (`rowsHeightFor`) includes it.
+    title: {
+      color: colors.textPrimary,
+      fontSize: s(48),
+      lineHeight: s(48),
+      paddingHorizontal: s(20),
+      paddingBottom: s(8),
+      ...guideText("600"),
+    },
     flag: {
-      color: colors.sectionFlag,
-      fontSize: s(22),
-      letterSpacing: s(2),
-      marginTop: s(32),
+      ...teletype(s(20), TELETYPE_TRACKING, colors.sectionFlag),
+      paddingHorizontal: s(20),
+      marginTop: s(8),
     },
     row: {
       flexDirection: "row",
       alignItems: "center",
-      paddingVertical: s(14),
-      paddingHorizontal: s(20),
-      marginTop: s(8),
+      minHeight: s(68),
+      // Fire's 12 and 20, less the ring: React Native's border takes room, Compose's does not.
+      paddingVertical: s(9),
+      paddingHorizontal: s(17),
+      marginTop: s(4),
       borderWidth: s(3),
       borderColor: "transparent",
       borderRadius: s(8),
@@ -558,20 +572,21 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     // beside "Stand-by card" runs onto a second line, never into the value or off the sheet). A gap keeps them apart.
     label: {
       flex: 1,
-      marginRight: s(16),
+      marginRight: s(24),
       color: colors.textPrimary,
       fontSize: s(32),
-      ...guideText("600"),
+      lineHeight: s(38),
+      ...guideText("500"),
     },
     // The value and the link's chevron keep their size and sit at the right.
     value: {
       flexShrink: 0,
       color: colors.textSecondary,
       fontSize: s(32),
-      ...guideText("600"),
+      ...guideText("500"),
     },
     // Fire `PipSize` 8 dp, `PipGap` 4 dp, `PipStroke` 1.5 dp, `ValueGap` 12 dp (design pixels at density 2).
-    pips: { flexDirection: "row", alignItems: "center", marginLeft: s(24) },
+    pips: { flexDirection: "row", alignItems: "center", marginLeft: s(16) },
     pip: {
       width: s(16),
       height: s(16),
@@ -597,14 +612,16 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     // Fire `LockedNote`: one caption line under a row Family Mode has switched off.
     note: {
       color: colors.textSecondary,
-      fontSize: s(24),
+      fontSize: s(28),
+      lineHeight: s(34),
+      marginTop: s(4),
       paddingHorizontal: s(20),
     },
     chevron: {
       flexShrink: 0,
       color: colors.textPrimary,
-      fontSize: s(32),
-      ...guideText("600"),
+      fontSize: s(40),
+      ...guideText("500"),
     },
     // Fire `INERT_ALPHA`: a row Family Mode has switched off is drawn dimmer.
     inert: { opacity: 0.55 },
@@ -618,14 +635,15 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     fadeBottom: { position: "absolute", left: 0, right: 0, bottom: 0 },
     fadeStrip: { height: s(FADE_STRIP), backgroundColor: colors.sheet },
     // The content takes its own height (not the window's) and is moved by `translateY`.
-    content: { position: "absolute", left: 0, right: 0, top: 0 },
+    content: { position: "absolute", left: 0, right: 0, top: 0, gap: s(4) },
     // The well and the hint row sit together at the foot of the sheet. The well reserves two lines (Fire `RESERVED_LINES`).
-    bottom: { flexShrink: 0 },
-    well: { minHeight: s(80), paddingHorizontal: s(20) },
+    bottom: { flexShrink: 0, paddingTop: s(8) },
+    well: { minHeight: s(76), paddingHorizontal: s(20), marginBottom: s(8) },
+    hints: { paddingLeft: s(20) },
     wellText: {
       color: colors.textSecondary,
       fontSize: s(32),
-      lineHeight: s(40),
+      lineHeight: s(38),
     },
   });
 }
