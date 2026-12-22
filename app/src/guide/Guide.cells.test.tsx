@@ -80,11 +80,15 @@ function mount(
   items: readonly [number, number, string | null][],
   now = 0,
   theme: GuideTheme = "dark",
+  channels = 1,
 ) {
-  const base = dayOf(1, items);
-  const days = [
-    { ...base, channel: { ...base.channel, source: { kind: "custom" } } },
-  ] as unknown as React.ComponentProps<typeof Guide>["days"];
+  const days = Array.from({ length: channels }, (_, i) => {
+    const base = dayOf(i + 1, items);
+    return {
+      ...base,
+      channel: { ...base.channel, source: { kind: "custom" } },
+    };
+  }) as unknown as React.ComponentProps<typeof Guide>["days"];
   let tree!: ReactTestRenderer;
   act(() => {
     tree = create(
@@ -618,6 +622,54 @@ describe("the focus fade", () => {
     expect(fades.map((f) => f.to)).toContain(1);
     // The new cell starts clear of the fill.
     expect(opacity(tree)).toContain(0);
+  });
+
+  it("fills the cell of a row brought in by a scroll at once", () => {
+    const tree = mount(ROW, 0, "dark", 12);
+    const first = () =>
+      tree.root.findAll((n) =>
+        String(n.props.accessibilityLabel).startsWith("1 Channel"),
+      ).length;
+    let moves = 0;
+    while (first() > 0 && moves < 12) {
+      finish();
+      fades = [];
+      press("down");
+      moves += 1;
+      // The cell reached is the lower of the two: clear inside the rows on show.
+      if (first() > 0) {
+        expect(opacity(tree)[1]).toBe(0);
+      }
+    }
+    expect(first()).toBe(0);
+    expect(moves).toBeGreaterThan(1);
+    expect(opacity(tree)[1]).toBe(1);
+  });
+
+  it("fades back in a cell the focus returns to mid-fade, and keeps its fill", () => {
+    const tree = mount(ROW);
+    fades = [];
+    press("right");
+    const interrupted = [...fades];
+    press("left");
+    expect(interrupted.every((f) => f.stopped)).toBe(true);
+    expect(
+      fades
+        .slice(2)
+        .map((f) => f.to)
+        .sort(),
+    ).toEqual([0, 1]);
+    finish();
+    expect(lit(tree)).toHaveLength(1);
+    const selected = tree.root.findAll(
+      (n) =>
+        (n.type as unknown) === "View" && n.props["aria-selected"] === true,
+    );
+    expect(selected).toHaveLength(1);
+    expect(selected[0]!.props.accessibilityLabel).toMatch(/^Series A/);
+    expect(
+      selected[0]!.findAll((n) => n.props.testID === "guide-cell-focus"),
+    ).not.toHaveLength(0);
   });
 
   it("draws no fill on any cell while the menu is open", () => {

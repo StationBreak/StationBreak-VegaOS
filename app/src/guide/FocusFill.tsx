@@ -2,9 +2,9 @@
 import React, { useEffect, useRef } from "react";
 import { Animated, Easing, type ViewStyle } from "react-native";
 
-// The focus fill of a programme cell, faded in and out (Fire `guideFocusMotion`, ui/GuideChrome.kt: 160 ms ease-out). Only the cell that has
-// the focus and the one it just left mount this, so a D-pad move animates two cells and no others. It is an overlay, not a change of the card's
-// colour, so the fade runs on the native driver.
+// The focus fill of a programme cell, faded in and out (Fire `guideFocusMotion`, ui/GuideChrome.kt: 160 ms ease-out). Only the cell with the focus and the
+// cells it has left that are still fading (several on a fast hold, as in Fire) mount this, so no other cell animates. It is an overlay, not a
+// change of the card's colour, so the fade runs on the native driver.
 
 const FOCUS_FADE_MS = 160;
 /** Compose's `EaseOut`. */

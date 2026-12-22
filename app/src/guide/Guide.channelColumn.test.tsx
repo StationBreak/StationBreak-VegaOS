@@ -151,6 +151,22 @@ describe("the guide's channel column", () => {
     expect(part(tree, 1, "guide-tile-focus")).toBeNull();
   });
 
+  it("drops the tile's focus line, number and outline while the menu is open", () => {
+    const tree = mount(null);
+    const marks = () => [
+      part(tree, 1, "guide-tile-line")?.borderColor,
+      numberStyle(tree, 1).color,
+      part(tree, 1, "guide-tile-focus") === null,
+    ];
+    press("menu");
+    expect(marks()).toEqual([C.line, C.textSecondary, true]);
+    press("menu");
+    press("left");
+    expect(marks()).toEqual([C.keyCapStroke, C.textPrimary, false]);
+    press("menu");
+    expect(marks()).toEqual([C.line, C.textSecondary, true]);
+  });
+
   it("gives the tile a 2 dp accent outline, and no fill, with focus on the column", () => {
     const tree = mount(null);
     press("left");
