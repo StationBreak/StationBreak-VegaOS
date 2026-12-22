@@ -1,6 +1,9 @@
 import {
   cellBox,
   COMPACT_BELOW,
+  FOCUS_BORDER,
+  ROW_GAP,
+  ROW_HEIGHT,
   SECOND_LINE_FONT,
   secondLineOf,
   timeX,
@@ -222,8 +225,8 @@ function layoutFor(width: number, insets: Insets, fontScale: number): Layout {
     channelWidth,
     // The grid keeps to the safe area of the viewer's screen fit at both sides.
     gridWidth: width - insets.left - insets.right - channelWidth,
-    rowHeight: s(88),
-    twoLines: twoLinesFit(fontScale, 88),
+    rowHeight: s(ROW_HEIGHT),
+    twoLines: twoLinesFit(fontScale),
   };
 }
 
@@ -390,7 +393,7 @@ function CellView(props: {
         );
   // A slate and a break are plates.
   const plate = cell.kind === "slate" || cell.kind === "break";
-  const border = focused ? s(6) : s(1);
+  const border = focused ? s(FOCUS_BORDER) : s(1);
   // An arrow where the cell carries on past the edge of what is shown, so it is not mistaken for a short cell.
   const before = cell.startMs < viewportStartMs ? "◀ " : "";
   const after = cell.endMs > viewportStartMs + spanMs ? " ▶" : "";
@@ -401,7 +404,7 @@ function CellView(props: {
         {
           left,
           width,
-          height: rowHeight - s(8),
+          height: rowHeight - s(ROW_GAP),
           borderRadius: s(8),
           borderWidth: border,
           // 12 dp from the cell's edge to its text, focused or not (Fire `TextStart`, `TextEnd`).
@@ -419,6 +422,7 @@ function CellView(props: {
         numberOfLines={1}
         style={{
           fontSize: s(TITLE_FONT),
+          lineHeight: s(TITLE_FONT),
           // One weight focused or not, so a move does not lay the title out again.
           ...guideText(plate ? "600" : "500"),
           color: focused
@@ -437,6 +441,7 @@ function CellView(props: {
           numberOfLines={1}
           style={{
             fontSize: s(SECOND_LINE_FONT),
+            lineHeight: s(SECOND_LINE_FONT),
             color: focused ? palette.focusDim : palette.dim,
           }}
         >

@@ -179,16 +179,35 @@ describe("an episode cell's second line", () => {
   });
 
   it("goes by the cell's whole length, not what the page shows of it", () => {
+    // 10 of the narrow cell's 45 minutes are on the page.
     const tree = mount([
-      [0, 95, "film"],
-      [95, 140, "narrow"],
+      [0, 80, "film"],
+      [80, 125, "narrow"],
     ]);
-    act(() => mockKeys({ eventType: "right", eventKeyAction: 0 }));
     expect(cellText(tree, "S4 E5")).toBeDefined();
   });
 
-  it("is dropped when two lines do not fit the row at a large font scale", () => {
-    mockFontScale = 1.6;
+  it.each([1, 1.1])(
+    "fits both lines, each as tall as its size, in the focused cell at font scale %s",
+    (scale) => {
+      mockFontScale = scale;
+      const tree = mount(ROW);
+      const lines = ["Series A", "S1 E2"].map((t) =>
+        styleOf(cellText(tree, t)!),
+      );
+      for (const line of lines) expect(line.lineHeight).toBe(line.fontSize);
+      const cell = cellOf(tree, "Series A");
+      expect(cell.borderWidth).toBe(6);
+      expect(
+        lines.reduce((sum, l) => sum + (l.lineHeight as number) * scale, 0),
+      ).toBeLessThanOrEqual(
+        (cell.height as number) - 2 * (cell.borderWidth as number),
+      );
+    },
+  );
+
+  it.each([1.3, 1.6])("is dropped at font scale %s", (scale) => {
+    mockFontScale = scale;
     const tree = mount(ROW);
     expect(cellText(tree, "Series A")).toBeDefined();
     expect(cellText(tree, "S1 E2")).toBeUndefined();
