@@ -105,6 +105,7 @@ describe("the next day arriving", () => {
     expect(moved).toBeDefined();
     expect(moved).not.toBe(RUN.channels[0].number);
     onTune.mockClear();
+    act(() => mockKeys?.({ eventType: "select", eventKeyAction: 1 }));
     // The next day lands (a new array makes a new model), then the viewer selects again.
     act(() => tree.update(<Guide {...base} nextDays={[...RUN.days]} />));
     act(() => mockKeys?.({ eventType: "select", eventKeyAction: 0 }));

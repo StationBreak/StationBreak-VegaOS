@@ -62,8 +62,14 @@ function onChannel(
   return tree;
 }
 
-const press = (eventType: string) =>
+const down = (eventType: string) =>
   act(() => mockKeys?.({ eventType, eventKeyAction: 0 }));
+
+/** A whole press: down, then release. */
+const press = (eventType: string) => {
+  down(eventType);
+  act(() => mockKeys?.({ eventType, eventKeyAction: 1 }));
+};
 
 const texts = (tree: ReactTestRenderer) =>
   tree.root
@@ -196,11 +202,22 @@ describe("Guide channel column OK", () => {
 
   it("opens the About sheet, not the channel; Back returns to the column", () => {
     const onTune = jest.fn();
+    let backPress: () => boolean = () => false;
+    jest
+      .spyOn(ReactNative.BackHandler, "addEventListener")
+      .mockImplementation((_event, handler) => {
+        backPress = handler as () => boolean;
+        return { remove: jest.fn() } as unknown as ReturnType<
+          typeof ReactNative.BackHandler.addEventListener
+        >;
+      });
     const tree = onChannel(source, { onTune });
     press("select");
     expect(onTune).not.toHaveBeenCalled();
     expect(texts(tree)).toEqual(expect.arrayContaining(["Watch", BACK]));
-    press("menu");
+    act(() => {
+      backPress();
+    });
     expect(texts(tree)).not.toContain(BACK);
     expect(hintLine(tree)).toContain("About this channel");
   });
@@ -215,6 +232,24 @@ describe("Guide channel column OK", () => {
     press("select");
     expect(onTune).toHaveBeenCalledWith(40);
     expect(texts(tree)).not.toContain(BACK);
+  });
+
+  it.each([
+    ["on the column", []],
+    ["on the menu's About", ["menu"]],
+  ])("a held OK %s opens the sheet and does not Watch", (_where, before) => {
+    const onTune = jest.fn();
+    const tree = onChannel(source, { onTune });
+    before.forEach(press);
+    down("select");
+    down("select");
+    down("select");
+    expect(onTune).not.toHaveBeenCalled();
+    expect(texts(tree)).toContain(BACK);
+    // Released and pressed again, it watches.
+    act(() => mockKeys?.({ eventType: "select", eventKeyAction: 1 }));
+    press("select");
+    expect(onTune).toHaveBeenCalledTimes(1);
   });
 
   it("does nothing with Family Mode on, and offers no OK", () => {
@@ -244,9 +279,9 @@ describe("Guide first cell's Left hint", () => {
   });
 
   it("says nothing of it with Family Mode on", () => {
+    // Right from the column is back on the row's first cell, where only Family Mode keeps the pair away.
     const tree = onChannel(undefined, FAMILY_MODE);
     press("right");
-    expect(hintLine(tree)).toContain("OK Watch");
-    expect(hintLine(tree)).not.toContain(PAIR);
+    expect(hintLine(tree)).toBe("OK Watch   Back Open the menu");
   });
 });

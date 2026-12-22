@@ -727,7 +727,8 @@ export function Guide(props: GuideProps) {
   const latestCtx = useRef(ctx);
   latestCtx.current = ctx;
 
-  // The focused channel's properties sheet is open over the menu (Fire `ChannelPropertiesSheet`): it has the keys until Back.
+  // The focused channel's properties sheet, open over the menu or the channel column (Fire `ChannelPropertiesSheet`): it has the keys until
+  // OK (Watch) or Back.
   const [aboutRow, setAboutRow] = useState<GuideRow | null>(null);
   const aboutShown = useRef<GuideRow | null>(null);
   aboutShown.current = aboutRow;
@@ -800,6 +801,8 @@ export function Guide(props: GuideProps) {
   }, []);
 
   // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1).
+  // The key last pressed and not yet released. Vega's event has no repeat count, so a press of it again is its repeat (`LiveScreen`'s rule).
+  const keyDown = useRef<string | null>(null);
   useTVEventHandler(
     unlessOpening((event) => {
       // Debug builds only (the literal `__DEV__`, so a release bundle folds this away): a key the guide gives no meaning asks for the
@@ -828,7 +831,14 @@ export function Guide(props: GuideProps) {
         return;
       }
       const key = keyOf(event.eventType);
-      if (key !== null && key !== "back" && event.eventKeyAction !== 1) {
+      if (event.eventKeyAction === 1) {
+        if (keyDown.current === event.eventType) keyDown.current = null;
+        return;
+      }
+      const repeat = keyDown.current === event.eventType;
+      keyDown.current = event.eventType;
+      // OK acts once per press, never on its repeats (Fire `remoteKeyToAct`): a held one would open About and Watch at once.
+      if (key !== null && key !== "back" && !(key === "select" && repeat)) {
         setNote(false);
         press(key);
       }
