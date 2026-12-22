@@ -7,10 +7,13 @@ import {
   ROW_HEIGHT,
   SECOND_LINE_FONT,
   secondLineOf,
+  TEXT_INSET,
   timeX,
   TITLE_FONT,
   twoLinesFit,
 } from "./guideCells";
+import { RunLabel } from "./RunLabel";
+import { useRowRuns } from "./useRowRuns";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import { addBackListener, unlessOpening } from "../stan/openingGate";
 import React, {
@@ -392,12 +395,14 @@ function CellView(props: {
   nowMs: number;
   layout: Layout;
   wording: PanelWording;
+  /** In a run of short programmes: the run's label writes the title, and the cell only while focused. */
+  inRun: boolean;
 }) {
   const palette = useGuidePalette();
   const styles = useThemedStyles(stylesFor);
   const { cell, focused, originMs, viewportStartMs, spanMs, layout, wording } =
     props;
-  const { nowMs } = props;
+  const { nowMs, inRun } = props;
   const { s, gridWidth, rowHeight } = layout;
   const { left, width, compact } = cellBox(
     cell.startMs,
@@ -407,16 +412,17 @@ function CellView(props: {
     gridWidth,
     s,
   );
-  const label = compact
-    ? ""
-    : cell.kind === "slate"
-      ? // The Fire draws a slate on the grid as the "OFF THE AIR" plate and says when it ends in the panel (`CellLabels.kt`).
-        wording.offTheAirWord
-        ? wordsOf(wording).offAir.toUpperCase()
-        : `Off air until ${formatClock(cell.endMs)}`
-      : cell.kind === "break"
-        ? STATION_BREAK.toUpperCase()
-        : (cell.title ?? wordsOf(wording).removed);
+  const label =
+    compact || (inRun && !focused)
+      ? ""
+      : cell.kind === "slate"
+        ? // The Fire draws a slate on the grid as the "OFF THE AIR" plate and says when it ends in the panel (`CellLabels.kt`).
+          wording.offTheAirWord
+          ? wordsOf(wording).offAir.toUpperCase()
+          : `Off air until ${formatClock(cell.endMs)}`
+        : cell.kind === "break"
+          ? STATION_BREAK.toUpperCase()
+          : (cell.title ?? wordsOf(wording).removed);
   const second =
     compact || !layout.twoLines
       ? null
@@ -442,6 +448,9 @@ function CellView(props: {
   const onAir = !plate && cell.startMs <= nowMs && nowMs < cell.endMs;
   return (
     <View
+      // A cell that writes no title of its own still says it to a screen reader.
+      accessible={inRun}
+      accessibilityLabel={inRun ? (cell.title ?? undefined) : undefined}
       style={[
         styles.cell,
         {
@@ -451,8 +460,8 @@ function CellView(props: {
           borderRadius: s(8),
           borderWidth: border,
           // 12 dp from the cell's edge to its text, focused or not (Fire `TextStart`, `TextEnd`).
-          paddingLeft: s(24 + (earlier ? CHEVRON_ROOM : 0)) - border,
-          paddingRight: s(later ? CHEVRON_ROOM : 24) - border,
+          paddingLeft: s(TEXT_INSET + (earlier ? CHEVRON_ROOM : 0)) - border,
+          paddingRight: s(later ? CHEVRON_ROOM : TEXT_INSET) - border,
           // The focus is the fill alone (Fire `drawGuideCard`): its outline is the fill's own colour.
           borderColor: focused ? palette.focus : palette.line,
           backgroundColor: focused
@@ -827,6 +836,13 @@ export function Guide(props: GuideProps) {
       : null;
 
   const rows = model.rows.slice(state.firstRow, state.firstRow + VISIBLE_ROWS);
+  const gridView = {
+    originMs: model.startMs,
+    spanMs,
+    gridWidth: layout.gridWidth,
+    s,
+  };
+  const runs = useRowRuns(rows, gridView, layout.twoLines, fontScale);
   const ticks: number[] = [];
   for (
     let t = state.viewportStartMs;
@@ -1176,8 +1192,30 @@ export function Guide(props: GuideProps) {
                         nowMs={nowMs}
                         layout={layout}
                         wording={wording}
+                        inRun={runs.rows[i].some(
+                          ({ run }) =>
+                            cellIndex >= run.first && cellIndex <= run.last,
+                        )}
                       />
                     ))}
+                  {runs.rows[i].map(({ run, need }) => (
+                    <RunLabel
+                      key={`run-${run.startMs}`}
+                      run={run}
+                      need={need}
+                      cells={row.cells}
+                      focusedIndex={
+                        rowFocused && !state.onChannel
+                          ? (focus?.cellIndex ?? null)
+                          : null
+                      }
+                      view={{
+                        ...gridView,
+                        viewportStartMs: state.viewportStartMs,
+                      }}
+                      height={layout.rowHeight - s(ROW_GAP)}
+                    />
+                  ))}
                 </View>
               </View>
             );
@@ -1218,6 +1256,7 @@ export function Guide(props: GuideProps) {
           )}
         </View>
       </View>
+      {runs.measurer}
       {label !== null && (
         // The label along the top of the picture (Fire `PictureLabelBar`): 32 dp tall, always the Dark tokens, as it sits over video. The scrim is
         // the page colour at 88% for the top 24 dp, fading to nothing over the last 8 dp so no hard edge crosses the picture.
