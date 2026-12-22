@@ -5,6 +5,7 @@
 import React from "react";
 import { act } from "react-test-renderer";
 import { serverAddress } from "@stationbreak/core";
+import { SIGN_OUT_NOT_TOLD } from "../live/SignOutQuestion";
 import type { ProbeOutcome } from "../session";
 import { SetupFlow, type SetupStart } from "./SetupFlow";
 import {
@@ -239,5 +240,98 @@ describe("the setup flow", () => {
       act(() => tree.unmount());
       await act(async () => answer(FOUND));
     });
+  });
+});
+
+// Fire's `SessionEnded` line: "typing clears it, like any message about an attempt", and a new server step drops it.
+describe("the sign-in screen's notice", () => {
+  const LINE = "The server no longer accepts this sign-in.";
+  const open = async () => {
+    const { tree } = flow({ initialAddress: "media.example", notice: LINE });
+    await settle();
+    expect(drawn(tree)).toContain(LINE);
+    return tree;
+  };
+
+  it.each(["Username", "Password"])(
+    "goes when %s is typed in",
+    async (field) => {
+      const tree = await open();
+      typeInto(tree, field, "a");
+      expect(drawn(tree)).not.toContain(LINE);
+      act(() => tree.unmount());
+    },
+  );
+
+  it.each(["Username", "Password"])(
+    "stays on a %s change event that changes nothing",
+    async (field) => {
+      const tree = await open();
+      typeInto(tree, field, "");
+      expect(drawn(tree)).toContain(LINE);
+      act(() => tree.unmount());
+    },
+  );
+
+  it("keeps the not-told line through typing, Sign in and Edit address", async () => {
+    const back = captureBack();
+    const { tree } = flow({
+      initialAddress: "media.example",
+      notice: SIGN_OUT_NOT_TOLD,
+    });
+    await settle();
+    // A blank username: the attempt is refused on the form, so the line can still be read.
+    await act(async () => {
+      press(tree, "Sign in");
+    });
+    typeInto(tree, "Username", "a");
+    typeInto(tree, "Password", "a");
+    expect(drawn(tree)).toContain(SIGN_OUT_NOT_TOLD);
+    act(() => {
+      back.pressBack();
+    });
+    await act(async () => {
+      press(tree, "Test");
+    });
+    press(tree, "Continue");
+    expect(drawn(tree)).toContain(SIGN_OUT_NOT_TOLD);
+    act(() => tree.unmount());
+    back.restore();
+  });
+
+  it("goes on Sign in", async () => {
+    const tree = await open();
+    await act(async () => {
+      press(tree, "Sign in");
+    });
+    expect(drawn(tree)).not.toContain(LINE);
+    act(() => tree.unmount());
+  });
+
+  it("goes on Quick Connect, and is still gone once it is cancelled", async () => {
+    const tree = await open();
+    press(tree, "Quick Connect");
+    press(tree, "Cancel");
+    expect(drawn(tree)).toContain("Sign in to Synthetic");
+    expect(drawn(tree)).not.toContain(LINE);
+    act(() => tree.unmount());
+  });
+
+  it("stays through Show, and does not come back after Edit address", async () => {
+    const back = captureBack();
+    const tree = await open();
+    press(tree, "Show");
+    expect(drawn(tree)).toContain(LINE);
+    act(() => {
+      back.pressBack();
+    });
+    await act(async () => {
+      press(tree, "Test");
+    });
+    press(tree, "Continue");
+    expect(drawn(tree)).toContain("Sign in to Synthetic");
+    expect(drawn(tree)).not.toContain(LINE);
+    act(() => tree.unmount());
+    back.restore();
   });
 });
