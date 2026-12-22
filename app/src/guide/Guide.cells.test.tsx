@@ -688,3 +688,23 @@ describe("the focus fade", () => {
     expect(opacity(tree)).toEqual([1]);
   });
 });
+
+describe("the guide sheets' edge line (Fire `Sheet.kt`: 1 dp `sheet.line`, on the side facing the screen)", () => {
+  it.each(["dark", "light"] as const)("%s", (theme) => {
+    const tree = mount([[0, 60, "film"]], 0, theme);
+    const edges = (side: "Left" | "Right") =>
+      tree.root
+        .findAll((n) => (n.type as unknown) === "View")
+        .map(styleOf)
+        .filter((st) => st?.[`border${side}Width`] !== undefined)
+        .map((st) => [st[`border${side}Width`], st[`border${side}Color`]]);
+    const line = [[2, GUIDE_COLORS[theme].sheetEdge]];
+    const press = (eventType: string) =>
+      act(() => mockKeys?.({ eventType, eventKeyAction: 0 }));
+    press("menu");
+    expect(edges("Right")).toEqual(line);
+    // The first entry is About: its sheet is on the right, the line on its left.
+    press("select");
+    expect(edges("Left")).toEqual(line);
+  });
+});
