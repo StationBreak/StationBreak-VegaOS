@@ -2,12 +2,12 @@
 
 import {
   imageMimeOf,
-  imageSizeOf,
   type ItemLogo,
   type MediaServer,
   type Session,
 } from "@stationbreak/core";
 import { base64FromBytes } from "../keystore/blobCodec";
+import { imageSizeOf } from "./imageSize";
 
 // The logos of the guide's details panel (Fire `CachedGuideLogos` over `LogoCache`): fetched on demand with the session's own token through
 // `MediaServer.logo`, one request per logo at a time, and the last `LOGO_CACHE_CAP` kept as ready-to-draw picture sources, so a programme seen
