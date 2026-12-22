@@ -331,6 +331,11 @@ const REVIEWED: Record<string, string> = {
   '"signout:step", "revoke-settled"': "a fixed word",
   '"signout:step", "revoke-failed"': "a fixed word",
   '"signout:step", "cookies"': "a fixed word",
+  '"guide:logo", { w: logo.width, h: logo.height, rw: Math.round(said?.width ?? -1), rh: Math.round(said?.height ?? -1), bw: Math.round(box.width), bh: Math.round(box.height)}':
+    "fixed field names; a logo's size from its header, the size the image view reports and the box it is drawn in, whole numbers (-1 when not reported)",
+  '"guide:logo", "load"': "fixed words",
+  '"guide:logo", "error"': "fixed words",
+  '"guide:logo", "unsized"': "fixed words",
   '"jsheart", "stall", gap': "a fixed word and a gap in whole milliseconds",
   '"replace:incomplete"': "a fixed word",
 };

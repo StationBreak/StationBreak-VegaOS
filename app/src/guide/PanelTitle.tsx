@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, Easing, Image, View } from "react-native";
+import { trace, traceFields } from "../debugTrace";
 import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
 import { LOGO_PLATE } from "../layout/guideTheme";
@@ -41,6 +42,8 @@ export function PanelTitle({
   const [width, setWidth] = useState<number | null>(null);
   const thereAtFirst = useRef(logo !== null).current;
   const reveal = useRef(new Animated.Value(0)).current;
+  // No logo, nothing loaded: the same picture coming back is a new `Image` that must load again.
+  if (logo === null && loaded !== null) setLoaded(null);
   const has = logo !== null && loaded === logo.uri;
   useEffect(() => {
     const fade = Animated.timing(reveal, {
@@ -100,7 +103,23 @@ export function PanelTitle({
             source={{ uri: logo.uri }}
             accessible={false}
             resizeMode="contain"
-            onLoad={() => setLoaded(logo.uri)}
+            onLoad={(e) => {
+              const said = e.nativeEvent?.source;
+              traceFields("guide:logo", {
+                w: logo.width,
+                h: logo.height,
+                rw: Math.round(said?.width ?? -1),
+                rh: Math.round(said?.height ?? -1),
+                bw: Math.round(box.width),
+                bh: Math.round(box.height),
+              });
+              trace("guide:logo", "load");
+              setLoaded(logo.uri);
+            }}
+            onError={() => {
+              trace("guide:logo", "error");
+              setLoaded(null);
+            }}
             style={{ width: box.width, height: box.height }}
           />
         </Animated.View>
