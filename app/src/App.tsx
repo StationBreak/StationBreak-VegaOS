@@ -1051,6 +1051,8 @@ const AppScreens = ({
   ) => {
     // A source that was cancelled holds no session, and one still to keep its library is not to be loaded again: one per fetch.
     let unused: LineupSource | null = first;
+    // A live sign-out clears the session before the screen leaves, and `still` holds until then.
+    const session = holder.current();
     const fetch = async () => {
       state.busy = true;
       // A library change still out decides whether this fetch is still wanted.
@@ -1059,7 +1061,8 @@ const AppScreens = ({
       let cancelled = false;
       // Every fetch here reads the libraries chosen at launch: never stored over a newer choice.
       const wanted = () => {
-        const is = still() && !state.librariesChanged;
+        const is =
+          still() && holder.current() === session && !state.librariesChanged;
         cancelled ||= !is;
         return is;
       };

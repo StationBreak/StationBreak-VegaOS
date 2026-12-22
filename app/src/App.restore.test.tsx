@@ -3143,6 +3143,21 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    it("a sign-out stops the fetch behind the launch while its screen is still up (#715)", async () => {
+      const tree = await editThenWait();
+      await behind();
+      expect(mockLoads[0].wanted?.()).toBe(true);
+      // Not told: the live screen and its question stay up, so nothing else has ended this launch.
+      mockSignOutResult.value = "incomplete";
+      await act(async () => {
+        await mockLive.props?.onSignOut?.();
+      });
+      expect(mockLoads[0].wanted?.()).toBe(false);
+      await act(async () => mockLoads[0].settle(fails));
+      expect(mockLoads).toHaveLength(1);
+      act(() => tree.unmount());
+    });
+
     it.each([
       ["a failed library change is followed by it", fails, 2],
       [
