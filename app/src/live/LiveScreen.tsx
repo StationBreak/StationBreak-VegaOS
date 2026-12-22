@@ -1261,6 +1261,7 @@ export function LiveScreen(props: LiveScreenProps) {
         if (retreatRef.current(token)) return;
         airing.current = null;
         transport.current = null;
+        setTransportLine("");
         pendingSeek.current = null;
         reporting.current?.failed();
         controller.current?.stop();
@@ -1303,6 +1304,7 @@ export function LiveScreen(props: LiveScreenProps) {
               trace("play:none", target.reason.toLowerCase());
               airing.current = null;
               transport.current = null;
+              setTransportLine("");
               pendingSeek.current = null;
               reporting.current?.failed();
               controller.current?.stop();
@@ -1562,7 +1564,7 @@ export function LiveScreen(props: LiveScreenProps) {
   );
   playAirRef.current = playAir;
 
-  // Carries out what the transport asked for, then shows what it is: an empty line while live.
+  // Carries out what the transport asked for, then shows what it is (`LiveTransport.line`).
   const applyTransport = useCallback(
     (actions: TransportAction[]) => {
       for (const action of actions) {
@@ -1662,6 +1664,7 @@ export function LiveScreen(props: LiveScreenProps) {
       switching.current?.settle(false);
       const { chip, label } = switchOf(choice.kind);
       const air = onAirNow.current;
+      t.show(vnow());
       applyTransport([{ kind: "seek", toMs: at }]);
       switchToken.current = tuneToken.current;
       // The tune banner says what is being switched, over the snow, and the Select banner reopens on the chip at the picture.
@@ -1955,6 +1958,7 @@ export function LiveScreen(props: LiveScreenProps) {
     sw.chosen.revert();
     sw.phase = "back";
     controller.current?.stop();
+    transport.current?.show(vnow());
     applyTransport([{ kind: "seek", toMs: sw.atMs }]);
     sw.token = tuneToken.current;
     switchToken.current = tuneToken.current;

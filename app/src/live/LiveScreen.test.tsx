@@ -8212,6 +8212,18 @@ describe("LiveScreen", () => {
         expect(shown()).not.toContain("Seeking");
       });
 
+      it("a switch while behind brings the strip's words back, as its retune does on Fire", async () => {
+        const { pending } = await open();
+        press("rewind");
+        await wait(5000);
+        await picture(pending, 1);
+        await wait(2 * BANNER_MS);
+        expect(shown()).not.toContain("seconds behind");
+        choose(1, 1);
+        await picture(pending, 2);
+        expect(shown()).toContain("seconds behind");
+      });
+
       it("the Switching banner says how far in the switch was made, as well as the minutes left (Fire retuneAt: joined at the place)", async () => {
         await open();
         choose(0, 1);

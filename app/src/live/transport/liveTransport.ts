@@ -102,7 +102,7 @@ export class LiveTransport {
     this.at(media, nowMs);
     if (this.pausedNow) {
       this.pausedNow = false;
-      this.shownUntilMs = nowMs + BANNER_MS;
+      this.show(nowMs);
       return [{ kind: "resume" }];
     }
     this.mode = "behind";
@@ -185,6 +185,11 @@ export class LiveTransport {
     return [];
   }
 
+  /** Shows the strip's words again for their linger (Fire `BehindPlay.show`): Play, a step's seek, or a track switch's retune. */
+  show(nowMs: number): void {
+    this.shownUntilMs = nowMs + BANNER_MS;
+  }
+
   /**
    * Fire's strip words: "Paused", "Paused, 20 seconds behind", "1 minute 10 seconds behind". Pending steps say where they will land. ""
    * while live, caught up and playing, or playing behind once the strip has lingered.
@@ -216,7 +221,7 @@ export class LiveTransport {
       return [{ kind: "goLive" }];
     }
     this.mode = "behind";
-    this.shownUntilMs = nowMs + BANNER_MS;
+    this.show(nowMs);
     this.at(target.toMs, nowMs);
     return [{ kind: "seek", toMs: target.toMs }];
   }
