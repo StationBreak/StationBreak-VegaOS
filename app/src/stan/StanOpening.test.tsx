@@ -135,3 +135,11 @@ describe("the opening's lettering", () => {
     },
   );
 });
+
+it("draws the name and Stan from one loop, as Fire's one frame clock", () => {
+  const timing = jest.spyOn(ReactNative.Animated, "timing");
+  mount();
+  expect(
+    timing.mock.calls.filter(([, config]) => config.duration === 6400),
+  ).toHaveLength(1);
+});

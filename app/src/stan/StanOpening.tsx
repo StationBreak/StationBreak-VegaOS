@@ -208,7 +208,14 @@ function Stage({ still }: { readonly still: boolean }) {
             height: vh * u,
           }}
         >
-          <Stan pose="opening" width={vw * u} still={still} ground="dark" />
+          <Stan
+            pose="opening"
+            width={vw * u}
+            still={still}
+            ground="dark"
+            // His loop is the stage's, as Fire draws both from one frame clock.
+            shared={{ periodMs: OPENING_LOOP_S * 1000, value: loop }}
+          />
         </View>
       </Animated.View>
       <Animated.View

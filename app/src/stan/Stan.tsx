@@ -54,6 +54,11 @@ export interface StanProps {
    * whatever the appearance (`StanPalette.Dark`), so those say "dark".
    */
   readonly ground?: GuideTheme;
+  /** A loop the caller runs: his parts of that period read it, and he starts none for it. */
+  readonly shared?: {
+    readonly periodMs: number;
+    readonly value: Animated.Value;
+  };
 }
 
 const stroked = { strokeLinecap: "round", strokeLinejoin: "round" } as const;
@@ -327,6 +332,7 @@ export const Stan = ({
   still = false,
   talking = false,
   ground,
+  shared,
 }: StanProps) => {
   const { theme } = useGuideTheme();
   const paint = STAN_COLORS[ground ?? theme];
@@ -342,6 +348,7 @@ export const Stan = ({
   // One value to a period, kept for as long as he is up, so gaining a loop (a line to say) does not restart the ones running.
   const bank = useRef(new Map<number, Animated.Value>()).current;
   const clock: Clocks = (periodMs) => {
+    if (shared?.periodMs === periodMs) return shared.value;
     let v = bank.get(periodMs);
     if (v === undefined) {
       v = new Animated.Value(0);
@@ -378,9 +385,11 @@ export const Stan = ({
     });
   const body = (
     <>
-      {periods.map((ms) => (
-        <Clock key={ms} value={clock(ms)} periodMs={ms} still={still} />
-      ))}
+      {periods
+        .filter((ms) => ms !== shared?.periodMs)
+        .map((ms) => (
+          <Clock key={ms} value={clock(ms)} periodMs={ms} still={still} />
+        ))}
       {act.snow === undefined ? (
         draw(groups)
       ) : (
