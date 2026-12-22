@@ -42,7 +42,7 @@ export interface ChannelTileProps {
   readonly divider: NumberBand | null;
   /** The channel live TV is on. */
   readonly playing: boolean;
-  /** This row holds the focus, on a programme or on the column. */
+  /** A programme on this row holds the focus. */
   readonly rowFocused: boolean;
   /** The focus is on this tile. */
   readonly focused: boolean;

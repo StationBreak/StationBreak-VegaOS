@@ -1208,10 +1208,12 @@ export function Guide(props: GuideProps) {
           {rows.map((row, i) => {
             const rowIndex = state.firstRow + i;
             // Nothing of the grid is focused under the menu (Fire `focusOf`, `channelFocusOf`).
-            const rowFocused = state.menu === null && focus?.row === rowIndex;
-            const channelFocused = rowFocused && state.onChannel;
-            const focusedIndex =
-              rowFocused && !state.onChannel ? focus?.cellIndex : undefined;
+            const focusedRowHere =
+              state.menu === null && focus?.row === rowIndex;
+            const channelFocused = focusedRowHere && state.onChannel;
+            // A programme holds the focus: on the column only the outline says so (Fire `focusOf`).
+            const rowFocused = focusedRowHere && !state.onChannel;
+            const focusedIndex = rowFocused ? focus?.cellIndex : undefined;
             return (
               <View
                 key={row.channelId}
