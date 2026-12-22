@@ -155,6 +155,13 @@ export function selectHint(
 }
 
 /**
+ * The hint row on the channel column (Fire `HintRow`, `onChannel`): OK tunes the channel here, the way out is Right (or Back), then Menu.
+ */
+export function channelHint(back: BackLabel): KeyHintPair[] {
+  return [okHint("Watch"), { key: "▸", action: back }, ...menuHint(back)];
+}
+
+/**
  * The Menu key's pair at the end of the hint row, as the Fire's `showsMenuHint` (GuideHints.kt): not in the menu, and not when Back
  * already says "Open the menu". "Close" is the revert's label (`GUIDE_BACK_LABEL` off), which has no Menu pair.
  */

@@ -7,6 +7,9 @@ import { StarterCatalog } from "@stationbreak/core";
 import { tagLineOf } from "./channelBox";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { GUIDE_COLORS } from "../layout/guideTheme";
+import { KeyHintRow } from "../layout/KeyHintRow";
+import { hintRank } from "../layout/keyHints";
+import { hintLine } from "../layout/testing";
 import { BandFlag } from "../layout/BandFlag";
 import { Guide } from "./Guide";
 import { TagRow } from "./TagRow";
@@ -151,5 +154,22 @@ describe("Guide channel box identity", () => {
     expect(textStyle(tree, "CHANNEL 40").fontSize).toBe(22);
     expect(textStyle(tree, "Channel 40").fontSize).toBe(40);
     expect(textStyle(tree, "KIDS · 34-66").fontSize).toBe(20);
+  });
+});
+
+describe("Guide channel column hint", () => {
+  it("is Fire's key-cap row, not a text line in the box", () => {
+    const tree = onChannel();
+    // Fire `HintRow` on the channel column: the cap is the arrow, and it is read out as drawn.
+    expect(hintLine(tree)).toBe(
+      "OK Watch   \u25B8 Back to programmes   Menu Open the menu",
+    );
+    expect(textStyle(tree, "\u25B8").borderColor).toBe(
+      GUIDE_COLORS.dark.keyCapStroke,
+    );
+    expect(textStyle(tree, "OK Watch \u00B7 Right Programmes")).toBeUndefined();
+    const pairs = tree.root.findByType(KeyHintRow).props.pairs;
+    // The way out is the last pair a narrow row drops.
+    expect(pairs.map(hintRank)).toEqual([1, 0, 3]);
   });
 });
