@@ -2,7 +2,7 @@
 import { crc32 } from "@stationbreak/core";
 import { base64FromBytes } from "../keystore/blobCodec";
 
-// The static for the channel change, made on the spot: a few small noise tiles as PNG data URIs, no asset (the Fire app's `StanNoise`: 6 tiles
+// The static on Stan's screen, made on the spot: a few small noise tiles as PNG data URIs, no asset (the Fire app's `StanNoise`: 6 tiles
 // of 48 x 45, grey from 40 to 240, a touch warm, seeded so the same pixels come out every time). Pure.
 
 export const TILE_COUNT = 6;
