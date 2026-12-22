@@ -119,6 +119,8 @@ export interface PlanArgs {
   /** The device's standard (not daylight-saving) offset from UTC, in minutes. */
   readonly offsetMinutes: number;
   readonly collectionNames: CollectionNames;
+  /** The account's move marker (lineup/lineupKeeper.ts): custom channels and edited starters move at it. */
+  readonly moveMarkerMs?: bigint | null;
   /**
    * Plan without waiting for a full collection pass, because the caller could not get one. Without this a snapshot with
    * `collectionsSynced` false gives a first lineup with no channels in it.
@@ -228,7 +230,9 @@ export function hiddenReasons(
 // day boundary comes from the lineup's own offset and server, as the Fire app's `plannedFrom` takes it from `offsetFrom ?: rolledNow`.
 function basisOf(args: PlanArgs) {
   const held =
-    args.stored == null ? null : rolled(args.stored.lineup, args.nowMs);
+    args.stored == null
+      ? null
+      : rolled(args.stored.lineup, args.nowMs, args.moveMarkerMs);
   const boundaryMs =
     held === null
       ? nextBoundary(args.nowMs, args.offsetMinutes)
@@ -353,8 +357,11 @@ function withChoices(
   return { lineup, boundaryMs, t1, t2: args.clock() };
 }
 
-/** What the days are built with here: no extras boundary (this app never sets one). */
-export const daysOptions = { extrasFromMs: null };
+/** What the days are built with here: no extras boundary (this app never sets one), and the move marker. */
+export const daysOptions = (moveMarkerMs: bigint | null = null) => ({
+  extrasFromMs: null,
+  moveMarkerMs,
+});
 
 // What `planAndBuild` and `planAndBuildAsync` hand back, once the first day is built.
 function assemble(
@@ -449,13 +456,13 @@ class DayBuilds {
   constructor(
     private readonly lineup: Lineup,
     private readonly snapshot: RuleSnapshot,
-    private readonly onDays?: PlanArgs["onDays"],
+    private readonly args: Pick<PlanArgs, "onDays" | "moveMarkerMs">,
   ) {}
 
   /** Tells the plan's `onDays` of a set of days built here. */
   readonly built = (atMs: bigint, days: readonly ChannelDay[]): void => {
     try {
-      this.onDays?.(this.lineup, atMs, days);
+      this.args.onDays?.(this.lineup, atMs, days);
     } catch {
       // The caller's keeping is never part of the build.
     }
@@ -467,7 +474,11 @@ class DayBuilds {
   });
 
   private keyAt(atMs: bigint): string {
-    return channelDaysKey(this.lineup, atMs, daysOptions);
+    return channelDaysKey(
+      this.lineup,
+      atMs,
+      daysOptions(this.args.moveMarkerMs),
+    );
   }
 
   private held(atMs: bigint): readonly ChannelDay[] | null {
@@ -484,7 +495,12 @@ class DayBuilds {
     // Debug builds only: whether the days came from a preparation or were built on the spot.
     trace("days:at", held === null ? "built" : "prepared");
     if (held !== null) return held;
-    const days = channelDays(this.lineup, atMs, this.reader, daysOptions);
+    const days = channelDays(
+      this.lineup,
+      atMs,
+      this.reader,
+      daysOptions(this.args.moveMarkerMs),
+    );
     this.built(atMs, days);
     return days;
   };
@@ -505,7 +521,7 @@ class DayBuilds {
       this.lineup,
       atMs,
       this.reader,
-      daysOptions,
+      daysOptions(this.args.moveMarkerMs),
       stepOptions,
     );
     // Given up while the last slice ran: the run is dead, and nothing is written to it.
@@ -546,7 +562,7 @@ export function planAndBuild(
   args: PlanArgs,
 ): Planned {
   const built = plannedLineup(snapshot, args);
-  const builds = new DayBuilds(built.lineup, snapshot, args.onDays);
+  const builds = new DayBuilds(built.lineup, snapshot, args);
   const days = builds.daysAt(args.nowMs);
   return assemble(snapshot, names, args, built, builds, days, args.clock());
 }
@@ -568,12 +584,12 @@ export async function planAndBuildAsync(
 ): Promise<Planned> {
   const stepOptions = stepOptionsOf(pacing, LOAD_BUDGET_MS);
   const built = await plannedLineupAsync(snapshot, args, stepOptions);
-  const builds = new DayBuilds(built.lineup, snapshot, args.onDays);
+  const builds = new DayBuilds(built.lineup, snapshot, args);
   const days = await channelDaysAsync(
     built.lineup,
     args.nowMs,
     (cutoffMs) => ({ ...snapshot, cutoffMs }),
-    daysOptions,
+    daysOptions(args.moveMarkerMs),
     stepOptions,
   );
   builds.built(args.nowMs, days);
@@ -603,7 +619,7 @@ export async function planFromStoredDays(
     t1: t,
     t2: t,
   };
-  const builds = new DayBuilds(basis.current, snapshot, args.onDays);
+  const builds = new DayBuilds(basis.current, snapshot, args);
   return assemble(
     snapshot,
     names,

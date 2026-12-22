@@ -18,7 +18,9 @@ import { plannerKey } from "../storage/plannerKey";
 const KEY_PREFIX = "stationbreak.lineup.v1.";
 /** Copies of an unreadable file kept per account (Fire keeps three; here fixed slots, the first two never replaced). */
 const ASIDE_SLOTS = 3;
-const TAG = /^v[0-9]+-to[0-9]+$/;
+const TAG = /^v[0-9]+-(to[0-9]+|rules7)$/;
+/** No first start of a build that writes rules format 7 is earlier (Fire's `MoveMarkerClock.FLOOR_MS`, 2026-12-06 UTC). */
+export const MOVE_MARKER_FLOOR_MS = 1_796_515_200_000;
 
 /** What the store holds for an account. */
 export type StoredText =
@@ -56,6 +58,32 @@ export class LineupFileStore {
   }
 
   /**
+   * The account's move marker (Fire's `FileLineupStore.moveMarker`, ADR-0035), kept beside the lineup and not in it: the first
+   * call records `nowMs` and every later one gives it back. A stored value that is not a number or is before the floor is
+   * replaced; a future one is kept. Null (nothing moves) while the clock is before the floor, for an ID with no file, and
+   * when it cannot be read or written.
+   */
+  async moveMarker(
+    server: string,
+    user: string,
+    nowMs: number,
+  ): Promise<bigint | null> {
+    const key = lineupFileKey(server, user);
+    if (key === null) return null;
+    try {
+      const held = (await this.kv.getItem(`${key}.move`))?.trim() ?? "";
+      if (/^[0-9]{1,18}$/.test(held) && Number(held) >= MOVE_MARKER_FLOOR_MS) {
+        return BigInt(held);
+      }
+      if (nowMs < MOVE_MARKER_FLOOR_MS) return null;
+      await this.kv.setItem(`${key}.move`, String(Math.trunc(nowMs)));
+      return BigInt(Math.trunc(nowMs));
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Moves an unreadable file out of the way: its `text` goes to the first free aside slot (the last slot is replaced once all
    * are taken, so the first ones outlast later bad files), then the file is removed. False, and the file untouched, when the
    * copy cannot be written.
@@ -89,7 +117,8 @@ export class LineupFileStore {
   }
 
   /**
-   * Keeps a copy of the file as it stands under `tag` (`v3-to5`: the version it holds and the one about to replace it). The
+   * Keeps a copy of the file as it stands under `tag` (`v3-to5`: the version it holds and the one about to replace it;
+   * `v5-rules7`: before the first save that holds rules at format 7). The
    * first copy written stays. True when the copy exists afterwards or there is no file to copy.
    */
   async keepCopy(server: string, user: string, tag: string): Promise<boolean> {
@@ -119,10 +148,12 @@ export class LineupFileStore {
     if (key === null) return false;
     return this.attempt(async () => {
       await this.kv.removeItem(key);
+      await this.kv.removeItem(`${key}.move`);
       for (let n = 0; n < ASIDE_SLOTS; n++) {
         await this.kv.removeItem(`${key}.unreadable.${n}`);
       }
-      for (let from = 1; from < VERSION; from++) {
+      for (let from = 1; from <= VERSION; from++) {
+        await this.kv.removeItem(`${key}.v${from}-rules7`);
         for (let to = from + 1; to <= VERSION; to++) {
           await this.kv.removeItem(`${key}.v${from}-to${to}`);
         }

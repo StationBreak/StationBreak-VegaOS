@@ -7,7 +7,16 @@ import {
   decodeLineup,
   encodeLineup,
 } from "@stationbreak/core/src/engine/lineup/lineupCodec";
-import { channelNumber } from "@stationbreak/core/src/engine/lineup/lineup";
+import {
+  channelNumber,
+  copyLineupChannel,
+  starterSource,
+  type ChannelSource,
+} from "@stationbreak/core/src/engine/lineup/lineup";
+import {
+  genre,
+  rules,
+} from "@stationbreak/core/src/testing/lineupCodecFixtures";
 import { refreshMeta } from "@stationbreak/core/src/engine/lineup/refreshMeta";
 import { snapshotOf } from "../runEngine";
 import type { ViewerChoices } from "../channels/viewerChoices";
@@ -15,6 +24,8 @@ import { planAndBuild, planAndBuildAsync, type PlanArgs } from "./plan";
 
 // The lineup planned from the stored one (Fire's `LineupService.plannedFrom`: the planner's refresh of a rolled stored lineup),
 // not from nothing. Synthetic data only.
+
+type StarterSource = Extract<ChannelSource, { kind: "starter" }>;
 
 const SERVER = canonicalId("5e".padStart(32, "0"));
 const USER = canonicalId("5f".padStart(32, "0"));
@@ -183,5 +194,43 @@ describe("planning from the stored lineup", () => {
       const reset = await loaded.replanAsync([], NOW);
       expect(bytes(reset)).toBe(bytes(first));
     });
+  });
+});
+
+describe("the move marker (rules format 7)", () => {
+  it("moves a stored edited starter once its day starts after the marker, and not without one", () => {
+    const first = planAndBuild(snapshot, names, ARGS);
+    const target = first.lineup.channels.find(
+      (c) => c.source.kind === "starter" && c.state === "on",
+    )!;
+    const lineup = {
+      ...first.lineup,
+      channels: first.lineup.channels.map((c) =>
+        c === target
+          ? copyLineupChannel(c, {
+              source: starterSource({
+                recipeKey: (c.source as StarterSource).recipeKey,
+                edited: true,
+                rules: rules("Mine", [genre("Drama")]),
+              }),
+            })
+          : c,
+      ),
+    };
+    const formatAt = (moveMarkerMs: bigint | null) => {
+      const planned = planAndBuild(snapshot, names, {
+        ...ARGS,
+        nowMs: NOW + 2n * DAY,
+        stored: { lineup, meta: first.meta },
+        moveMarkerMs,
+      });
+      const c = planned.lineup.channels.find(
+        (x) => x.id.value === target.id.value,
+      )!;
+      return (c.source as StarterSource).rules.formatVersion;
+    };
+    expect(formatAt(null)).toBe(1);
+    expect(formatAt(NOW)).toBe(7);
+    expect(formatAt(NOW + 3n * DAY)).toBe(1);
   });
 });

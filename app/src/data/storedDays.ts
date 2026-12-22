@@ -1,17 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import type { CanonicalId } from "@stationbreak/core";
-import {
-  dayRestorer,
-  scheduledAt,
-  type ChannelDay,
-} from "@stationbreak/core";
+import { dayRestorer, scheduledAt, type ChannelDay } from "@stationbreak/core";
 import { lineupDayInputs } from "@stationbreak/core";
 import type { Lineup } from "@stationbreak/core";
-import {
-  digestOf,
-  type PersistedDays,
-} from "@stationbreak/core";
+import { digestOf, type PersistedDays } from "@stationbreak/core";
 import { StarterCatalog } from "@stationbreak/core";
 import type { StepOptions } from "@stationbreak/core";
 import { backgroundYield } from "./yieldNow";
@@ -37,6 +30,8 @@ export interface DayContext {
   readonly libraries: readonly string[];
   /** `BuiltSnapshot.stamp`: the fetch that made the snapshot. */
   readonly stamp: string;
+  /** The account's move marker (plan.ts `PlanArgs.moveMarkerMs`). */
+  moveMarkerMs?: bigint | null;
 }
 
 function keyedFor(
@@ -45,13 +40,15 @@ function keyedFor(
   lineup: Lineup,
   atMs: bigint,
 ) {
-  const scheduled = scheduledAt(lineup, atMs, daysOptions);
+  const scheduled = scheduledAt(lineup, atMs, daysOptions(ctx.moveMarkerMs));
   const key = days.keyOf({
     account: { server: ctx.server, user: ctx.user },
     libraries: ctx.libraries,
     stamp: ctx.stamp,
     utcOffsetMinutes: lineup.utcOffsetMinutes,
-    inputs: digestOf(lineupDayInputs(lineup, daysOptions.extrasFromMs)),
+    inputs: digestOf(
+      lineupDayInputs(lineup, null, undefined, ctx.moveMarkerMs ?? null),
+    ),
     catalog: StarterCatalog.VERSION,
     scheduled,
   });
@@ -71,7 +68,7 @@ export function loadDays(
     { server: ctx.server, user: ctx.user },
     key,
     scheduled,
-    dayRestorer(lineup, daysOptions),
+    dayRestorer(lineup, daysOptions(ctx.moveMarkerMs)),
     stepOptionsOf(pacing, LOAD_BUDGET_MS),
   );
 }
