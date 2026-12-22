@@ -17,6 +17,8 @@ export interface GuidePalette {
   readonly focus: string;
   /** Text on the focus fill. */
   readonly focusText: string;
+  /** A second line on the focus fill. */
+  readonly focusDim: string;
   /** The ring round the focus: the focus fill itself, as on Fire (GuideColors `ring = focusFill`). Tech debt: Amazon asks for a physical change, #500. */
   readonly ring: string;
   readonly noRing: string;
@@ -40,6 +42,7 @@ function build(c: GuideColors): GuidePalette {
     cellSlate: withAlpha(c.card, SLATE_ALPHA),
     focus: c.focusFill,
     focusText: c.focusText,
+    focusDim: withAlpha(c.focusText, c.focusSecondaryAlpha),
     ring: c.focusFill,
     noRing: "transparent",
     text: c.textPrimary,

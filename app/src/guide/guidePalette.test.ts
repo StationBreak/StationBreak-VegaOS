@@ -13,6 +13,7 @@ describe("the guide's palette", () => {
       cellSlate: "rgba(38, 35, 32, 0.5)",
       focus: "#E8642C",
       focusText: "#1C1B19",
+      focusDim: "rgba(28, 27, 25, 0.9)",
       // Fire: ring = focusFill (GuideColors), so the focus shows no outline of another colour.
       ring: "#E8642C",
       noRing: "transparent",
@@ -32,6 +33,7 @@ describe("the guide's palette", () => {
       cellSlate: "rgba(230, 223, 208, 0.5)",
       focus: "#AE400C",
       focusText: "#F3EEE3",
+      focusDim: "rgba(243, 238, 227, 0.95)",
       ring: "#AE400C",
       noRing: "transparent",
       text: "#1C1B19",

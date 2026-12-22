@@ -1,4 +1,12 @@
-import { cellBox, COMPACT_BELOW, timeX } from "./guideCells";
+import {
+  cellBox,
+  COMPACT_BELOW,
+  SECOND_LINE_FONT,
+  secondLineOf,
+  timeX,
+  TITLE_FONT,
+  twoLinesFit,
+} from "./guideCells";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import { addBackListener, unlessOpening } from "../stan/openingGate";
 import React, {
@@ -202,9 +210,11 @@ interface Layout {
   readonly channelWidth: number;
   readonly gridWidth: number;
   readonly rowHeight: number;
+  /** Whether a cell has room for a second line at the viewer's font scale. */
+  readonly twoLines: boolean;
 }
 
-function layoutFor(width: number, insets: Insets): Layout {
+function layoutFor(width: number, insets: Insets, fontScale: number): Layout {
   const s = scaleFor(width);
   const channelWidth = s(300);
   return {
@@ -213,6 +223,7 @@ function layoutFor(width: number, insets: Insets): Layout {
     // The grid keeps to the safe area of the viewer's screen fit at both sides.
     gridWidth: width - insets.left - insets.right - channelWidth,
     rowHeight: s(88),
+    twoLines: twoLinesFit(fontScale, 88),
   };
 }
 
@@ -335,6 +346,7 @@ function ChannelBox(props: {
 function CellView(props: {
   cell: GuideCell;
   focused: boolean;
+  originMs: number;
   viewportStartMs: number;
   spanMs: number;
   layout: Layout;
@@ -342,7 +354,8 @@ function CellView(props: {
 }) {
   const palette = useGuidePalette();
   const styles = useThemedStyles(stylesFor);
-  const { cell, focused, viewportStartMs, spanMs, layout, wording } = props;
+  const { cell, focused, originMs, viewportStartMs, spanMs, layout, wording } =
+    props;
   const { s, gridWidth, rowHeight } = layout;
   const { left, width, compact } = cellBox(
     cell.startMs,
@@ -362,6 +375,22 @@ function CellView(props: {
       : cell.kind === "break"
         ? STATION_BREAK.toUpperCase()
         : (cell.title ?? wordsOf(wording).removed);
+  const second =
+    compact || !layout.twoLines
+      ? null
+      : secondLineOf(
+          cell.info,
+          timeX(
+            cell.endMs,
+            Math.max(cell.startMs, originMs),
+            spanMs,
+            gridWidth,
+          ),
+          s,
+        );
+  // A slate and a break are plates.
+  const plate = cell.kind === "slate" || cell.kind === "break";
+  const border = focused ? s(6) : s(1);
   // An arrow where the cell carries on past the edge of what is shown, so it is not mistaken for a short cell.
   const before = cell.startMs < viewportStartMs ? "◀ " : "";
   const after = cell.endMs > viewportStartMs + spanMs ? " ▶" : "";
@@ -374,7 +403,9 @@ function CellView(props: {
           width,
           height: rowHeight - s(8),
           borderRadius: s(8),
-          borderWidth: focused ? s(6) : s(1),
+          borderWidth: border,
+          // 12 dp from the cell's edge to its text, focused or not (Fire `TextStart`, `TextEnd`).
+          paddingHorizontal: s(24) - border,
           borderColor: focused ? palette.ring : palette.line,
           backgroundColor: focused
             ? palette.focus
@@ -387,16 +418,31 @@ function CellView(props: {
       <Text
         numberOfLines={1}
         style={{
-          fontSize: s(34),
-          ...guideText(focused ? "800" : "500"),
-          color: focused ? palette.focusText : palette.text,
-          fontStyle: cell.kind === "programme" ? "normal" : "italic",
+          fontSize: s(TITLE_FONT),
+          // One weight focused or not, so a move does not lay the title out again.
+          ...guideText(plate ? "600" : "500"),
+          color: focused
+            ? palette.focusText
+            : plate
+              ? palette.dim
+              : palette.text,
         }}
       >
         {before}
         {label}
         {after}
       </Text>
+      {second !== null && (
+        <Text
+          numberOfLines={1}
+          style={{
+            fontSize: s(SECOND_LINE_FONT),
+            color: focused ? palette.focusDim : palette.dim,
+          }}
+        >
+          {second}
+        </Text>
+      )}
     </View>
   );
 }
@@ -411,9 +457,12 @@ export function Guide(props: GuideProps) {
   const [note, setNote] = useState(props.firstVisitNote === true);
   const disabled = useRef(props.disabled === true);
   disabled.current = props.disabled === true;
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const insets = useSafeInsets();
-  const layout = useMemo(() => layoutFor(width, insets), [width, insets]);
+  const layout = useMemo(
+    () => layoutFor(width, insets, fontScale),
+    [width, insets, fontScale],
+  );
   // The details panel runs from the safe edge up to the picture's hole with a 24 dp (48 px) gap, as Fire's `GuideGeometry.panelWidth`.
   const hole = pictureRect(width, insets);
   const panelWidth = hole.left - insets.left - layout.s(48);
@@ -1046,6 +1095,7 @@ export function Guide(props: GuideProps) {
                           !state.onChannel &&
                           focus?.cellIndex === cellIndex
                         }
+                        originMs={model.startMs}
                         viewportStartMs={state.viewportStartMs}
                         spanMs={spanMs}
                         layout={layout}
@@ -1387,7 +1437,6 @@ const stylesFor = (c: GuideColors) => {
       position: "absolute",
       top: 4,
       justifyContent: "center",
-      paddingHorizontal: 14,
     },
     now: { position: "absolute", bottom: 0 },
   });

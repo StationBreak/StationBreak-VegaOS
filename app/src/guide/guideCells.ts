@@ -1,4 +1,6 @@
-// A cell's place on the grid, as Fire's `CellPlace` (feature/guide/.../ui/GuideCells.kt, v1.0.0). Pure.
+// A cell's place on the grid and its second line, as Fire's `CellPlace` (feature/guide/.../ui/GuideCells.kt, v1.0.0). Pure.
+
+import type { ProgramInfo } from "./guideModel";
 
 /** Fire's `MinCellWidth` (20 dp, 40 design pixels): a 3-minute cell can still be seen. */
 export const MIN_CELL_WIDTH = 40;
@@ -13,6 +15,32 @@ export interface CellBox {
   readonly width: number;
   /** Too narrow for a label (the cell is its fill and nothing else). */
   readonly compact: boolean;
+}
+
+/** Fire's `EpisodeFrom` (110 dp): a narrower cell has no second line. */
+const SECOND_LINE_FROM = 220;
+/** The two lines' sizes, Fire's 13 sp and 11 sp. */
+export const TITLE_FONT = 26;
+export const SECOND_LINE_FONT = 22;
+
+/** Whether both lines, each 1.2 times its size at `fontScale`, and the 1 dp inset fit the row (Fire's `twoLinesFit`). */
+export function twoLinesFit(fontScale: number, rowHeight: number): boolean {
+  return (TITLE_FONT + SECOND_LINE_FONT) * fontScale * 1.2 + 2 <= rowHeight;
+}
+
+/**
+ * "S1 E19" (or "E19") under an episode's title, else null (Fire's `secondLineOf`). `length` is the cell's whole width
+ * from the grid's start, not the part the page shows.
+ */
+export function secondLineOf(
+  info: ProgramInfo | null,
+  length: number,
+  s: (px: number) => number,
+): string | null {
+  if (info?.kind !== "Episode" || length < s(SECOND_LINE_FROM)) return null;
+  const { seasonNumber: season, episodeNumber: episode } = info;
+  if (typeof episode !== "number") return null;
+  return typeof season === "number" ? `S${season} E${episode}` : `E${episode}`;
 }
 
 /** How far into the grid `ms` is: the one time-to-x rule of the cells, the clock strip's ticks and the now line. */
