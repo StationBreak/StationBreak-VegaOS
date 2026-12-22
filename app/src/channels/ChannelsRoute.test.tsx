@@ -11,6 +11,8 @@ let mockScreen: {
   choices: ViewerChoices;
   onSave: (choices: ViewerChoices) => void;
   onSelectRow: () => void;
+  onWatch: (channelId: string) => void;
+  onClose: () => void;
   notice?: string | null;
   readOnly?: string | null;
 } | null = null;
@@ -19,6 +21,12 @@ jest.mock("./ChannelsScreen", () => ({
     mockScreen = props;
     return null;
   },
+}));
+
+const mockReplanned = jest.fn(() => new Promise(() => undefined));
+jest.mock("./replanned", () => ({
+  numberOfChannel: () => null,
+  replanned: () => mockReplanned(),
 }));
 
 const RUN = { lineup: {}, days: [], boundaryMs: 0n } as unknown as LineupResult;
@@ -45,7 +53,10 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-function open(keeper: ChoicesKeeper): void {
+function open(
+  keeper: ChoicesKeeper,
+  props: Partial<React.ComponentProps<typeof ChannelsRoute>> = {},
+): void {
   act(() => {
     tree = create(
       <ChannelsRoute
@@ -53,6 +64,7 @@ function open(keeper: ChoicesKeeper): void {
         store={keeper}
         mustStore={true}
         onDone={jest.fn()}
+        {...props}
       />,
     );
   });
@@ -224,5 +236,30 @@ describe("ChannelsRoute opening read", () => {
       await jest.advanceTimersByTimeAsync(0);
     });
     expect(JSON.stringify(tree?.toJSON())).not.toContain("backgroundColor");
+  });
+});
+
+describe("ChannelsRoute close", () => {
+  it("tells of the replan as it starts, also with Watch, which hands back only once it has landed", async () => {
+    const onDone = jest.fn();
+    const onReplanning = jest.fn();
+    open(
+      {
+        read: () => Promise.resolve([]),
+        write: () => Promise.resolve(true),
+        forget: () => Promise.resolve(true),
+      },
+      { onDone, onReplanning },
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      screen()?.onSave(ON);
+      screen()?.onWatch("starter:example-one");
+      screen()?.onClose();
+    });
+    expect(onReplanning).toHaveBeenCalledTimes(1);
+    expect(onDone).not.toHaveBeenCalled();
   });
 });

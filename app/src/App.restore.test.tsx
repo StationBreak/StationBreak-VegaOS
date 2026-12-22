@@ -364,6 +364,7 @@ jest.mock("./live", () => ({
 const mockChannels: {
   props: {
     run?: unknown;
+    onReplanning?: (replanning: Promise<unknown>) => void;
     onDone?: (
       next: unknown,
       watch: number | null,
@@ -2366,10 +2367,9 @@ describe("App launch", () => {
           await update();
           await act(async () => mockLive.props?.onChannels?.());
           let planned: () => void = () => undefined;
+          // As Watch does it: the replan is told of at once, and Channels stays up until it has landed.
           await act(async () =>
-            mockChannels.props?.onDone?.(
-              mockChannels.props.run,
-              null,
+            mockChannels.props?.onReplanning?.(
               new Promise((_resolve, reject) => {
                 planned = () => reject(new Error("synthetic"));
               }),

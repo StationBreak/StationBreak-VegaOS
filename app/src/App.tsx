@@ -814,9 +814,12 @@ const AppScreens = ({
     do {
       seen = changing.current;
       await seen;
-      const after = await selection
-        .load(session.server.id.value, session.userId.value)
-        .catch(() => null);
+      // A store that does not answer must not leave "Updating…" up: the ids already read are used.
+      const after = await within(
+        () => selection.load(session.server.id.value, session.userId.value),
+        RESTORE_SAVE_WAIT_MS,
+        null,
+      );
       if (after?.kind === "chosen") ids = after.ids;
     } while (seen !== changing.current);
     // Signed out while that was awaited: another session's loads are not to be touched.
@@ -1316,15 +1319,13 @@ const AppScreens = ({
               <ChannelsRoute
                 run={run}
                 store={choicesKeeperFor(run, holder)}
+                // Told as the replan starts (Watch waits for it before `onDone`): it overtakes an update still out, which planned without it.
+                onReplanning={(replanning) => {
+                  newestBuild.current++;
+                  alsoChanging(replanning.catch(() => undefined));
+                }}
                 mustStore={run.source === "server"}
                 onDone={(next, watch, replanning) => {
-                  // A change made here overtakes an update still out: it planned without it.
-                  if (replanning !== undefined || next !== run) {
-                    newestBuild.current++;
-                  }
-                  if (replanning !== undefined) {
-                    alsoChanging(replanning.catch(() => undefined));
-                  }
                   // A replan runs behind the live screen, which keeps playing: when it lands the lineup is swapped in
                   // (no re-key), unless the viewer has moved on from the lineup it was made from (Channels reopened meanwhile gets it too).
                   replanning?.then(
