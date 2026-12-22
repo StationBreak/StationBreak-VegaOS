@@ -32,8 +32,8 @@ import {
 // "server couldn't be told" step (`NotRevoked`): the note and the answers go, the status line says so, and Select or Back (hint "Go on") leaves.
 // Its spoken opening is Fire's root description (`SignOutScreen`), announced.
 
-/** The Fire's `settings_signed_out_not_revoked`, without its "Press Select to go on" (the sign-in screen's notice after Switch user says it too). */
-export const SIGN_OUT_NOT_TOLD =
+/** The Fire's `settings_signed_out_not_revoked`, without its "Press Select to go on". */
+const SIGN_OUT_NOT_TOLD =
   "Signed out on this TV, but the server couldn't be told. Remove this TV in the server's dashboard.";
 
 const KEYS: Readonly<Record<string, QuestionKey>> = {
