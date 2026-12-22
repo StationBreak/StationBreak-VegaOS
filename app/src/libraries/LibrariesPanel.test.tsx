@@ -5,7 +5,12 @@
 
 import React from "react";
 import { BackHandler } from "react-native";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import {
+  act,
+  create,
+  type ReactTestInstance,
+  type ReactTestRenderer,
+} from "react-test-renderer";
 import type { Library, ServerResult } from "@stationbreak/core";
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import { safeInsets } from "../layout/screenFit";
@@ -30,24 +35,42 @@ jest.mock(
 );
 
 // The list is the library's: here it draws every item through the panel's own `renderItem`, so the rows themselves are looked at.
+const mockScrollToIndex = jest.fn(async (_to: { index: number }) => undefined);
+let mockListProps: {
+  onContentSizeChange?: () => void;
+  onLayout?: (e: unknown) => void;
+} = {};
 jest.mock("@shopify/flash-list", () => {
-  const { Fragment, createElement } = jest.requireActual("react");
+  const { Fragment, createElement, useImperativeHandle } =
+    jest.requireActual("react");
   return {
     FlashList: (props: {
+      ref?: unknown;
+      onContentSizeChange?: () => void;
+      onLayout?: (e: unknown) => void;
       data: readonly unknown[];
+      ItemSeparatorComponent?: () => unknown;
       renderItem: (info: { item: unknown; index: number }) => unknown;
-    }) =>
-      createElement(
+    }) => {
+      mockListProps = props;
+      useImperativeHandle(props.ref, () => ({
+        scrollToIndex: mockScrollToIndex,
+      }));
+      return createElement(
         Fragment,
         null,
         props.data.map((item, index) =>
           createElement(
             Fragment,
             { key: index },
+            index > 0 && props.ItemSeparatorComponent
+              ? createElement(props.ItemSeparatorComponent)
+              : null,
             props.renderItem({ item, index }) as never,
           ),
         ),
-      ),
+      );
+    },
   };
 });
 
@@ -164,15 +187,118 @@ describe("Settings, Libraries", () => {
     act(() => tree.unmount());
   });
 
-  it("draws each row 96 design px tall, to hold a name and its line", async () => {
+  it("sizes a row by its words, as Fire: 112 design px with a line, 72 without, 4 apart", async () => {
     const { element } = setup();
     const tree = await mount(element);
-    const height = scaleFor(TEST_WINDOW.width)(96);
-    expect(rows(tree).map((n) => flatStyle(n.props.style).height)).toEqual([
-      height,
-      height,
-      height,
-    ]);
+    key("down");
+    key("select");
+    const s = scaleFor(TEST_WINDOW.width);
+    const heightOf = (row: ReactTestInstance) => {
+      const box = flatStyle(row.props.style);
+      expect(box.height).toBeUndefined();
+      const lines = row
+        .findAll((n) => (n.type as unknown) === "Text")
+        .map((n) => flatStyle(n.props.style).lineHeight as number);
+      return (
+        2 * ((box.paddingVertical as number) + (box.borderWidth as number)) +
+        lines.reduce((a, b) => a + b, 0)
+      );
+    };
+    // Within a pixel: each part is rounded on its own.
+    [s(72), s(112), s(72)].forEach((want, i) =>
+      expect(Math.abs(heightOf(rows(tree)[i]) - want)).toBeLessThanOrEqual(1),
+    );
+    const gaps = tree.root.findAll(
+      (n) =>
+        (n.type as unknown) === "View" &&
+        flatStyle(n.props.style).height === s(4),
+    );
+    expect(gaps).toHaveLength(2);
+    act(() => tree.unmount());
+  });
+
+  it("scrolls to the focused row again when the content or the list changes size", async () => {
+    const { element } = setup();
+    const tree = await mount(element);
+    key("down");
+    key("select");
+    const layout = { nativeEvent: { layout: { width: 1, height: 1 } } };
+    for (const resized of [
+      () => mockListProps.onContentSizeChange?.(),
+      () => mockListProps.onLayout?.(layout),
+    ]) {
+      mockScrollToIndex.mockClear();
+      act(resized);
+      expect(mockScrollToIndex.mock.calls.map(([to]) => to.index)).toEqual([1]);
+    }
+    act(() => tree.unmount());
+  });
+
+  it("pads the header and the rows as Fire does, and lets a long name wrap", async () => {
+    const { element } = setup();
+    const tree = await mount(element);
+    const s = scaleFor(TEST_WINDOW.width);
+    const header = tree.root.find(
+      (n) =>
+        (n.type as unknown) === "View" &&
+        flatStyle(n.props.style).paddingHorizontal === s(24) &&
+        flatStyle(n.props.style).paddingVertical === s(8),
+    );
+    expect(
+      header.findAll((n) => n.props.children === "Libraries").length,
+    ).toBeGreaterThan(0);
+    const row = flatStyle(rows(tree)[0].props.style);
+    // React Native's border takes room, Compose's ring does not: padding and ring together are Fire's 12 and 6 dp.
+    expect(
+      (row.paddingHorizontal as number) + (row.borderWidth as number),
+    ).toBe(s(24));
+    const name = tree.root.find(
+      (n) => (n.type as unknown) === "Text" && n.props.children === "Films",
+    );
+    expect(name.props.numberOfLines).toBeUndefined();
+    act(() => tree.unmount());
+  });
+
+  it("rings the focused row as Fire's drawnFocus: 3 dp in the ring colour, 4 dp corners, grown by 1.02", async () => {
+    const { element } = setup();
+    const tree = await mount(element);
+    const s = scaleFor(TEST_WINDOW.width);
+    const [first, second] = rows(tree).map((n) => flatStyle(n.props.style));
+    expect(first).toMatchObject({
+      borderWidth: s(6),
+      borderRadius: s(8),
+      borderColor: GUIDE_COLORS.dark.focusFill,
+      transform: [{ scale: 1.02 }],
+    });
+    expect(second.borderColor).toBe("transparent");
+    expect(second.transform).toBeUndefined();
+    act(() => tree.unmount());
+  });
+
+  it("draws Fire's 24 dp tick box, filled with the text colour and marked in the ground's", async () => {
+    const { element } = setup();
+    const tree = await mount(element);
+    const s = scaleFor(TEST_WINDOW.width);
+    const [ticked, clear] = rows(tree).map((row) =>
+      flatStyle(
+        row.find(
+          (n) =>
+            (n.type as unknown) === "View" &&
+            n.props.importantForAccessibility === "no-hide-descendants",
+        ).props.style,
+      ),
+    );
+    expect(ticked).toMatchObject({
+      width: s(48),
+      height: s(48),
+      borderWidth: s(4),
+      borderRadius: s(6),
+      borderColor: GUIDE_COLORS.dark.textPrimary,
+      backgroundColor: GUIDE_COLORS.dark.textPrimary,
+    });
+    expect(clear.backgroundColor).toBe("transparent");
+    const mark = rows(tree)[0].find((n) => n.props.d !== undefined);
+    expect(mark.props.stroke).toBe(GUIDE_COLORS.dark.page);
     act(() => tree.unmount());
   });
 
@@ -371,7 +497,7 @@ describe("Settings, Libraries: where it sits", () => {
       tree.root.find(
         (n) =>
           (n.type as unknown) === "View" &&
-          flatStyle(n.props.style).backgroundColor === GUIDE_COLORS.dark.sheet,
+          flatStyle(n.props.style).backgroundColor === GUIDE_COLORS.dark.page,
       ).props.style,
     );
 
