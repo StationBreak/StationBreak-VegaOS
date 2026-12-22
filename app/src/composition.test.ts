@@ -11,7 +11,7 @@ jest.mock("@amazon-devices/keplerscript-turbomodule-api", () => ({
 }));
 
 import { kindOf } from "./session/testing";
-import { SERVER_SETTING_KEY } from "./session/serverSetting";
+import { SERVER_SETTING_KEY } from "./storage/serverSetting";
 import { createAppServices } from "./composition";
 import {
   FakeJellyfin,

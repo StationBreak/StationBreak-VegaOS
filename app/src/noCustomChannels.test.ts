@@ -152,10 +152,10 @@ describe("custom channels (issue #222)", () => {
       "lineup/snapshotKeeper.ts",
       "live/lastChannel.ts",
       "session/deviceIdStore.ts",
-      "session/serverSetting.ts",
       "storage/deviceStore.ts",
       "storage/fileKeyValueStore.ts",
       "storage/keyValueStore.ts",
+      "storage/serverSetting.ts",
       "tracks/deviceTrackChoiceStore.ts",
     ];
     expect({
@@ -206,7 +206,7 @@ describe("custom channels (issue #222)", () => {
         "lineup/snapshotKeeper.ts stationbreak.snapshot.v1",
         "live/lastChannelCodec.ts stationbreak.lastchannel.v1.",
         "session/deviceIdStore.ts stationbreak.device_id",
-        "session/serverSetting.ts stationbreak.server.v1",
+        "storage/serverSetting.ts stationbreak.server.v1",
         "tracks/deviceTrackChoiceStore.ts stationbreak.tracks.v1.",
       ],
       why: WHY,

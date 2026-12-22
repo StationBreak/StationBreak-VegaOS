@@ -23,7 +23,7 @@ import { LibrarySelectionSetting } from "./libraries/librarySelection";
 import { GuideThemeSetting } from "./layout/guideTheme";
 import { ChannelChangeSetting } from "./layout/channelChange";
 import { ScreenFitSetting } from "./layout/screenFit";
-import { ServerSetting } from "./session/serverSetting";
+import { ServerSetting } from "./storage/serverSetting";
 import { deviceLibraryCache } from "./lineup/deviceLineups";
 import { revokeStoredSession } from "./session/revokeStored";
 import { LastChannelStore } from "./live/lastChannel";

@@ -1,5 +1,5 @@
 import { InMemorySecretStore, serverAddress } from "@stationbreak/core";
-import { ServerSetting } from "./serverSetting";
+import { ServerSetting } from "../storage/serverSetting";
 import { inMemoryRepo, kindOf } from "./testing";
 import {
   JellyfinMediaServer,

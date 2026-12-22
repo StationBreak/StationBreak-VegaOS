@@ -1,5 +1,5 @@
 import { serverAddress } from "@stationbreak/core";
-import type { KeyValueStore } from "../storage/deviceStore";
+import type { KeyValueStore } from "./deviceStore";
 import { SERVER_SETTING_KEY, ServerSetting } from "./serverSetting";
 
 const KEY = SERVER_SETTING_KEY;
