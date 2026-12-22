@@ -53,6 +53,19 @@ export const preferred = (tree: ReactTestRenderer): string[] =>
       .map((n) => n.props["aria-label"] as string),
   );
 
+/** The buttons and fields the remote can reach. */
+export const reachable = (tree: ReactTestRenderer): string[] =>
+  unique(
+    tree.root
+      .findAll(
+        (n) =>
+          typeof n.props["aria-label"] === "string" &&
+          (n.props.role === "button" || n.props.placeholder !== undefined) &&
+          n.props.focusable !== false,
+      )
+      .map((n) => n.props["aria-label"] as string),
+  );
+
 /** Everything drawn, as one string, for `toContain`. */
 export const drawn = (tree: ReactTestRenderer): string =>
   JSON.stringify(tree.toJSON());

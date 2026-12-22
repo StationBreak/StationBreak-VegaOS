@@ -14,6 +14,7 @@ import {
   fields,
   mount,
   preferred,
+  reachable,
   press,
   type as typeInto,
   valueOf,
@@ -206,7 +207,7 @@ describe("the setup flow", () => {
         probe: () => Promise.resolve({ ...FOUND, cleartext } as ProbeOutcome),
       });
       await settle();
-      expect(buttons(tree)).toEqual(["Cancel", "Connect anyway"]);
+      expect(reachable(tree)).toEqual(["Cancel", "Connect anyway"]);
       expect(preferred(tree)).toEqual(["Cancel"]);
       act(() => tree.unmount());
     });

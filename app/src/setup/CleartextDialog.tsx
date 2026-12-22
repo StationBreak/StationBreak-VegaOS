@@ -3,7 +3,7 @@
 import { addBackListener } from "../stan/openingGate";
 import React, { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
-import type { GuideColors } from "../layout/guideTheme";
+import { DIALOG_SCRIM, type GuideColors } from "../layout/guideTheme";
 import { Text } from "../layout/Text";
 import { useScaledStyles } from "../layout/useScaledStyles";
 import { useSetupType } from "../layout/useSetupType";
@@ -11,8 +11,9 @@ import { BodyText, SetupButton } from "./SetupFrame";
 import { CLEARTEXT_TEXT } from "./setupText";
 
 // The cleartext confirmation (the Fire app's `CleartextDialog`, ADR-0014). Cancel is the safe choice and has the focus first; Back
-// cancels. The fallback case (http reached after https failed) has its own wording. It stands alone on the page, with no Stan, while
-// it is up: the screen under it is not drawn, so none of its controls can take a key (Fire's dialog window does the same).
+// cancels. The fallback case (http reached after https failed) has its own wording. It lies over the dimmed server screen, whose
+// controls are unfocusable meanwhile (`CoveredContext`). Not React Native's `Modal`: its window would draw over Stan's opening when
+// launch asks again, and it takes Back away from `openingGate`.
 
 export const CleartextDialog = ({
   byFallback,
@@ -33,7 +34,7 @@ export const CleartextDialog = ({
     return () => sub.remove();
   }, [onCancel]);
   return (
-    <View style={styles.page} testID="cleartext-dialog">
+    <View style={styles.scrim} testID="cleartext-dialog">
       <View style={styles.card}>
         <Text style={[styles.title, type.subhead]} role="heading">
           {CLEARTEXT_TEXT.title}
@@ -61,9 +62,9 @@ export const CleartextDialog = ({
 
 const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
-    page: {
-      flex: 1,
-      backgroundColor: c.page,
+    scrim: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: DIALOG_SCRIM,
       alignItems: "center",
       justifyContent: "center",
     },

@@ -158,6 +158,9 @@ export class GuideThemeSetting {
 /** The scrim under a sheet over the guide: black at 55% (Fire `SHEET_SCRIM_ALPHA`), which dims either theme. */
 export const SHEET_SCRIM = "rgba(0, 0, 0, 0.55)";
 
+/** The dim behind a dialog: black at 60%, Android's `backgroundDimAmount` in the `DeviceDefault` dialog theme Fire's `Dialog` takes. */
+export const DIALOG_SCRIM = "rgba(0, 0, 0, 0.6)";
+
 /**
  * The plate a logo sits on in the Light theme (Fire `LogoPlate`): the Dark page at 92%, in both themes, since a logo is drawn for a dark ground and
  * is often light.
