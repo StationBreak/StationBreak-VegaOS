@@ -8,7 +8,31 @@ import { GUIDE_COLORS } from "../layout/guideTheme";
 import { CleartextDialog } from "./CleartextDialog";
 import { mount } from "./testing";
 
+// The package is interface-only under Jest.
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  TVFocusGuideView: "TVFocusGuideView",
+  useTVEventHandler: () => undefined,
+}));
+
 describe("CleartextDialog", () => {
+  it("traps the focus on all four sides of the card", () => {
+    const tree = mount(
+      <CleartextDialog
+        byFallback={false}
+        onConfirm={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+    expect(
+      tree.root.findByType("TVFocusGuideView" as never).props,
+    ).toMatchObject({
+      trapFocusUp: true,
+      trapFocusDown: true,
+      trapFocusLeft: true,
+      trapFocusRight: true,
+    });
+  });
+
   it("draws Fire's card: 16 dp corners, a 2 dp panel border on the ink surface, 32 dp padding, 20 dp gaps", () => {
     const tree = mount(
       <CleartextDialog

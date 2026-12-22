@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React, { useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { trace } from "../debugTrace";
 import { serverCue } from "../stan/stanCues";
 import type { CleartextPending, ProbeOutcome } from "../session";
 import { CleartextDialog } from "./CleartextDialog";
 import {
   BodyText,
+  CoveredContext,
   DetailText,
   NotEncryptedNotice,
   ProblemLine,
@@ -135,108 +136,130 @@ export const ServerScreen = ({
     refocus("field");
   };
 
-  if (phase.kind === "ConfirmCleartext") {
-    const { found } = phase;
-    return (
-      <CleartextDialog
-        byFallback={found.byFallback}
-        onConfirm={() =>
-          setPhase({ kind: "Connected", found, acknowledged: true })
-        }
-        onCancel={() => {
-          // Cancelling is Edit address (Fire `onDismissCleartext`): the typed text stays, focus is on Test.
-          testId.current++;
-          setPhase({ kind: "Idle" });
-          refocus("test");
-        }}
-      />
-    );
-  }
-
   const invalid = phase.kind === "InvalidInput" ? phase : null;
+  const covered = phase.kind === "ConfirmCleartext";
   return (
-    <SetupScaffold cue={serverCue(phase.kind)}>
-      <StepHeadline
-        headline={SERVER_TEXT.headline}
-        step={showStep ? 1 : null}
-      />
-      <BodyText muted>{SERVER_TEXT.help}</BodyText>
-      <BodyText muted>{REMOTE_APP_TIP}</BodyText>
-      <SetupField
-        key={`field-${epoch}`}
-        label={SERVER_TEXT.addressLabel}
-        hint={SERVER_TEXT.addressHint}
-        value={input}
-        onChangeText={onInputChange}
-        onSubmit={runTest}
-        keyboardType="url"
-        preferred={target === "field"}
-        testID="server-address"
-      />
-      {invalid !== null && (
-        <ProblemLine
-          message={invalid.copy.message}
-          testID="server-field-error"
-        />
-      )}
-      <SetupButton
-        key={`test-${epoch}`}
-        label={SERVER_TEXT.test}
-        onPress={runTest}
-        disabled={phase.kind === "Testing"}
-        preferred={target === "test" && epoch > 0}
-        testID="server-test"
-      />
-      {phase.kind === "Testing" && (
-        <>
-          <StatusLine text={SERVER_TEXT.testing} delayMs={SPINNER_DELAY_MS} />
-          <SetupButton
-            label={SERVER_TEXT.cancel}
-            onPress={cancelTest}
-            preferred
-            testID="server-cancel"
-          />
-        </>
-      )}
-      {phase.kind === "Connected" && (
-        <ConnectedPanel
-          found={phase.found}
-          acknowledged={phase.acknowledged}
-          onContinue={() =>
-            onContinue({
-              address: input.trim(),
-              name: displayName(phase.found.name),
-              cleartext: phase.acknowledged ? phase.found.cleartext : undefined,
-            })
-          }
-        />
-      )}
-      {phase.kind === "Failed" && (
-        <View style={layout.panel} testID="server-error-panel">
-          <ProblemLine
-            message={phase.copy.message}
-            details={phase.copy.details}
-          />
-          <View style={layout.buttonRow}>
-            <ErrorAction
-              action={phase.copy.primary}
-              first
-              onRetry={runTest}
-              onEdit={editAddress}
+    <View style={styles.screen}>
+      <View
+        testID="server-behind"
+        style={styles.screen}
+        aria-hidden={covered}
+        importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
+      >
+        <CoveredContext.Provider value={covered}>
+          {/* Fire does not draw Stan under its dialog. */}
+          <SetupScaffold cue={covered ? null : serverCue(phase.kind)}>
+            <StepHeadline
+              headline={SERVER_TEXT.headline}
+              step={showStep ? 1 : null}
             />
-            {phase.copy.secondary !== undefined && (
-              <ErrorAction
-                action={phase.copy.secondary}
-                onRetry={runTest}
-                onEdit={editAddress}
+            <BodyText muted>{SERVER_TEXT.help}</BodyText>
+            <BodyText muted>{REMOTE_APP_TIP}</BodyText>
+            <SetupField
+              key={`field-${epoch}`}
+              label={SERVER_TEXT.addressLabel}
+              hint={SERVER_TEXT.addressHint}
+              value={input}
+              onChangeText={onInputChange}
+              onSubmit={runTest}
+              keyboardType="url"
+              preferred={target === "field"}
+              testID="server-address"
+            />
+            {invalid !== null && (
+              <ProblemLine
+                message={invalid.copy.message}
+                testID="server-field-error"
               />
             )}
-          </View>
-        </View>
+            <SetupButton
+              key={`test-${epoch}`}
+              label={SERVER_TEXT.test}
+              onPress={runTest}
+              disabled={phase.kind === "Testing"}
+              preferred={target === "test" && epoch > 0}
+              testID="server-test"
+            />
+            {phase.kind === "Testing" && (
+              <>
+                <StatusLine
+                  text={SERVER_TEXT.testing}
+                  delayMs={SPINNER_DELAY_MS}
+                />
+                <SetupButton
+                  label={SERVER_TEXT.cancel}
+                  onPress={cancelTest}
+                  preferred
+                  testID="server-cancel"
+                />
+              </>
+            )}
+            {phase.kind === "Connected" && (
+              <ConnectedPanel
+                found={phase.found}
+                acknowledged={phase.acknowledged}
+                onContinue={() =>
+                  onContinue({
+                    address: input.trim(),
+                    name: displayName(phase.found.name),
+                    cleartext: phase.acknowledged
+                      ? phase.found.cleartext
+                      : undefined,
+                  })
+                }
+              />
+            )}
+            {phase.kind === "Failed" && (
+              <View style={layout.panel} testID="server-error-panel">
+                <ProblemLine
+                  message={phase.copy.message}
+                  details={phase.copy.details}
+                />
+                <View style={layout.buttonRow}>
+                  <ErrorAction
+                    action={phase.copy.primary}
+                    first
+                    onRetry={runTest}
+                    onEdit={editAddress}
+                  />
+                  {phase.copy.secondary !== undefined && (
+                    <ErrorAction
+                      action={phase.copy.secondary}
+                      onRetry={runTest}
+                      onEdit={editAddress}
+                    />
+                  )}
+                </View>
+              </View>
+            )}
+          </SetupScaffold>
+        </CoveredContext.Provider>
+      </View>
+      {phase.kind === "ConfirmCleartext" && (
+        <CleartextDialog
+          byFallback={phase.found.byFallback}
+          onConfirm={() => {
+            // Continue takes the focus: a launch re-ask still has the field as the target.
+            setTarget(null);
+            setPhase({
+              kind: "Connected",
+              found: phase.found,
+              acknowledged: true,
+            });
+          }}
+          onCancel={() => {
+            // Cancelling is Edit address (Fire `onDismissCleartext`): the typed text stays, focus is on Test.
+            testId.current++;
+            setPhase({ kind: "Idle" });
+            refocus("test");
+          }}
+        />
       )}
-    </SetupScaffold>
+    </View>
   );
 };
+
+const styles = StyleSheet.create({ screen: { flex: 1 } });
 
 const ConnectedPanel = ({
   found,

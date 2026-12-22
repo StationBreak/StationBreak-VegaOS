@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import React, { useState } from "react";
+import React, { useContext, useState } from "react";
 import {
   Pressable,
   ScrollView,
@@ -41,6 +41,9 @@ const STAN_COLUMN = STAN_WIDTH + 24;
 /** Below this height Stan is left out: a short window must never be crowded by him (Fire `MIN_HOST_HEIGHT`). */
 const MIN_HOST_HEIGHT = 400;
 const GAP = 24;
+
+/** True under a dialog: the screen is still drawn, but the remote and a screen reader reach none of it. */
+export const CoveredContext = React.createContext(false);
 
 export interface SetupScaffoldProps {
   /** Stan's step; null leaves his column empty. */
@@ -165,8 +168,10 @@ export const SetupButton = (props: {
   const styles = useScaledStyles(stylesFor);
   const type = useSetupType();
   const [focused, setFocused] = useState(false);
+  const covered = useContext(CoveredContext);
   return (
     <Pressable
+      focusable={!covered}
       role="button"
       aria-label={props.label}
       accessibilityHint={props.hint}
@@ -177,7 +182,7 @@ export const SetupButton = (props: {
         trace("press", slug(props.label));
         props.onPress();
       }}
-      hasTVPreferredFocus={props.preferred === true}
+      hasTVPreferredFocus={props.preferred === true && !covered}
       onFocus={() => {
         setFocused(true);
         trace("focus", slug(props.label));
@@ -221,8 +226,10 @@ export const SetupField = (props: {
   const type = useSetupType();
   const colors = useGuideColors();
   const [focused, setFocused] = useState(false);
+  const covered = useContext(CoveredContext);
   return (
     <TextInput
+      focusable={!covered}
       ref={props.inputRef}
       testID={props.testID}
       aria-label={props.label}
@@ -239,7 +246,7 @@ export const SetupField = (props: {
       autoCapitalize="none"
       autoCorrect={false}
       autoComplete="off"
-      hasTVPreferredFocus={props.preferred === true}
+      hasTVPreferredFocus={props.preferred === true && !covered}
       onFocus={() => {
         setFocused(true);
         trace("focus", `field-${slug(props.label)}`);

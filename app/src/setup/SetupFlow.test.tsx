@@ -14,10 +14,17 @@ import {
   fields,
   mount,
   preferred,
+  reachable,
   press,
   type as typeInto,
   valueOf,
 } from "./testing";
+
+// The package is interface-only under Jest.
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  TVFocusGuideView: "TVFocusGuideView",
+  useTVEventHandler: () => undefined,
+}));
 
 const FOUND: ProbeOutcome = {
   ok: true,
@@ -206,7 +213,7 @@ describe("the setup flow", () => {
         probe: () => Promise.resolve({ ...FOUND, cleartext } as ProbeOutcome),
       });
       await settle();
-      expect(buttons(tree)).toEqual(["Cancel", "Connect anyway"]);
+      expect(reachable(tree)).toEqual(["Cancel", "Connect anyway"]);
       expect(preferred(tree)).toEqual(["Cancel"]);
       act(() => tree.unmount());
     });

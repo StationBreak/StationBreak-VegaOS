@@ -3,6 +3,7 @@
 // The server step against Fire's `ServerScreen`: its copy, its focus order and the Stan cue of each phase. Synthetic values only.
 
 import React from "react";
+import { StyleSheet } from "react-native";
 import { act, type ReactTestRenderer } from "react-test-renderer";
 import { serverAddress } from "@stationbreak/core";
 import type { ProbeOutcome } from "../session";
@@ -15,9 +16,16 @@ import {
   mount,
   preferred,
   press,
+  reachable,
   type as typeInto,
   valueOf,
 } from "./testing";
+
+// The package is interface-only under Jest.
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  TVFocusGuideView: "TVFocusGuideView",
+  useTVEventHandler: () => undefined,
+}));
 
 const FOUND: ProbeOutcome = {
   ok: true,
@@ -191,9 +199,33 @@ describe("the server step", () => {
       expect(shown).toContain(
         "This address uses http, so nothing sent to it is encrypted. Anyone on the network between this TV and the server could read your password.",
       );
-      expect(buttons(tree)).toEqual(["Cancel", "Connect anyway"]);
+      expect(reachable(tree)).toEqual(["Cancel", "Connect anyway"]);
       expect(preferred(tree)).toEqual(["Cancel"]);
       expect(shown).not.toContain("THERE IT IS!");
+      act(() => tree.unmount());
+    });
+
+    it("draws the server screen behind the dialog, dimmed with black at 60% and out of the remote's reach", async () => {
+      const { tree } = setup({ probe: () => Promise.resolve(asks(false)) });
+      await test(tree, "http://media.example:8096");
+      expect(drawn(tree)).toContain("Connect to your Jellyfin server");
+      expect(valueOf(tree, "Server address")).toBe("http://media.example:8096");
+      expect(buttons(tree)).toEqual(["Test", "Cancel", "Connect anyway"]);
+      expect(reachable(tree)).toEqual(["Cancel", "Connect anyway"]);
+      // And out of a screen reader's.
+      const hidden = () => {
+        const { props } = tree.root.findByProps({ testID: "server-behind" });
+        return [props["aria-hidden"], props.importantForAccessibility];
+      };
+      expect(hidden()).toEqual([true, "no-hide-descendants"]);
+      const dialog = tree.root.findByProps({ testID: "cleartext-dialog" });
+      expect(StyleSheet.flatten(dialog.props.style)).toMatchObject({
+        position: "absolute",
+        backgroundColor: "rgba(0, 0, 0, 0.6)",
+      });
+      press(tree, "Cancel");
+      expect(hidden()).toEqual([false, "auto"]);
+      expect(reachable(tree)).toEqual(["Server address", "Test"]);
       act(() => tree.unmount());
     });
 
@@ -216,7 +248,7 @@ describe("the server step", () => {
       await act(async () => {
         press(tree, "Test");
       });
-      expect(buttons(tree)).toEqual(["Cancel", "Connect anyway"]);
+      expect(reachable(tree)).toEqual(["Cancel", "Connect anyway"]);
       expect(back.pressBack()).toBe(true);
       expect(buttons(tree)).toEqual(["Test"]);
       expect(preferred(tree)).toEqual(["Test"]);
@@ -343,8 +375,10 @@ describe("the server step", () => {
         }}
       />,
     );
-    expect(buttons(tree)).toEqual(["Cancel", "Connect anyway"]);
+    expect(reachable(tree)).toEqual(["Cancel", "Connect anyway"]);
     expect(preferred(tree)).toEqual(["Cancel"]);
+    press(tree, "Connect anyway");
+    expect(preferred(tree)).toEqual(["Continue"]);
     act(() => tree.unmount());
   });
 });
