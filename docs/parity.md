@@ -28,7 +28,7 @@ Guide hints and first visit differs (#472): the guide's hint row drops whole pai
 
 Server and Sign in differ (#474): both show Fire's remote-app tip under the help line (`RemoteAppTip`, in the Fire TV build's wording); as in Fire, Sign in leaves it out during Quick Connect and once signed in.
 
-Transport strip differs (#486): the strip is Fire's chip (`TransportStrip.kt`): page colour at 92% in a 1 dp line, 12 sp Medium, and a turning arc read as "Seeking" while a seek is under way, held still with reduce motion. Still differs: a seek puts the stand-by card (or snow) behind the strip, where Fire holds the frozen frame; "behind" stays up for as long as the viewer is behind, where Fire hides the strip a few seconds after play or a step unless paused; and the words change when the scrub steps settle, not with each step. Not yet seen on the stick.
+Transport strip differs (#486): the strip is Fire's chip (`TransportStrip.kt`): page colour at 92% in a 1 dp line, 12 sp Medium, and a turning arc read as "Seeking" while a seek is under way, held still with reduce motion. The words follow each pending step, and go 4 s after play or a step unless paused. Still differs: a seek puts the stand-by card (or snow) behind the strip, where Fire holds the frozen frame. Not yet seen on the stick.
 
 Slates and snow differs (#486): with reduce motion the snow holds its first tile under the vignette with no timer, as Fire's `Snow` holds frame 0. The snow is Fire's four 480 x 270 frames (our own grain); Fire scales them with no smoothing and RN's Image has no such switch, so the grain may be softer. Not yet seen on the stick.
 

@@ -69,6 +69,29 @@ describe("LiveTransport", () => {
     expect(t.line(now + 20_000, null)).toBe("20 seconds behind");
   });
 
+  it("drops the words 4 s after play or a step, unless paused (Fire bannerLinger)", () => {
+    const t = new LiveTransport(block());
+    t.toggle(now, 20 * MIN);
+    expect(t.line(now + MIN, null)).toBe("Paused, 1 minute behind");
+    t.toggle(now + MIN, 20 * MIN);
+    expect(t.line(now + MIN + 3_999, null)).toBe("1 minute behind");
+    expect(t.line(now + MIN + 4_000, null)).toBe("");
+    t.stepKey("back", now + 2 * MIN, null);
+    t.stepReleased(now + 2 * MIN + 600);
+    const settled = now + 2 * MIN + 600;
+    expect(t.line(settled + 3_999, null)).not.toBe("");
+    expect(t.line(settled + 4_000, null)).toBe("");
+  });
+
+  it("says where pending steps will land, before they seek", () => {
+    const t = new LiveTransport(block());
+    t.stepKey("back", now, 20 * MIN);
+    expect(t.line(now, 20 * MIN)).toBe("10 seconds behind");
+    t.stepKey("back", now + 100, 20 * MIN);
+    // As of the last press: 20 s back plus the 0.1 s the schedule has run.
+    expect(t.line(now + 300, 20 * MIN)).toBe("20 seconds behind");
+  });
+
   it("adds two back presses into one seek on release, and stops at the in-point", () => {
     const t = new LiveTransport(block());
     t.stepKey("back", now, 20 * MIN);

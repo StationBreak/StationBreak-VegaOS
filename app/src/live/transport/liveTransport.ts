@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import { BANNER_MS } from "../liveTimings";
 import {
   DEFAULT_STEP_TIMINGS,
   StepSettle,
@@ -52,6 +53,12 @@ export class LiveTransport {
 
   private clockMs = 0;
 
+  // The strip while playing behind goes this long after Play or a step (Fire `bannerLinger`, `BehindPlay.show`).
+  private shownUntilMs = 0;
+
+  // When the pending steps were last pressed: their words hold the offset as of then (Fire `scrubAtMs`).
+  private steppedAtMs = 0;
+
   constructor(
     readonly block: AiringBlock,
     private readonly timings: StepTimings = DEFAULT_STEP_TIMINGS,
@@ -95,6 +102,7 @@ export class LiveTransport {
     this.at(media, nowMs);
     if (this.pausedNow) {
       this.pausedNow = false;
+      this.shownUntilMs = nowMs + BANNER_MS;
       return [{ kind: "resume" }];
     }
     this.mode = "behind";
@@ -133,6 +141,7 @@ export class LiveTransport {
     }
     this.clockMs = nowMs;
     if (!this.settle.key(repeat, nowMs)) return [];
+    this.steppedAtMs = nowMs;
     const pending = this.settle.target;
     const fromMs =
       pending !== null ? pending.toMs : this.mediaAt(nowMs, playerMs);
@@ -176,10 +185,24 @@ export class LiveTransport {
     return [];
   }
 
-  /** Fire's strip words: "Paused", "Paused, 20 seconds behind", "1 minute 10 seconds behind"; "" while live or caught up and playing. */
+  /**
+   * Fire's strip words: "Paused", "Paused, 20 seconds behind", "1 minute 10 seconds behind". Pending steps say where they will land. ""
+   * while live, caught up and playing, or playing behind once the strip has lingered.
+   */
   line(nowMs: number, playerMs: number | null): string {
-    if (this.mode !== "behind") return "";
-    const behind = offsetText(this.behindMs(nowMs, playerMs));
+    const pending = this.settle.target;
+    if (pending === null) {
+      if (this.mode !== "behind") return "";
+      if (!this.pausedNow && nowMs >= this.shownUntilMs) return "";
+    }
+    const behind = offsetText(
+      pending === null
+        ? this.behindMs(nowMs, playerMs)
+        : TransportMath.behindMs(
+            TransportMath.liveMs(this.block, this.steppedAtMs),
+            pending.toMs,
+          ),
+    );
     if (behind === "") return this.pausedNow ? "Paused" : "";
     return this.pausedNow ? `Paused, ${behind} behind` : `${behind} behind`;
   }
@@ -193,6 +216,7 @@ export class LiveTransport {
       return [{ kind: "goLive" }];
     }
     this.mode = "behind";
+    this.shownUntilMs = nowMs + BANNER_MS;
     this.at(target.toMs, nowMs);
     return [{ kind: "seek", toMs: target.toMs }];
   }
