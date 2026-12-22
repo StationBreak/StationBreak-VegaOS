@@ -692,6 +692,7 @@ const AppScreens = ({
     onStored: () => void,
   ): Promise<ChangeResult> => {
     const held = () => mounted.current && holder.current() === session;
+    const librariesChanged = behind.current?.librariesChanged === true;
     const keep = (ids: ReadonlySet<string>) =>
       within(
         () =>
@@ -700,7 +701,10 @@ const AppScreens = ({
         false,
       );
     const revert = async () => {
-      if (previous !== null && held()) await keep(previous);
+      if (previous === null || !held()) return;
+      await keep(previous);
+      if (behind.current !== null)
+        behind.current.librariesChanged = librariesChanged;
     };
     if (!held()) return "Failed";
     // A device with no store keeps nothing: the choice then applies to this run only.
@@ -1019,7 +1023,8 @@ const AppScreens = ({
   };
 
   // That fetch, and the channel edits made meanwhile (#715): `stale` holds the stored lineup and its replans, which have the old library.
-  // An edit of one of them that lands is stored, so another fetch after it plans the new library with it.
+  // An edit of one of them that lands is stored, so another fetch after it plans the new library with it. `fetched` is the last fetch's
+  // lineup, `edits` counts the landed ones (a fetch is shown only if none landed while it ran) and `busy` keeps fetches one at a time.
   const behind = useRef<{
     readonly stale: WeakSet<LineupResult>;
     fetched: LineupResult | null;

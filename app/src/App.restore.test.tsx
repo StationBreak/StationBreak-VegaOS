@@ -3074,6 +3074,57 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    it("the lineup fetched for an edit is swapped in under an open Channels screen (#715)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await act(async () => mockLive.props?.onChannels?.());
+      await act(async () =>
+        mockChannels.props?.onReplanning?.(Promise.resolve(EDITED)),
+      );
+      await behind();
+      await fetchSettles(0, BOTH);
+      expect(mockChannels.props?.run).toBe(BOTH);
+      act(() => tree.unmount());
+    });
+
+    it("a library change stops the fetch for an edit, and a failed change lets it go on (#715)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await (
+        await editMade()
+      )(EDITED);
+      await behind();
+      expect(mockLoads[0].wanted?.()).toBe(true);
+      await act(async () => {
+        mockLive.props?.onLibraries?.();
+      });
+      const { choices, stored } = mockPanel.props;
+      await act(async () => {
+        choices.open(stored);
+      });
+      await act(async () => {
+        choices.move(false);
+        choices.select();
+      });
+      // It reads the old libraries, so it must not store them over the new choice.
+      expect(mockLoads[0].wanted?.()).toBe(false);
+      await act(async () => {
+        jest.advanceTimersByTime(10);
+      });
+      await act(async () => {
+        mockLoads[1].settle({
+          kind: "failure",
+          error: { kind: "Timeout", causes: [] },
+        });
+      });
+      expect(mockLoads[0].wanted?.()).toBe(true);
+      act(() => tree.unmount());
+    });
+
     it("an older edit's lineup is not shown over the fetched one once a newer edit is made", async () => {
       held();
       mockStored.answer = STORED_RUN;
