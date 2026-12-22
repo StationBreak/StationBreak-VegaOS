@@ -68,6 +68,8 @@ feat(scheduler): add the play-order tie-break
 docs: fix a broken link in the README
 ```
 
+The pull request title must follow it too: CI checks it (`.github/workflows/pr-title.yml`), because the squash-merge commit takes the title and the version bump on main reads its type (`feat` raises MINOR, a `!` raises MAJOR or, while MAJOR is 0, MINOR, anything else PATCH).
+
 Common types are `feat`, `fix`, `docs`, `test`, `build`, `ci` and `chore`. Name the issue the change belongs to with
 `Refs #<issue>` in the body. Say why a new dependency is needed in the commit message.
 

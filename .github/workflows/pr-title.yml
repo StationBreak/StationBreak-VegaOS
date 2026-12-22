@@ -1,0 +1,44 @@
+name: PR title
+
+# The title becomes the squash commit, and the version bump on main reads its type (docs/release.md). A separate
+# workflow so editing a title re-runs only this check, not CI. Never pull_request_target: nothing here needs a secret.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # To read the PR's commits. Read-only.
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Test the title checker
+        run: bash .github/scripts/pr-title-check.test.sh
+
+      # The title is untrusted text: it goes in through the environment, never into the script.
+      - name: Check the title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: bash .github/scripts/pr-title-check.sh
+
+      # GitHub's squash default takes a one-commit PR's own subject, not the title, so check that subject too.
+      - name: Check a single commit's subject
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          commits="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/commits?per_page=2")"
+          if [ "$(jq length <<<"$commits")" -eq 1 ]; then
+            WHAT='The commit subject' PR_TITLE="$(jq -r '.[0].commit.message | split("\n")[0]' <<<"$commits")" bash .github/scripts/pr-title-check.sh
+          fi
