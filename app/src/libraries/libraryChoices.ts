@@ -135,7 +135,8 @@ export class LibraryChoices {
 
   /**
    * Ticks or unticks the focused row at once, while the server's libraries are listed, and has it saved: now, or after the change
-   * out. Unticking the last chosen library is refused with its notice.
+   * out. Unticking the last library of the stored choice is refused with its notice: a tick still being added does not count (Fire),
+   * or its failure would leave nothing to send but an empty choice.
    */
   select(): void {
     const row = this.rows()[this.focus];
@@ -143,7 +144,8 @@ export class LibraryChoices {
     if (this.shownPhase() !== "Listed" || row === undefined || stored === null)
       return;
     const next = new Map(this.wanted).set(row.id, !row.ticked);
-    if (wantedAs(stored, next).size === 0) {
+    const ticks = wantedAs(stored, next);
+    if (![...stored].some((id) => ticks.has(id))) {
       this.notice = "LastLibrary";
       this.apply();
       return;

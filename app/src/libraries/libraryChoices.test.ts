@@ -219,6 +219,21 @@ describe("Settings, Libraries: changing the choice at once", () => {
     expect(lines()).toEqual([null, "Removing…", "Removing…"]);
   });
 
+  it("a library still being added does not let the last stored one be unticked, so a failed add never leaves an empty choice", async () => {
+    const { choices, open, changes } = make();
+    await open();
+    choices.move(false);
+    choices.select(); // B on: out
+    changes[0].stored();
+    choices.move(true);
+    choices.select(); // A off: refused
+    expect(choices.getState().notice).toBe("LastLibrary");
+    expect(choices.getState().rows[0]).toMatchObject({ ticked: true });
+    changes[0].settle("Failed");
+    await flush();
+    expect(changes).toHaveLength(1);
+  });
+
   it("presses made while a change is out are coalesced into one next change, the last press of a row wins", async () => {
     const { choices, open, changes } = make();
     await open();
@@ -347,9 +362,7 @@ describe("Settings, Libraries: changing the choice at once", () => {
     choices.move(false);
     choices.select(); // B on: out
     choices.move(true);
-    choices.select(); // A off: waiting
-    choices.move(false);
-    choices.select(); // B off as well would leave none
+    choices.select(); // A off, the only stored one: refused
     expect(choices.getState().notice).toBe("LastLibrary");
     changes[0].settle("Saved");
     await flush();
