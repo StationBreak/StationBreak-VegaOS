@@ -104,9 +104,11 @@ describe("the sign-in step", () => {
     expect(drawn(tree)).toContain("Your password");
     expect(drawn(tree)).not.toContain("Server address");
     // Fire's `RemoteAppTip`, under the help line.
-    expect(drawn(tree).indexOf("Tip: you can type with your phone, using the keyboard in the Fire TV app.")).toBeGreaterThan(
-      drawn(tree).indexOf("what this account can see."),
-    );
+    expect(
+      drawn(tree).indexOf(
+        "Tip: you can type with your phone, using the keyboard in the Fire TV app.",
+      ),
+    ).toBeGreaterThan(drawn(tree).indexOf("what this account can see."));
     act(() => tree.unmount());
   });
 
@@ -367,7 +369,7 @@ describe("the sign-in step", () => {
       const tree = mount(element({ onQuickConnect: q.onQuickConnect }));
       press(tree, "Quick Connect");
       expect(drawn(tree)).toContain("Sign in with Quick Connect");
-    expect(drawn(tree)).not.toContain("type with your phone");
+      expect(drawn(tree)).not.toContain("type with your phone");
       expect(drawn(tree)).toContain("Getting a code…");
       q.emit({ kind: "Code", code: "123456" });
       expect(drawn(tree)).toContain("123456");
