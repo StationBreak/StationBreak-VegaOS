@@ -2,7 +2,8 @@ name: review-verdict
 
 # Sets the `review-verdict` status on a pull request's head (.github/scripts/review-verdict.sh), so a merge can wait for the
 # independent review that CLAUDE.md asks for.
-#   - pull_request_target: a new head starts as pending, or keeps its review after a plain rebase.
+#   - workflow_run: CI started on a new head, which starts as pending, or keeps its review after a plain rebase. GitHub
+#     blocks `pull_request_target` on public repositories by default.
 #   - issue_comment: the reviewing account posted, edited or deleted a comment.
 #   - workflow_dispatch: sets it again by hand, for a pull request that was open before this workflow.
 #
@@ -11,8 +12,9 @@ name: review-verdict
 # are only compared, and the token can write commit statuses and nothing else. A plain `pull_request` run would be worse:
 # it takes the script from the pull request, which could then pass itself.
 on: # zizmor: ignore[dangerous-triggers]
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: [CI]
+    types: [requested]
   issue_comment:
     types: [created, edited, deleted]
   workflow_dispatch:
@@ -24,12 +26,47 @@ on: # zizmor: ignore[dangerous-triggers]
 permissions: {}
 
 jobs:
+  # The pull requests to set, as a JSON list. For a CI run they are looked up by head commit: the event's own
+  # `pull_requests` can name another one, such as a pull request inside a fork.
+  find:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')
+      || (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.user.login == 'PCritchfield')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.find.outputs.prs }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number || inputs.pr }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PR" ]; then
+            prs="$(jq -cn --arg pr "$PR" '[$pr]')"
+          else
+            prs="$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" |
+              jq -cs --arg sha "$HEAD_SHA" '[add // [] | .[] | select(.head.sha == $sha) | .number | tostring]')"
+          fi
+          echo "prs=$prs" >> "$GITHUB_OUTPUT"
+
   # Not named after the status, so the two are not mixed up in the ruleset.
   set-status:
-    if: github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.comment.user.login == 'PCritchfield')
-    # On the job, not the workflow: a run this `if` skips must not replace one that is waiting.
+    needs: find
+    if: needs.find.outputs.prs != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.find.outputs.prs) }}
+    # On the job, not the workflow: a run that sets nothing must not replace one that is waiting.
     concurrency:
-      group: review-verdict-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+      group: review-verdict-${{ matrix.pr }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -49,7 +86,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
-          # The account that review comments are posted from (also in the job's `if`).
+          PR: ${{ matrix.pr }}
+          # The account that review comments are posted from (also in the `if` of `find`).
           REVIEWER: PCritchfield
         run: bash .github/scripts/review-verdict.sh
