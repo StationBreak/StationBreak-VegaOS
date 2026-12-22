@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { T0, MIN, dayOf } from "./testFixtures";
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import { scaleFor } from "../layout/designScale";
-import { flatStyle } from "../layout/testing";
+import { flatStyle, withTheme } from "../layout/testing";
 import { Guide } from "./Guide";
 
 // The channel column as Fire's `ChannelCell` (feature/guide/.../ui/GuideGrid.kt, GuideBands.kt).
@@ -34,20 +34,25 @@ const DAYS = [1, 2, 40, 200].map((n) =>
   dayOf(n, [[0, 60, `p${n}`, 0]], null, { kind: "custom" }),
 );
 
-function mount(currentChannel: number | null = 2): ReactTestRenderer {
+const guide = (currentChannel: number | null, days = DAYS) => (
+  <Guide
+    days={days}
+    nowMs={T0 + 10 * MIN}
+    describe={() => null}
+    currentChannel={currentChannel}
+    onTune={jest.fn()}
+    onClose={jest.fn()}
+    dayEndMs={T0 + 1440 * MIN}
+  />
+);
+
+function mount(
+  currentChannel: number | null = 2,
+  days = DAYS,
+): ReactTestRenderer {
   let tree!: ReactTestRenderer;
   act(() => {
-    tree = create(
-      <Guide
-        days={DAYS}
-        nowMs={T0 + 10 * MIN}
-        describe={() => null}
-        currentChannel={currentChannel}
-        onTune={jest.fn()}
-        onClose={jest.fn()}
-        dayEndMs={T0 + 1440 * MIN}
-      />,
-    );
+    tree = create(guide(currentChannel, days));
   });
   return tree;
 }
@@ -88,7 +93,7 @@ describe("the guide's channel column", () => {
     expect(style.borderRadius).toBe(s(4));
     expect(style.marginRight).toBe(s(8));
     expect(style.paddingHorizontal).toBe(s(4));
-    expect(style.width).toBe(s(172));
+    expect(style.width).toBe(s(180));
     expect(part(tree, 40, "guide-tile-line")).toMatchObject({
       borderWidth: s(2),
       borderColor: C.line,
@@ -116,7 +121,7 @@ describe("the guide's channel column", () => {
       C.band.kids,
       C.band.adults,
     ]);
-    expect(dividers[0]).toMatchObject({ height: s(4), width: s(172) });
+    expect(dividers[0]).toMatchObject({ height: s(4), width: s(180) });
     // Centred on the rows' boundary: the tile sits s(4) under it, half the divider is s(2).
     expect(dividers[0].top).toBe(-s(6));
   });
@@ -157,5 +162,56 @@ describe("the guide's channel column", () => {
     expect(flatStyle(tile(tree, 1).props.style).backgroundColor).toBe(C.card);
     expect(numberStyle(tree, 1).color).toBe(C.textPrimary);
     expect(hosts(tree, "guide-tile-focus")).toHaveLength(1);
+  });
+
+  it("gives the first visible row no divider when the row scrolled off above it is in another band", () => {
+    const days = [1, 40, 41, 42, 43, 44, 200].map((n) =>
+      dayOf(n, [[0, 60, `p${n}`, 0]], null, { kind: "custom" }),
+    );
+    const tree = mount(null, days);
+    for (let i = 0; i < 5; i++) press("down");
+    // Channel 1 (Tots) is now above the window, and 40 (Kids) is its first row.
+    expect(
+      tree.root.findAll((n) => n.props.accessibilityLabel === "1 Channel 1"),
+    ).toHaveLength(0);
+    expect(part(tree, 40, "guide-band-divider")).toBeNull();
+    expect(hosts(tree, "guide-band-divider")).toHaveLength(0);
+  });
+
+  it("moves the playing marker when the channel changes", () => {
+    const tree = mount(2);
+    act(() => tree.update(guide(40)));
+    expect(part(tree, 2, "guide-tile-playing")).toBeNull();
+    expect(part(tree, 40, "guide-tile-playing")).not.toBeNull();
+    expect(hosts(tree, "guide-tile-playing")).toHaveLength(1);
+  });
+
+  it("keeps a four digit number clear of the playing bar", () => {
+    const tree = mount(1000, [
+      dayOf(1000, [[0, 60, "a", 0]], null, { kind: "custom" }),
+    ]);
+    const bar = part(tree, 1000, "guide-tile-playing")!;
+    const box = numberStyle(tree, 1000);
+    const start =
+      (flatStyle(tile(tree, 1000).props.style).paddingHorizontal as number) +
+      (box.marginLeft as number);
+    expect(start).toBeGreaterThan((bar.left as number) + (bar.width as number));
+    // Four of Manrope Medium's tabular digits are 55 design px at this size: they fit, so none spills back over the bar.
+    expect(box.width).toBeGreaterThanOrEqual(s(55));
+  });
+
+  it("takes the Light theme's colours", async () => {
+    const L = GUIDE_COLORS.light;
+    let tree!: ReactTestRenderer;
+    await act(async () => {
+      tree = create(withTheme(guide(2), "light"));
+    });
+    expect(flatStyle(tile(tree, 2).props.style).backgroundColor).toBe(L.card);
+    expect(part(tree, 2, "guide-tile-playing")?.backgroundColor).toBe(
+      L.textPrimary,
+    );
+    expect(part(tree, 2, "guide-tile-stripe")?.backgroundColor).toBe(
+      L.band.tots,
+    );
   });
 });

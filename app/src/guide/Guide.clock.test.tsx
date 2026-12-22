@@ -92,7 +92,7 @@ describe("the clock strip", () => {
     const third = gridWidth(tree) / 3;
     [FIRST!, SECOND!, `Tue ${THIRD}`].forEach((label, i) => {
       expect(styleOf(textNamed(tree, label))).toMatchObject({
-        left: i * third + 12,
+        left: expect.closeTo(i * third + 12),
         fontSize: 22,
         color: C.textSecondary,
       });
@@ -100,7 +100,7 @@ describe("the clock strip", () => {
     expect(host(tree, "guide-tick").map(styleOf)).toEqual(
       [0, 1, 2].map((i) =>
         expect.objectContaining({
-          left: i * third,
+          left: expect.closeTo(i * third),
           width: 2,
           height: 12,
           bottom: 2,
@@ -147,7 +147,7 @@ describe("the now line", () => {
 
   it("stands 10 of the 90 minutes into the grid, past the channel column, centred on the time", () => {
     const tree = mount();
-    expect(nowLeft(tree)).toBeCloseTo(180 + (gridWidth(tree) * 10) / 90 - 6);
+    expect(nowLeft(tree)).toBeCloseTo(188 + (gridWidth(tree) * 10) / 90 - 6);
   });
 
   it("stands at the time of now and moves with it", () => {

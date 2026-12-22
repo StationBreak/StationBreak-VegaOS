@@ -58,7 +58,13 @@ import { paletteFor, useGuidePalette } from "./guidePalette";
 import { guideVertical } from "./guideInsets";
 import type { Insets } from "../layout/screenFit";
 import { ChannelMark } from "../marks/ChannelMark";
-import { CHANNEL_COLUMN_WIDTH, ChannelTile } from "./ChannelTile";
+import {
+  CHANNEL_COLUMN_WIDTH,
+  ChannelTile,
+  MARK_FONT,
+  MARK_HEIGHT,
+  MARK_WIDTH,
+} from "./ChannelTile";
 import { assignInitials } from "../marks/markInitials";
 import {
   dayTimeText,
@@ -192,11 +198,6 @@ export interface GuideProps {
 
 // Room for the whole On now / Next line on the panel, in characters; past it, "Next: ..." is dropped whole first.
 const ON_NOW_ROOM = 72;
-
-// The channel box's and the picture label's marks are sized from the grid tile's (`ChannelTile.tsx`): 50 by 28 dp at the guide's density of 2.
-const MARK_WIDTH = 100;
-const MARK_HEIGHT = 56;
-const MARK_FONT = 24;
 
 // The menu row's labels (the Fire's row: Channels, Settings, Exit; Sign out only with `GUIDE_SETTINGS_MENU` off).
 const MENU_LABELS: Readonly<Record<MenuItem, string>> = {

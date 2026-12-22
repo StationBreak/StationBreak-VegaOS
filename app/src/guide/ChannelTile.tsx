@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 // The guide's channel cell (Fire `ChannelCell`, `tileLook` and `channelTile`, feature/guide/.../ui/GuideGrid.kt): a card tile with the number
 // and mark, the band's stripe, the playing channel's bar, and the channel column's focus outline. Sizes are Fire's dp at two design pixels
-// each, but for the number's box, widened so a four digit number fits.
+// each, but for the number's box, widened so a four digit number fits and inset to clear the playing bar.
 
 import React from "react";
 import { StyleSheet, View } from "react-native";
@@ -11,17 +11,21 @@ import type { GuideColors } from "../layout/guideTheme";
 import type { NumberBand } from "../channels/channelsModel";
 import { ChannelMark } from "../marks/ChannelMark";
 
+// Past the playing bar (x 6 to 10): a four digit number fills its box.
+const NUMBER_INSET = 8;
 const NUMBER_WIDTH = 56;
 const NUMBER_FONT = 22;
 const NUMBER_GAP = 8;
-const MARK_WIDTH = 100;
-const MARK_HEIGHT = 56;
-const MARK_FONT = 24;
+// 50 by 28 dp; the channel box's mark is sized from these too (Guide.tsx).
+export const MARK_WIDTH = 100;
+export const MARK_HEIGHT = 56;
+export const MARK_FONT = 24;
 const PADDING = 4;
 const TILE_GAP = 8;
 
 /** The tile's width, and the column's: the tile and the gap to the first cell (the clock stands over it too). */
-export const TILE_WIDTH = 2 * PADDING + NUMBER_WIDTH + NUMBER_GAP + MARK_WIDTH;
+export const TILE_WIDTH =
+  2 * PADDING + NUMBER_INSET + NUMBER_WIDTH + NUMBER_GAP + MARK_WIDTH;
 export const CHANNEL_COLUMN_WIDTH = TILE_WIDTH + TILE_GAP;
 
 export interface ChannelTileProps {
@@ -120,6 +124,7 @@ export function ChannelTile(props: ChannelTileProps): React.JSX.Element {
         numberOfLines={1}
         style={{
           width: s(NUMBER_WIDTH),
+          marginLeft: s(NUMBER_INSET),
           textAlign: "right",
           marginRight: s(NUMBER_GAP),
           fontSize: s(NUMBER_FONT),
