@@ -5,8 +5,8 @@ import { formatClock } from "../guide/guideDetails";
 // time only: nothing from the server, no address, no cause. Vega's update is a rebuild of the lineup from the server for the stored choice,
 // so a failure always leaves the lineup that was playing, which is the Fire's "Nothing changed.".
 
-/** Why an update did not finish: the listing's or the build's error, "gone" (none of the chosen libraries is on the server any more), or a throw. */
-type UpdateWhy = MediaServerError | "gone" | null;
+/** Why an update did not finish: the listing's or the build's error, what `nothingBuilt` says, or a throw. */
+type UpdateWhy = MediaServerError | "noneListed" | "selectionGone" | null;
 
 // Fire's classification (`MediaServerError.toSyncFailure`, data/library FirstSyncEngine.kt at 94c4c413): a refused sign-in, the network kinds, and
 // everything else (forbidden, not found, an unsupported version, ...) as "the server had a problem".
@@ -30,7 +30,11 @@ const NETWORK = new Set<string>([
 ]);
 
 export function updateFailedLine(why: UpdateWhy): string {
-  if (why === "gone") {
+  // An empty listing is not believed (Fire `SyncFailure.Suspect`).
+  if (why === "noneListed") {
+    return "The server sent something StationBreak couldn’t read. Nothing changed.";
+  }
+  if (why === "selectionGone") {
     return "This TV’s libraries are gone from the server. Choose them in Libraries. Nothing changed.";
   }
   if (why !== null && SESSION.has(why.kind)) {

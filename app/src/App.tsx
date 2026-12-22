@@ -843,9 +843,9 @@ const AppScreens = ({
         // A refused token signs out, as for any load.
         if (sessionLost(result.error)) service.signOut();
         else say(updateFailedLine(result.error));
-      } else if (nothingBuilt(result.value.counts) !== null) {
-        say(updateFailedLine("gone"));
       } else {
+        const nothing = nothingBuilt(result.value.counts);
+        if (nothing !== null) return say(updateFailedLine(nothing));
         adopt(result.value);
         say(updatedLine(Number(result.value.nowMs)));
         setTimeout(() => {

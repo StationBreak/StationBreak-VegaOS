@@ -2496,6 +2496,27 @@ describe("App launch", () => {
           act(() => tree.unmount());
         });
 
+        it("an empty listing says the server could not be read, not that the libraries are gone, and keeps live TV", async () => {
+          const tree = await live();
+          await update();
+          await act(async () => {
+            mockLoads[1].settle({
+              kind: "ok",
+              value: {
+                counts: { selectionEmpty: true, listedLibraries: 0 },
+                channels: [],
+                source: "server",
+                nowMs: 1n,
+              },
+            });
+          });
+          expect(mockLive.props).not.toBeNull();
+          expect(mockLive.props?.updateLine).toBe(
+            "The server sent something StationBreak couldn’t read. Nothing changed.",
+          );
+          act(() => tree.unmount());
+        });
+
         it("a refused session still signs out", async () => {
           await live();
           await update();
