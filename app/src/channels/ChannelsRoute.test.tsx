@@ -13,6 +13,8 @@ let mockScreen: {
   onSelectRow: () => void;
   onWatch: (channelId: string) => void;
   onClose: () => void;
+  onReset: () => void;
+  choosing?: boolean;
   notice?: string | null;
   readOnly?: string | null;
 } | null = null;
@@ -261,5 +263,81 @@ describe("ChannelsRoute close", () => {
     });
     expect(onReplanning).toHaveBeenCalledTimes(1);
     expect(onDone).not.toHaveBeenCalled();
+  });
+});
+
+describe("ChannelsRoute reset", () => {
+  const keeper: ChoicesKeeper = {
+    read: () => Promise.resolve(ON),
+    write: () => Promise.resolve(true),
+    forget: () => Promise.resolve(true),
+  };
+  const settle = () =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+  async function resetting() {
+    const onDone = jest.fn();
+    const onReplanning = jest.fn();
+    let land: () => void = () => undefined;
+    let fail: () => void = () => undefined;
+    mockReplanned.mockClear();
+    mockReplanned.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          land = () => resolve(RUN);
+          fail = () => reject(new Error("synthetic"));
+        }),
+    );
+    open(keeper, { onDone, onReplanning });
+    await settle();
+    act(() => screen()?.onReset());
+    await settle();
+    expect(screen()?.choosing).toBe(true);
+    expect(onReplanning).toHaveBeenCalledTimes(1);
+    expect(onDone).not.toHaveBeenCalled();
+    return { onDone, land: () => land(), fail: () => fail() };
+  }
+
+  it.each(["land", "fail"] as const)(
+    "stays up while it plans, and closes when the plan ends (%s)",
+    async (end) => {
+      const reset = await resetting();
+      await act(async () => reset[end]());
+      expect(reset.onDone.mock.calls).toEqual([[RUN, null]]);
+    },
+  );
+
+  it("Back meanwhile closes at once, without planning twice or closing again", async () => {
+    const reset = await resetting();
+    act(() => screen()?.onClose());
+    expect(reset.onDone.mock.calls).toEqual([[RUN, null]]);
+    await act(async () => reset.land());
+    expect(reset.onDone).toHaveBeenCalledTimes(1);
+    expect(mockReplanned).toHaveBeenCalledTimes(1);
+  });
+
+  it("a screen taken away meanwhile closes nothing", async () => {
+    const reset = await resetting();
+    act(() => tree?.unmount());
+    tree = null;
+    await act(async () => reset.land());
+    expect(reset.onDone).not.toHaveBeenCalled();
+  });
+
+  it("plans only once the stored record is gone, so forgetting it cannot take the new lineup", async () => {
+    let forgotten: (ok: boolean) => void = () => undefined;
+    mockReplanned.mockClear();
+    open({
+      ...keeper,
+      forget: () => new Promise<boolean>((resolve) => (forgotten = resolve)),
+    });
+    await settle();
+    act(() => screen()?.onReset());
+    await settle();
+    expect(mockReplanned).not.toHaveBeenCalled();
+    await act(async () => forgotten(true));
+    await settle();
+    expect(mockReplanned).toHaveBeenCalledTimes(1);
   });
 });

@@ -1322,36 +1322,38 @@ const AppScreens = ({
               <ChannelsRoute
                 run={run}
                 store={choicesKeeperFor(run, holder)}
-                // Told as the replan starts (Watch waits for it before `onDone`): it overtakes an update still out, which planned without it.
+                mustStore={run.source === "server"}
+                // A replan runs behind the live screen, which keeps playing: when it lands the lineup is swapped in (no re-key), unless the
+                // viewer has moved on from the lineup it was made from (Channels, still or again open, gets it too).
                 onReplanning={(replanning) => {
+                  // It also overtakes an update still out, which planned without the change.
                   newestBuild.current++;
                   alsoChanging(replanning.catch(() => undefined));
-                }}
-                mustStore={run.source === "server"}
-                onDone={(next, watch, replanning) => {
-                  // A replan runs behind the live screen, which keeps playing: when it lands the lineup is swapped in
-                  // (no re-key), unless the viewer has moved on from the lineup it was made from (Channels reopened meanwhile gets it too).
-                  replanning?.then(
+                  replanning.then(
                     (fresh) => {
-                      const now = screenNow.current;
-                      if (
+                      setScreen((now) =>
                         now.kind === "channels" &&
                         (now.view === "live" || now.view === "manage") &&
                         now.run === run
-                      ) {
-                        setScreen({
-                          ...now,
-                          run: fresh,
-                          liveKey: now.liveKey ?? String(run.nowMs),
-                        });
-                      }
+                          ? {
+                              ...now,
+                              run: fresh,
+                              liveKey: now.liveKey ?? String(run.nowMs),
+                            }
+                          : now,
+                      );
                     },
                     () => undefined,
                   );
+                }}
+                onDone={(next, watch) => {
                   // The live screen under it stays as it is (the same key) unless a change or Watch asks for a new one.
-                  setScreen(
+                  setScreen((now) =>
                     next === run && watch === null
-                      ? { ...live, view: "live" }
+                      ? // On the screen as it is: a reset's lineup may already be under it.
+                        now.kind === "channels"
+                        ? { ...now, view: "live" }
+                        : now
                       : {
                           kind: "channels",
                           run: next,

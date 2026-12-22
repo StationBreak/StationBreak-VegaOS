@@ -365,11 +365,7 @@ const mockChannels: {
   props: {
     run?: unknown;
     onReplanning?: (replanning: Promise<unknown>) => void;
-    onDone?: (
-      next: unknown,
-      watch: number | null,
-      replanning?: Promise<unknown>,
-    ) => void;
+    onDone?: (next: unknown, watch: number | null) => void;
   } | null;
 } = { props: null };
 jest.mock("./channels/ChannelsRoute", () => ({
@@ -1879,6 +1875,25 @@ describe("App launch", () => {
         act(() => tree.unmount());
       });
 
+      it("a reset's replan that lands while Channels is still up stays when the screen then closes on the old run", async () => {
+        const tree = await live();
+        await act(async () => {
+          mockLive.props?.onChannels?.();
+        });
+        const mounts = mockLive.mounts;
+        const { run, onDone } = mockChannels.props!;
+        const fresh = { ...mockLive.props?.run, nowMs: 99n, channels: [] };
+        await act(async () => {
+          mockChannels.props?.onReplanning?.(Promise.resolve(fresh));
+        });
+        // As the route closes after a reset: with the run and callback it had when the reset was made.
+        await act(async () => onDone?.(run, null));
+        expect(mockLive.props?.run).toBe(fresh);
+        expect(mockLive.props?.channelsSlot).toBeFalsy();
+        expect(mockLive.mounts).toBe(mounts);
+        act(() => tree.unmount());
+      });
+
       it("a replan that lands after Channels closed swaps the lineup in without a new live screen", async () => {
         const tree = await live();
         await act(async () => {
@@ -1889,11 +1904,8 @@ describe("App launch", () => {
         let land: (run: unknown) => void = () => undefined;
         const replanning = new Promise<unknown>((resolve) => (land = resolve));
         await act(async () => {
-          mockChannels.props?.onDone?.(
-            mockChannels.props.run,
-            null,
-            replanning,
-          );
+          mockChannels.props?.onReplanning?.(replanning);
+          mockChannels.props?.onDone?.(mockChannels.props.run, null);
         });
         // Closed at once, on the old lineup, still the same screen.
         expect(mockLive.props?.run).toBe(before);

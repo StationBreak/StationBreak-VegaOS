@@ -124,6 +124,7 @@ afterEach(() => jest.useRealTimers());
 async function open(
   keeper: ChoicesKeeper,
   stored: string | null,
+  onDone = jest.fn(),
 ): Promise<ReactTestRenderer> {
   let tree!: ReactTestRenderer;
   await act(async () => {
@@ -133,7 +134,7 @@ async function open(
           run={RUN}
           store={keeper}
           mustStore={false}
-          onDone={jest.fn()}
+          onDone={onDone}
         />,
         stored,
       ),
@@ -501,6 +502,40 @@ describe("the Channels screen takes each colour from its role in the palette", (
     expect(scrollTo).toHaveBeenLastCalledWith({ y: 76, animated: false });
     press("up");
     expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
+    act(() => tree.unmount());
+  });
+});
+
+describe("Reset channels on the real screen", () => {
+  it("stays up saying it is choosing until the plan lands, then closes", async () => {
+    const onDone = jest.fn();
+    const tree = await open(KEEPER, null, onDone);
+    const press = (eventType: string) =>
+      act(() => mockKey?.({ eventType, eventKeyAction: 0 }));
+    const choosing = () =>
+      tree.root.findAll(
+        (n) =>
+          (n.type as unknown) === "Text" &&
+          n.props.children === "Choosing channels…",
+      ).length;
+    // Down to the last item (Reset channels), then its question, where Cancel has the focus.
+    for (let i = 0; i < 300; i++) press("down");
+    press("select");
+    press("up");
+    press("select");
+    expect(choosing()).toBe(1);
+    expect(onDone).not.toHaveBeenCalled();
+    // Only Back is taken meanwhile: Select on the Reset row does not ask again.
+    press("select");
+    expect(
+      tree.root.findAll(
+        (n) => (n.type as unknown) === "Text" && n.props.children === "Cancel",
+      ),
+    ).toHaveLength(0);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60_000);
+    });
+    expect(onDone).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });
 });

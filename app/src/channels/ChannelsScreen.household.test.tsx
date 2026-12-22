@@ -89,7 +89,7 @@ describe("the Use my collections row", () => {
 });
 
 describe("the header's note lines", () => {
-  it("say Fire's words in Fire's order: why nothing changes, then the save warning", async () => {
+  it("say Fire's words in Fire's order: why nothing changes, the save warning, then a reset being planned", async () => {
     let tree!: ReactTestRenderer;
     await act(async () => {
       tree = create(
@@ -109,6 +109,7 @@ describe("the header's note lines", () => {
             onClose={jest.fn()}
             notice="A synthetic warning"
             readOnly="A synthetic reason"
+            choosing
           />,
           null,
         ),
@@ -121,7 +122,11 @@ describe("the header's note lines", () => {
           n.props.accessibilityLiveRegion === "polite",
       )
       .map((n) => n.props.children);
-    expect(notes).toEqual(["A synthetic reason", "A synthetic warning"]);
+    expect(notes).toEqual([
+      "A synthetic reason",
+      "A synthetic warning",
+      "Choosing channels…",
+    ]);
     act(() => tree.unmount());
   });
 });

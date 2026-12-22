@@ -40,15 +40,11 @@ export interface ChannelsRouteProps {
   readonly mustStore: boolean;
   /**
    * The screen closed: `run` is the lineup to play, `watch` the number to tune. A change the viewer made is planned again in the
-   * background: with no Watch the screen closes at once on the old lineup and `replanning` settles with the new one (the guide
+   * background: with no Watch the screen closes at once on the old lineup and `onReplanning`'s settles with the new one (the guide
    * reloads in place, as the Fire's does); with Watch the close waits for it, so the number is the new lineup's.
    */
-  readonly onDone: (
-    run: LineupResult,
-    watch: number | null,
-    replanning?: Promise<LineupResult>,
-  ) => void;
-  /** A replan has started on close: called before `onDone`, which with Watch waits for it. */
+  readonly onDone: (run: LineupResult, watch: number | null) => void;
+  /** A replan has started (at a reset, or on close): the lineup under the screen takes it when it lands. */
   readonly onReplanning?: (replanning: Promise<LineupResult>) => void;
 }
 
@@ -65,6 +61,16 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // Reset channels was chosen and no change has been stored since: the plan starts from nothing, whatever the switch says.
   const reset = useRef(false);
   const watchId = useRef<string | null>(null);
+  // A reset plans at once, the screen staying up to say so (Fire "Choosing channels…"); it closes when that lands, or on Back.
+  const resetting = useRef<Promise<LineupResult> | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  useEffect(
+    () => () => {
+      // Taken away meanwhile (Family Mode, sign-out): there is no screen left to close.
+      resetting.current = null;
+    },
+    [],
+  );
   // Why changes are not being stored: a write failed ("save"), or what is stored could not be read, so nothing may be
   // changed or written over it: the read failed ("unread", Fire's read-only lineup) or took too long ("slow"). Null while
   // all is well.
@@ -139,8 +145,23 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     latest.current = [];
     changed.current = true;
     reset.current = true;
+    // Fire's reset clears the message; before the write, so a failure of this one still shows.
+    clearSaveFailed();
     writer.current?.reset();
-  }, []);
+    // After the stored record is gone, so forgetting it cannot take the new lineup with it.
+    const next = choicesSettled().then(() =>
+      replanned(run, [], BigInt(Date.now()), household.current, true),
+    );
+    resetting.current = next;
+    setChoosing(true);
+    onReplanning?.(next);
+    const close = () => {
+      if (resetting.current !== next) return;
+      resetting.current = null;
+      onDone(run, null);
+    };
+    next.then(close, close);
+  }, [run, onDone, onReplanning, clearSaveFailed]);
 
   const onHousehold = useCallback(
     (on: boolean) => {
@@ -157,6 +178,12 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   const onClose = useCallback(() => {
     const id = watchId.current;
+    // Back while a reset plans: the replan is already on its way to the live screen.
+    if (resetting.current !== null) {
+      resetting.current = null;
+      onDone(run, null);
+      return;
+    }
     if (!changed.current) {
       onDone(run, id === null ? null : numberOfChannel(run, id));
       return;
@@ -170,7 +197,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     );
     onReplanning?.(next);
     if (id === null) {
-      onDone(run, null, next);
+      onDone(run, null);
       return;
     }
     // A replan a later close superseded is that close's to hand back.
@@ -209,6 +236,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       <ChannelsScreen
         ctx={ctx}
         choices={opened}
+        choosing={choosing}
         onSave={onSave}
         onReset={onReset}
         onHousehold={onHousehold}
