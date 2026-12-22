@@ -1,3 +1,13 @@
+import React from "react";
+import { act } from "react-test-renderer";
+import { SetupFlow } from "../setup/SetupFlow";
+import {
+  captureBack,
+  drawn,
+  mount,
+  press,
+  type as typeInto,
+} from "../setup/testing";
 import { inMemoryRepo } from "./testing";
 import { InMemorySecretStore } from "@stationbreak/core";
 import {
@@ -48,11 +58,16 @@ class Gated implements RawTransport {
     });
   }
 
-  /** Waits until a password sign-in is being held, then lets it answer. */
-  async release(): Promise<void> {
+  /** Waits until a password sign-in is being held: its request has gone out. */
+  async sent(): Promise<void> {
     while (this.held.length === 0) {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
+  }
+
+  /** Waits until a password sign-in is being held, then lets it answer. */
+  async release(): Promise<void> {
+    await this.sent();
     this.held.splice(0).forEach((go) => go());
   }
 }
@@ -77,7 +92,7 @@ function setup(store: InMemorySecretStore = new InMemorySecretStore()) {
     onSession: () => events.sessions++,
     onCleared: () => events.cleared++,
   });
-  return { transport, holder, service, events, stop };
+  return { transport, holder, service, events, stop, store };
 }
 
 const input = {
@@ -86,8 +101,10 @@ const input = {
   password: SYNTHETIC_PASSWORD,
 };
 const settleRevoke = () => new Promise((resolve) => setTimeout(resolve, 0));
-const logouts = (t: Gated) =>
-  t.inner.paths.filter((p) => p === "/Sessions/Logout").length;
+const requests = (t: Gated, path: string) =>
+  t.inner.paths.filter((p) => p === path).length;
+const logouts = (t: Gated) => requests(t, "/Sessions/Logout");
+const passwords = (t: Gated) => requests(t, "/Users/AuthenticateByName");
 
 describe("the current attempt stores its session", () => {
   it("holds it and tells the listener once", async () => {
@@ -106,6 +123,7 @@ describe("an abandoned password sign-in that answers late", () => {
     const { transport, holder, service, events } = setup();
     const password = service.signIn(input);
     // The user starts Quick Connect instead (the password answer is still on its way).
+    await transport.sent();
     const run = service.quickConnect({ address: input.address }, () => {});
     await transport.release();
     expect(await password).toMatchObject({ ok: false, kind: "Superseded" });
@@ -120,7 +138,8 @@ describe("an abandoned password sign-in that answers late", () => {
   it("after the user chose demo data: revoked, and the demo screen is not signed out from under", async () => {
     const { transport, holder, service, events } = setup();
     const password = service.signIn(input);
-    // What App does for "Use demo data" and for Back.
+    await transport.sent();
+    // What App does for "Use demo data" and for leaving the sign-in screen.
     service.abandonAttempts();
     await transport.release();
     expect(await password).toMatchObject({ ok: false, kind: "Superseded" });
@@ -141,10 +160,125 @@ describe("an abandoned password sign-in that answers late", () => {
   });
 });
 
+describe("an attempt abandoned before the password is sent", () => {
+  it("never sends it", async () => {
+    const { transport, holder, service } = setup();
+    const pending = service.signIn(input);
+    service.abandonAttempts();
+    expect(await pending).toMatchObject({ ok: false, kind: "Superseded" });
+    expect(passwords(transport)).toBe(0);
+    expect(holder.current()).toBeNull();
+  });
+});
+
+describe("an abandoned answer that carries the held session's token", () => {
+  it("does not revoke the TV's own session", async () => {
+    const { transport, holder, service } = setup();
+    const first = service.signIn(input);
+    await transport.release();
+    await first;
+    const held = holder.current();
+    // The fake server gives every sign-in the same token.
+    const late = service.signIn(input);
+    await transport.sent();
+    service.abandonAttempts();
+    await transport.release();
+    expect((await late).ok).toBe(false);
+    await settleRevoke();
+    expect(holder.current()).toBe(held);
+    expect(logouts(transport)).toBe(0);
+  });
+});
+
+describe("leaving the sign-in screen", () => {
+  let back: ReturnType<typeof captureBack>;
+  beforeEach(() => {
+    back = captureBack();
+  });
+  afterEach(() => back.restore());
+
+  const settle = () =>
+    act(async () => {
+      await settleRevoke();
+    });
+
+  /** The setup flow over the real service, wired as App wires it, on the sign-in step with the form filled in. */
+  async function open() {
+    const parts = setup();
+    const { service } = parts;
+    const tree = mount(
+      React.createElement(SetupFlow, {
+        initialAddress: input.address,
+        probe: (typed) => service.probe(typed),
+        onSignIn: (given) => service.signIn(given),
+        onLeave: () => service.abandonAttempts(),
+        availability: (typed) => service.availability(typed),
+        onQuickConnect: (given, onView) => service.quickConnect(given, onView),
+      }),
+    );
+    await settle();
+    const signIn = async () => {
+      typeInto(tree, "Username", input.username);
+      typeInto(tree, "Password", input.password);
+      await act(async () => {
+        press(tree, "Sign in");
+        await parts.transport.sent();
+      });
+    };
+    const answer = async () => {
+      await act(() => parts.transport.release());
+      await settle();
+    };
+    return { ...parts, tree, signIn, answer };
+  }
+
+  it("by Back during a sign-in: the answer is revoked, never held or stored", async () => {
+    const o = await open();
+    await o.signIn();
+    expect(back.pressBack()).toBe(true);
+    await o.answer();
+    expect(o.holder.current()).toBeNull();
+    expect(o.store.writtenKeys).toEqual([]);
+    expect(o.events).toEqual({ sessions: 0, cleared: 0 });
+    expect(logouts(o.transport)).toBe(1);
+    expect(drawn(o.tree)).not.toContain("replaced by a newer one");
+    act(() => o.tree.unmount());
+  });
+
+  it("then signing in again works", async () => {
+    const o = await open();
+    await o.signIn();
+    back.pressBack();
+    await o.answer();
+    await act(async () => {
+      press(o.tree, "Test");
+    });
+    await settle();
+    press(o.tree, "Continue");
+    await o.signIn();
+    await o.answer();
+    expect(o.holder.current()).not.toBeNull();
+    expect(o.store.writtenKeys).not.toEqual([]);
+    act(() => o.tree.unmount());
+  });
+
+  it("after a sign-in that succeeded keeps the session", async () => {
+    const o = await open();
+    await o.signIn();
+    await o.answer();
+    act(() => o.tree.unmount());
+    await settle();
+    expect(o.holder.current()).not.toBeNull();
+    expect(o.store.writtenKeys).not.toEqual([]);
+    expect(logouts(o.transport)).toBe(0);
+  });
+});
+
 describe("close", () => {
   it("revokes a password sign-in that answers after the app went away", async () => {
     const { transport, holder, service, events, stop } = setup();
     const pending = service.signIn(input);
+    await transport.sent();
     // What App's cleanup does: the subscription goes, then the service closes.
     stop();
     service.close();
@@ -160,12 +294,10 @@ describe("close", () => {
   it("holds nothing from a sign-in begun after it", async () => {
     const { transport, holder, service } = setup();
     service.close();
-    const pending = service.signIn(input);
-    await transport.release();
-    expect((await pending).ok).toBe(false);
+    expect((await service.signIn(input)).ok).toBe(false);
     await settleRevoke();
     expect(holder.current()).toBeNull();
-    expect(logouts(transport)).toBe(1);
+    expect(passwords(transport)).toBe(0);
   });
 });
 
@@ -210,6 +342,7 @@ describe("close drops the session and can be undone", () => {
   it("reopen does not revive an attempt that began before the close", async () => {
     const { transport, holder, service } = setup();
     const pending = service.signIn(input);
+    await transport.sent();
     service.close();
     service.reopen();
     await transport.release();

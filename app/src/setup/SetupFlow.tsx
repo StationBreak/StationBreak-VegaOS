@@ -21,7 +21,12 @@ export type SetupStart = "launch" | "serverScreen";
 
 export interface SetupFlowProps extends Pick<
   SignInScreenProps,
-  "onSignIn" | "onQuickConnect" | "availability" | "onDemo" | "notice"
+  | "onSignIn"
+  | "onLeave"
+  | "onQuickConnect"
+  | "availability"
+  | "onDemo"
+  | "notice"
 > {
   /** The credential-free Test (`SessionService.probe`). */
   readonly probe: (typed: string) => Promise<ProbeOutcome>;
@@ -153,6 +158,7 @@ export const SetupFlow = (props: SetupFlowProps) => {
         <SignInScreen
           server={step.server}
           onSignIn={props.onSignIn}
+          onLeave={props.onLeave}
           onQuickConnect={props.onQuickConnect}
           availability={props.availability}
           onDemo={props.onDemo}

@@ -1175,6 +1175,7 @@ const AppScreens = ({
         onFirstRun={setFirstRun}
         probe={(typed) => service.probe(typed)}
         onSignIn={(input) => service.signIn(input)}
+        onLeave={() => service.abandonAttempts()}
         availability={(typed) => service.availability(typed)}
         onQuickConnect={(input, onView) => service.quickConnect(input, onView)}
         preset={debugPresetOf(DEBUG_PRESET_RAW, DEBUG_BUILD)}
