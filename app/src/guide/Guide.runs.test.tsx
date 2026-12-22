@@ -136,7 +136,7 @@ it("marks only the focused cell selected, as Fire", () => {
       .filter((n) =>
         String(n.props.accessibilityLabel).startsWith(`${TITLE}, `),
       )
-      .map((n) => n.props.accessibilityState?.selected);
+      .map((n) => n.props["aria-selected"]);
   expect(selected()).toEqual([true, false, false, false, false, false]);
   act(() => mockKeys({ eventType: "right", eventKeyAction: 0 }));
   expect(selected()).toEqual([false, true, false, false, false, false]);
