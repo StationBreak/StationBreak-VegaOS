@@ -107,6 +107,7 @@ const REVIEWED: Record<string, string> = {
   '"lineup:start", start.reason':
     "one of seven fixed words (StartReason in lineup/lineupKeeper.ts: new, loaded, newerVersion, readFailed, setAside, leftAlone, noAccount)",
   '"lineup:save", "rejected"': "a fixed word",
+  '"lineup:save", "changed"': "a fixed word",
   '"lineup:save", saved ? "saved" : "failed"':
     "one of two fixed words (saved, failed)",
   '"launch:stored", "days"': "a fixed word",

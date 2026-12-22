@@ -144,6 +144,28 @@ describe("a restart with the built days kept", () => {
     expect(await first.dayStore.names(account)).toHaveLength(1);
   });
 
+  it("keeps only the days of the plan it stored when a change overtook the first", async () => {
+    const { files } = await firstStart();
+    const again = await world(files, ALL_LIBRARIES);
+    const save = again.lineups.save.bind(again.lineups);
+    let edited = false;
+    jest
+      .spyOn(again.lineups, "save")
+      .mockImplementation(async (s, u, lineup, meta, pause, since) => {
+        if (!edited) {
+          edited = true;
+          await save(s, u, lineup, meta);
+        }
+        return save(s, u, lineup, meta, pause, since);
+      });
+    const kept = jest.spyOn(PersistedDays.prototype, "save");
+    const run = await again.load(NOW_MS + 1000n);
+    if (run.kind !== "ok") throw new Error("load failed");
+    await again.src.afterShown(() => true);
+    expect(pools).toHaveBeenCalledTimes(3);
+    expect(kept).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps nothing before the screen is up, and nothing when the snapshot was not kept", async () => {
     const files = new FakeFiles();
     const first = await world(files, ALL_LIBRARIES);

@@ -30,6 +30,7 @@ const startOf = (
   lineup,
   meta: refreshMeta(),
   writable: true,
+  revision: 0,
   reason: lineup === null ? "new" : "loaded",
 });
 

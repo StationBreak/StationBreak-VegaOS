@@ -31,6 +31,8 @@ import { LineupFileStore, lineupFileKey } from "./lineupFileStore";
 //  - a file of a newer version, or one that did not read just now: plan in memory for this run only, never save or set it aside;
 //  - an unreadable file (or another account's lineup): a copy is set aside first, then plan from nothing and save. A copy that
 //    cannot be written leaves the file, which is then never written over.
+// The refresh plans outside that queue (Fire holds its mutex over the whole refresh), so its save says which `revision` it
+// started from and is refused, in the queue, when the file was written since.
 // A save writes only bytes that read back to a lineup of this account with the same viewer marks; before a file of a higher
 // version replaces one of a lower, the old file is copied once (`v3-to5`). Calls on one account run one after another.
 // Reading and writing the file are paced (the codec is steps, core engine/lineup/lineupCodec.ts): a file of a megabyte is seconds of
@@ -56,6 +58,8 @@ export interface LineupStart {
   readonly meta: RefreshMeta;
   readonly writable: boolean;
   readonly reason: StartReason;
+  /** How many writes this keeper had made for the account; `save` takes it back to refuse writing over a later one. */
+  readonly revision: number;
 }
 
 /** What this keeper knows of the file on disk, for the one upgrade copy a save makes. */
@@ -74,10 +78,11 @@ interface Entry {
   disk: Disk;
   decoded: Decoded | null;
   writable: boolean;
+  revision: number;
   tail: Promise<unknown>;
 }
 
-const NOTHING: LineupStart = {
+const NOTHING: Omit<LineupStart, "revision"> = {
   lineup: null,
   meta: refreshMeta(),
   writable: false,
@@ -104,15 +109,16 @@ export class LineupKeeper {
             : await this.startOf(server, user, entry, pause);
         entry.writable = start.writable;
         trace("lineup:start", start.reason);
-        return start;
+        return { ...start, revision: entry.revision };
       },
-      { ...NOTHING, reason: "readFailed" },
+      { ...NOTHING, reason: "readFailed", revision: 0 },
     );
   }
 
   /**
    * Saves `lineup` and `meta` when the last start allowed it and the bytes read back as this account's lineup with the same
-   * marks; false otherwise (the file as it was). Never throws.
+   * marks; false otherwise (the file as it was). With `since` (a start's `revision`), "changed" and nothing written when the
+   * account was saved or forgotten after that start. Never throws.
    */
   save(
     server: string,
@@ -120,11 +126,16 @@ export class LineupKeeper {
     lineup: Lineup,
     meta: RefreshMeta,
     pause?: YieldNow,
-  ): Promise<boolean> {
-    return this.locked(
+    since?: number,
+  ): Promise<boolean | "changed"> {
+    return this.locked<boolean | "changed">(
       server,
       user,
       async (entry) => {
+        if (since !== undefined && since !== entry.revision) {
+          trace("lineup:save", "changed");
+          return "changed";
+        }
         if (!entry.writable) return false;
         const bytes = await runAsync(
           encodeLineupSteps(lineup, meta),
@@ -161,6 +172,8 @@ export class LineupKeeper {
             `v${disk.value}-to${back.fileVersion}`,
           );
         }
+        // Before the write: one that fails or is cut off may still have changed the file.
+        entry.revision += 1;
         const saved = await this.store.save(server, user, text);
         entry.disk = saved
           ? { kind: "version", value: back.fileVersion }
@@ -174,12 +187,18 @@ export class LineupKeeper {
     );
   }
 
+  /** Whether the account was saved or forgotten since `revision`: for giving a plan up early. `save`'s own check is the guard. */
+  changedSince(server: string, user: string, revision: number): boolean {
+    return (this.entries.get(`${server}.${user}`)?.revision ?? 0) !== revision;
+  }
+
   /** Deletes the account's lineup, its upgrade copies and its aside copies. True when none remains. Never throws. */
   forget(server: string, user: string): Promise<boolean> {
     return this.locked(
       server,
       user,
       async (entry) => {
+        entry.revision += 1;
         const gone = await this.store.forget(server, user);
         entry.disk = gone ? { kind: "noFile" } : { kind: "unknown" };
         entry.decoded = null;
@@ -195,7 +214,7 @@ export class LineupKeeper {
     user: string,
     entry: Entry,
     pause?: YieldNow,
-  ): Promise<LineupStart> {
+  ): Promise<Omit<LineupStart, "revision">> {
     const stored = await this.store.load(server, user);
     if (stored.kind === "failed") {
       return { ...NOTHING, reason: "readFailed" };
@@ -288,6 +307,7 @@ export class LineupKeeper {
         disk: { kind: "unknown" },
         decoded: null,
         writable: false,
+        revision: 0,
         tail: Promise.resolve(),
       };
       this.entries.set(key, entry);

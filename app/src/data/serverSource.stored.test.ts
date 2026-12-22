@@ -8,7 +8,7 @@ import {
 } from "@stationbreak/core";
 import { JellyfinMediaServer } from "@stationbreak/jellyfin";
 import { channelNumber } from "@stationbreak/core/src/engine/lineup/lineup";
-import type { ViewerChoices } from "../channels/viewerChoices";
+import { applyChoices, type ViewerChoices } from "../channels/viewerChoices";
 import { slottedFileKeyValueStore } from "../kids/slottedFileStore";
 import { LineupFileStore } from "../lineup/lineupFileStore";
 import { LineupKeeper } from "../lineup/lineupKeeper";
@@ -18,7 +18,11 @@ import {
   type LibrarySelection,
 } from "../libraries/librarySelection";
 import { plannerId } from "./snapshotBuilder";
-import { ServerLineupSource } from "./serverSource";
+import {
+  MAX_PLAN_ATTEMPTS,
+  ServerLineupSource,
+  type StoredLineups,
+} from "./serverSource";
 import {
   FakeJellyfin,
   SERVER_ID,
@@ -65,8 +69,8 @@ function world(files = new FakeFiles()) {
   return { files, store, keeper: new LineupKeeper(store) };
 }
 
-async function load(
-  keeper: LineupKeeper,
+async function loadResult(
+  keeper: StoredLineups,
   options: {
     choices?: () => Promise<ViewerChoices>;
     selection?: LibrarySelection;
@@ -102,11 +106,15 @@ async function load(
     undefined,
     options.useMyCollections,
   );
-  const result = await source.load({
+  return source.load({
     nowMs: options.nowMs ?? NOW_MS,
     offsetMinutes: 0,
     clock: ticks(),
   });
+}
+
+async function load(...args: Parameters<typeof loadResult>) {
+  const result = await loadResult(...args);
   if (result.kind !== "ok") throw new Error("load failed");
   return result.value;
 }
@@ -114,7 +122,103 @@ async function load(
 const firstOn = (run: Awaited<ReturnType<typeof load>>) =>
   run.lineup.channels.find((c) => c.state === "on")!;
 
+// The keeper, with a channel change saved during each of the first `edits` attempts: an edit that lands while the refresh
+// plans (`read`: right after the stored lineup is read) or after it has planned (`save`: just before its save). Each gives
+// `target` the next number from 991.
+function editedWhilePlanning(
+  keeper: LineupKeeper,
+  target: string,
+  edits: number,
+  when: "read" | "save" = "read",
+) {
+  const seen = { reads: 0, saves: 0 };
+  let last: Awaited<ReturnType<LineupKeeper["start"]>>;
+  const edit = async (s: string, u: string) => {
+    if (seen.reads > edits) return;
+    const edited = applyChoices(
+      last.lineup!,
+      [
+        {
+          id: target,
+          state: "on",
+          numberOverride: 990 + seen.reads,
+          optInConfirmed: false,
+        },
+      ],
+      LATER_MS,
+      LATER_MS + 24n * 3_600_000n,
+    );
+    expect(await keeper.save(s, u, edited, last.meta)).toBe(true);
+  };
+  const lineups: StoredLineups = {
+    start: async (s, u) => {
+      last = await keeper.start(s, u);
+      seen.reads += 1;
+      if (when === "read") await edit(s, u);
+      return last;
+    },
+    save: async (s, u, lineup, meta, pause, since) => {
+      seen.saves += 1;
+      if (when === "save") await edit(s, u);
+      return keeper.save(s, u, lineup, meta, pause, since);
+    },
+    changedSince: (s, u, revision) => keeper.changedSince(s, u, revision),
+  };
+  return { lineups, seen };
+}
+
+const numberIn = (
+  lineup: Awaited<ReturnType<typeof load>>["lineup"],
+  id: string,
+) => channelNumber(lineup.channels.find((c) => c.id.value === id)!);
+
 describe("ServerLineupSource with a stored lineup", () => {
+  it("keeps a channel change saved while the refresh plans, and plans again from it", async () => {
+    const { files, keeper } = world();
+    const target = firstOn(await load(keeper)).id.value;
+    const { lineups, seen } = editedWhilePlanning(keeper, target, 1);
+    const run = await load(lineups, { nowMs: LATER_MS });
+    const kept = await world(files).keeper.start(server, user);
+    expect(numberIn(kept.lineup!, target)).toBe(991);
+    expect(numberIn(run.lineup, target)).toBe(991);
+    expect(seen.reads).toBe(2);
+    // The outdated plan was given up before its days were built and saved.
+    expect(seen.saves).toBe(1);
+    // And the refresh itself was stored, not only the change.
+    expect(kept.lineup).toEqual(run.lineup);
+  });
+
+  it.each([
+    ["while it plans", "read", 0],
+    ["as it saves", "save", MAX_PLAN_ATTEMPTS],
+  ] as const)(
+    "fails the load and leaves the newest change when every attempt is overtaken %s",
+    async (_name, when, saves) => {
+      const { files, keeper } = world();
+      const target = firstOn(await load(keeper)).id.value;
+      const { lineups, seen } = editedWhilePlanning(keeper, target, 99, when);
+      const result = await loadResult(lineups, { nowMs: LATER_MS });
+      expect(result.kind).toBe("failure");
+      expect(seen).toEqual({ reads: MAX_PLAN_ATTEMPTS, saves });
+      const kept = await world(files).keeper.start(server, user);
+      expect(numberIn(kept.lineup!, target)).toBe(990 + MAX_PLAN_ATTEMPTS);
+    },
+  );
+
+  it("a refresh with no change in between plans once and saves", async () => {
+    const { files, keeper } = world();
+    const target = firstOn(await load(keeper)).id.value;
+    const { lineups, seen } = editedWhilePlanning(keeper, target, 0);
+    const save = jest.spyOn(keeper, "save");
+    await load(lineups, { nowMs: LATER_MS });
+    expect(seen.reads).toBe(1);
+    expect(save).toHaveBeenCalledTimes(1);
+    await expect(save.mock.results[0].value).resolves.toBe(true);
+    expect((await world(files).keeper.start(server, user)).reason).toBe(
+      "loaded",
+    );
+  });
+
   it("stores the lineup it plans, and the next start refreshes it to the same channels", async () => {
     const { files, keeper } = world();
     const first = await load(keeper);
