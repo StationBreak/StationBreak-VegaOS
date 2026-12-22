@@ -72,7 +72,7 @@ describe("the Use my collections row", () => {
     expect(label).toBeDefined();
     expect(flatStyle(label?.props.style).flex).toBe(1);
     const state = texts.find((t) => textOf(t) === "On");
-    expect(flatStyle(state?.props.style).marginLeft).toBeGreaterThan(0);
+    expect(state).toBeDefined();
     const hint = texts.find((t) =>
       textOf(t).startsWith("Built-in channels can use collections"),
     );

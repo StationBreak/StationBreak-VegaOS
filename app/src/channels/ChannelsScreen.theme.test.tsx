@@ -4,7 +4,7 @@ import type { LineupResult } from "../data/lineupSource";
 import { ChannelsRoute } from "./ChannelsRoute";
 import { STORE_CALL_LIMIT_MS, type ChoicesKeeper } from "./choicesWriter";
 import { GUIDE_COLORS, type GuideTheme } from "../layout/guideTheme";
-import { flatStyle, withTheme } from "../layout/testing";
+import { flatStyle, TEST_WINDOW, withTheme } from "../layout/testing";
 import { runEngine } from "../runEngine";
 
 // The Channels screen and its route take each colour from its ROLE in the palette (S2b). The palette is replaced by one whose every value is
@@ -185,8 +185,8 @@ describe("the Channels screen takes each colour from its role in the palette", (
       );
       // A group heading is secondary text.
       expect(texts.some((t) => t.style.color === c.textSecondary)).toBe(true);
-      // A row is a card with the primary text; the focused row keeps the card and the text, and gains a ring in the focus colour.
-      expect(views.some((s) => s.backgroundColor === c.card)).toBe(true);
+      // A row has no fill (Fire `panelFocus`); the focused one keeps its text and gains a ring in the focus colour.
+      expect(views.some((s) => s.backgroundColor === c.card)).toBe(false);
       expect(views.some((s) => s.borderColor === c.focusFill)).toBe(true);
       expect(views.some((s) => s.backgroundColor === c.focusFill)).toBe(false);
       expect(texts.some((t) => t.style.color === c.focusText)).toBe(false);
@@ -210,7 +210,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
     }
   });
 
-  it("the question panel is the sheet colour with the focus on its choice", async () => {
+  it("the question panel is on the page's ground, with no sheet or edge (Fire)", async () => {
     for (const [stored, theme] of THEMES) {
       const c = GUIDE_COLORS[theme];
       const tree = await open(KEEPER, stored);
@@ -219,7 +219,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
       const views = tree.root
         .findAll((n) => (n.type as unknown) === "View")
         .map((n) => flatStyle(n.props.style));
-      expect(views.some((s) => s.backgroundColor === c.sheet)).toBe(true);
+      expect(views.some((s) => s.backgroundColor === c.sheet)).toBe(false);
       const drawn = drawnColours(tree);
       expect(drawn.filter((d) => !allowed(theme).has(d))).toEqual([]);
       act(() => tree.unmount());
@@ -266,18 +266,28 @@ describe("the Channels screen takes each colour from its role in the palette", (
         .map((n) => ({
           text: [n.props.children].flat(Infinity).join(""),
           style: flatStyle(n.props.style),
-          lines: n.props.numberOfLines as number | undefined,
         }));
       expect(
         texts.find((t) => t.text === "A synthetic message")?.style.color,
       ).toBe(c.textSecondary);
-      // The Reset channels row at rest: a card with the primary text.
+      // The Reset channels row at rest: the primary text.
       expect(texts.find((t) => t.text === "Reset channels")?.style.color).toBe(
         c.textPrimary,
       );
       // A row's status (why a channel has nothing to air) is secondary text where it is not focused.
-      // (the reason is the one line that may wrap to two)
-      const statuses = texts.filter((t) => t.lines === 2);
+      // (Fire's `channelsSecondaryLine` is 16 sp; the household hint under it is 14.)
+      const statuses = texts
+        .filter(
+          (t) =>
+            t.style.fontSize === Math.round((32 * TEST_WINDOW.width) / 1920),
+        )
+        .filter(
+          (t) =>
+            t.text.startsWith("Nothing") ||
+            t.text.startsWith("Not ") ||
+            t.text.startsWith("Stays") ||
+            t.text.startsWith("Fits"),
+        );
       expect(statuses.length).toBeGreaterThan(0);
       expect(statuses.every((t) => t.style.color === c.textSecondary)).toBe(
         true,
@@ -300,7 +310,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
     act(() => tree.unmount());
   });
 
-  it("the question panel's focused choice keeps the card and the primary text and has the focus ring; the others have no ring", async () => {
+  it("the question panel's focused choice keeps the primary text and has the focus ring; the others have no ring", async () => {
     for (const [stored, theme] of THEMES) {
       const c = GUIDE_COLORS[theme];
       const tree = await open(KEEPER, stored);
@@ -316,13 +326,9 @@ describe("the Channels screen takes each colour from its role in the palette", (
       expect(choices.length).toBeGreaterThan(1);
       const focused = choices.filter((st) => st.borderColor === c.focusFill);
       expect(focused).toHaveLength(1);
-      expect(focused[0]).toMatchObject({
-        backgroundColor: c.card,
-        color: c.textPrimary,
-      });
+      expect(focused[0]).toMatchObject({ color: c.textPrimary });
       for (const st of choices.filter((x) => x !== focused[0])) {
         expect(st).toMatchObject({
-          backgroundColor: c.card,
           color: c.textPrimary,
           borderColor: "transparent",
         });
@@ -331,7 +337,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
     }
   });
 
-  it("the number picker's focused digit keeps the card and the primary text and has the focus ring; the others have no ring", async () => {
+  it("the number picker's focused digit keeps the primary text and has the focus ring; the others have no ring", async () => {
     for (const [stored, theme] of THEMES) {
       const c = GUIDE_COLORS[theme];
       const tree = await open(KEEPER, stored);
@@ -339,29 +345,91 @@ describe("the Channels screen takes each colour from its role in the palette", (
       act(() => mockKey?.({ eventType: "select", eventKeyAction: 0 }));
       act(() => mockKey?.({ eventType: "down", eventKeyAction: 0 }));
       act(() => mockKey?.({ eventType: "select", eventKeyAction: 0 }));
-      const digits = tree.root
-        .findAll(
-          (n) =>
-            (n.type as unknown) === "Text" &&
-            /^\d$/.test([n.props.children].flat(Infinity).join("")) &&
-            flatStyle(n.props.style).borderWidth !== undefined,
-        )
-        .map((n) => flatStyle(n.props.style));
+      // Each digit is Fire's 48 by 64 dp box, which carries the ring.
+      const boxes = tree.root
+        .findAll((n) => (n.type as unknown) === "View")
+        .filter((n) => flatStyle(n.props.style).height !== undefined)
+        .filter((n) => flatStyle(n.props.style).borderColor !== undefined);
+      const digits: Record<string, unknown>[] = boxes.map((box) => ({
+        ...flatStyle(box.props.style),
+        color: flatStyle(
+          box.find((n) => (n.type as unknown) === "Text").props.style,
+        ).color,
+      }));
+      const px = (v: number) => Math.round((v * TEST_WINDOW.width) / 1920);
+      expect(digits[0]).toMatchObject({ width: px(96), height: px(128) });
       expect(digits.length).toBeGreaterThan(1);
       const focused = digits.filter((st) => st.borderColor === c.focusFill);
       expect(focused).toHaveLength(1);
-      expect(focused[0]).toMatchObject({
-        backgroundColor: c.card,
-        color: c.textPrimary,
-      });
+      expect(focused[0]).toMatchObject({ color: c.textPrimary });
       for (const st of digits.filter((x) => x !== focused[0])) {
         expect(st).toMatchObject({
-          backgroundColor: c.card,
           color: c.textPrimary,
           borderColor: "transparent",
         });
       }
       act(() => tree.unmount());
     }
+  });
+
+  it("the rows, flags and panel are Fire's sizes, in dp at density 2", async () => {
+    const s = (px: number) => Math.round((px * TEST_WINDOW.width) / 1920);
+    const tree = await open(KEEPER, null);
+    const textStyle = (match: (words: string) => boolean) =>
+      flatStyle(
+        tree.root.findAll(
+          (n) =>
+            (n.type as unknown) === "Text" &&
+            match([n.props.children].flat(Infinity).join("")),
+        )[0]?.props.style,
+      );
+    // The View round a line: the first one above it that lays out a ring.
+    const ringOf = (words: string) => {
+      let node = tree.root.findAll(
+        (n) => (n.type as unknown) === "Text" && n.props.children === words,
+      )[0]!.parent;
+      while (node && flatStyle(node.props.style).borderWidth === undefined) {
+        node = node.parent;
+      }
+      return flatStyle(node?.props.style);
+    };
+    const bodyLarge = { fontSize: s(32), lineHeight: s(48) };
+    expect(textStyle((w) => w === "Reset channels")).toMatchObject(bodyLarge);
+    expect(textStyle((w) => w === "Use my collections")).toMatchObject(
+      bodyLarge,
+    );
+    expect(textStyle((w) => w.startsWith("Built-in channels"))).toMatchObject({
+      fontSize: s(28),
+      lineHeight: s(40),
+    });
+    // 12 dp across and 8 dp down, less the 3 dp ring.
+    for (const words of ["Reset channels", "Use my collections"]) {
+      expect(ringOf(words)).toMatchObject({
+        borderWidth: s(6),
+        paddingHorizontal: s(18),
+        paddingVertical: s(10),
+      });
+      expect(ringOf(words).minHeight).toBeUndefined();
+    }
+    // Group and band flags: 10 sp on 16.
+    for (const flag of [/^ON THE AIR/, /^TOTS /]) {
+      expect(textStyle((w) => flag.test(w))).toMatchObject({
+        fontSize: s(20),
+        lineHeight: s(32),
+      });
+    }
+    act(() => mockKey?.({ eventType: "select", eventKeyAction: 0 }));
+    const panel = tree.root
+      .findAll((n) => (n.type as unknown) === "View")
+      .map((n) => flatStyle(n.props.style))
+      .find((st) => st.rowGap !== undefined);
+    expect(panel).toMatchObject({ padding: s(32), rowGap: s(16) });
+    expect(panel?.borderWidth).toBeUndefined();
+    expect(textStyle((w) => w === "Switch off")).toMatchObject({
+      ...bodyLarge,
+      paddingHorizontal: s(18),
+      paddingVertical: s(10),
+    });
+    act(() => tree.unmount());
   });
 });

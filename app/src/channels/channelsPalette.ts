@@ -1,14 +1,12 @@
 import { useGuideColors } from "../layout/GuideThemeContext";
 import type { GuideColors } from "../layout/guideTheme";
 
-// The colours the Channels screen draws with, from the viewer's palette (Fire's GuideColors roles). The screen is opaque (the page), the
-// question panel over it is the sheet, a row is a card, and the focus is a ring round the card in the focus colour (Fire's `panelFocus`:
+// The colours the Channels screen draws with, from the viewer's palette (Fire's GuideColors roles). The screen and its question panel are on the
+// page, a row has no fill, and the focus is a ring round it in the focus colour (Fire's `panelFocus`:
 // the panel's ring is the focus fill), the text unchanged.
 
 export interface ChannelsPalette {
   readonly scrim: string;
-  readonly panel: string;
-  readonly row: string;
   /** The ring round the focus: a shape, not only a colour. */
   readonly ring: string;
   readonly noRing: string;
@@ -23,8 +21,6 @@ export interface ChannelsPalette {
 function build(c: GuideColors): ChannelsPalette {
   return {
     scrim: c.page,
-    panel: c.sheet,
-    row: c.card,
     ring: c.focusFill,
     noRing: "transparent",
     text: c.textPrimary,

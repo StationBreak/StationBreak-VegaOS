@@ -12,11 +12,14 @@ export function BandFlag({
   accent,
   color,
   s,
+  lineHeight,
 }: {
   readonly text: string;
   readonly accent: string;
   readonly color: string;
   readonly s: (px: number) => number;
+  /** The Channels screen's line (Fire `flagStyle`, 16 sp); the guide leaves it to the font. */
+  readonly lineHeight?: number;
 }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center" }}>
@@ -33,6 +36,7 @@ export function BandFlag({
         numberOfLines={1}
         style={{
           fontSize: s(20),
+          lineHeight,
           fontFamily: "SpaceMono-Bold",
           letterSpacing: s(20) * 0.13,
           color,
