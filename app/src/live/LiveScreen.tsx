@@ -2324,7 +2324,7 @@ export function LiveScreen(props: LiveScreenProps) {
           break;
       }
     },
-    [applyTransport],
+    [applyTransport, vnow],
   );
   const onMediaCommandRef = useRef(onMediaCommand);
   onMediaCommandRef.current = onMediaCommand;
