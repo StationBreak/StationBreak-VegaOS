@@ -120,12 +120,21 @@ describe("PanelTitle", () => {
     fade.mockRestore();
   });
 
-  test("a logo that fails to load keeps the text", () => {
+  test("a logo that fails, even after loading, gives the text back", () => {
     const t = mount(picture(200, 50));
     t.open(1000);
+    t.load();
     t.fail();
-    expect(textOpacity(t)).toBe(1);
-    expect(t.logoView().props.style.opacity).toBe(0);
+    expect(t.text().props.importantForAccessibility).toBe("auto");
+  });
+
+  test("a logo that comes back after none must load again before it replaces the text", () => {
+    const t = mount(picture(200, 50));
+    t.open(1000);
+    t.load();
+    t.update(null);
+    t.update(picture(200, 50));
+    expect(t.text().props.importantForAccessibility).toBe("auto");
   });
 
   test("on the Light theme the logo sits on the dark plate, with its padding in the box", () => {

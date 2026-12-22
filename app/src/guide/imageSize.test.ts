@@ -80,6 +80,43 @@ describe("imageSize", () => {
     }
   });
 
+  // SOI, then `ahead`, then a baseline SOF0 stating 500 by 192.
+  const jpeg = (ahead: number[]) => [
+    0xff,
+    0xd8,
+    ...ahead,
+    0xff,
+    0xc0,
+    ...be16(11),
+    8,
+    ...be16(192),
+    ...be16(500),
+    1,
+    1,
+    0x11,
+    0,
+  ];
+
+  test.each([0x01, 0xd0, 0xd1, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7])(
+    "steps over the standalone JPEG marker %i, which has no length",
+    (marker) => {
+      expect(size(jpeg([0xff, marker]))).toEqual({ width: 500, height: 192 });
+    },
+  );
+
+  test.each([0xc4, 0xc8, 0xcc])(
+    "skips the JPEG segment %i ahead of the frame, not reading it as one",
+    (marker) => {
+      // A body that would read as 7 by 9 if taken for a frame header.
+      const table = [0xff, marker, ...be16(7), 8, ...be16(9), ...be16(7)];
+      expect(size(jpeg(table))).toEqual({ width: 500, height: 192 });
+    },
+  );
+
+  test.each([0, 1, 0xffff])("refuses a JPEG segment of length %i", (length) => {
+    expect(size(jpeg([0xff, 0xe0, ...be16(length)]))).toBeNull();
+  });
+
   test("refuses what is no image, a JPEG with no frame, and a zero size", () => {
     expect(size(ascii("<html></html>"))).toBeNull();
     expect(size([0xff, 0xd8, 0xff, 0xda, ...be16(2), 0, 0, 0, 0])).toBeNull();

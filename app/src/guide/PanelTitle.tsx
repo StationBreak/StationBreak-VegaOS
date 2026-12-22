@@ -41,6 +41,8 @@ export function PanelTitle({
   const reveal = useRef(new Animated.Value(0)).current;
   const [width, setWidth] = useState<number | null>(null);
   const [loaded, setLoaded] = useState<string | null>(null);
+  // No logo, nothing loaded: the same picture coming back is a new `Image` that must load again.
+  if (logo === null && loaded !== null) setLoaded(null);
   const shown = logo !== null && loaded === logo.uri;
   useEffect(() => {
     const fade = Animated.timing(reveal, {

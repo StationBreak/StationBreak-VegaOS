@@ -14,8 +14,8 @@ import { createGuideLogos, LOGO_CACHE_CAP, LOGO_HEIGHT_PX } from "./guideLogos";
 
 // The guide's logos: fetched with the signed-in session, kept per account, and never handed to another. Synthetic ids and bytes.
 
-// A PNG header: signature, IHDR, 300 by 100.
-const png = (width: number) =>
+// A PNG header: signature, IHDR, then the size.
+const png = (width: number, height = 100) =>
   Uint8Array.from([
     0x89,
     0x50,
@@ -39,8 +39,8 @@ const png = (width: number) =>
     width & 255,
     0,
     0,
-    0,
-    100,
+    height >> 8,
+    height & 255,
   ]);
 const PNG = png(300);
 const PICTURE = {
@@ -62,7 +62,7 @@ function setup() {
   const held = { now: session("u1") as Session | null };
   const asked: ItemLogo[] = [];
   let release: Array<() => void> = [];
-  let answer: "bytes" | "text" | "huge" | "failure" | "throws" = "bytes";
+  let answer: "bytes" | "text" | "failure" | "throws" | Uint8Array = "bytes";
   const server: Pick<MediaServer, "logo"> = {
     logo: (_s, l, height) => {
       asked.push(l);
@@ -74,10 +74,10 @@ function setup() {
             answer === "failure"
               ? failure({ kind: "NotFound", causes: [] })
               : ok(
-                  answer === "text"
-                    ? Uint8Array.from([60, 104])
-                    : answer === "huge"
-                      ? png(4000)
+                  answer instanceof Uint8Array
+                    ? answer
+                    : answer === "text"
+                      ? Uint8Array.from([60, 104])
                       : PNG,
                 ),
           ),
@@ -130,7 +130,7 @@ describe("createGuideLogos", () => {
     expect(await t.logos.load(logo(1))).toBeNull();
     expect(t.asked).toHaveLength(0);
     t.held.now = session("u1");
-    for (const kind of ["failure", "text", "huge", "throws"] as const) {
+    for (const kind of ["failure", "text", "throws"] as const) {
       t.set(kind);
       const pending = t.logos.load(logo(1));
       t.flush();
@@ -141,7 +141,39 @@ describe("createGuideLogos", () => {
     const again = t.logos.load(logo(1));
     t.flush();
     expect(await again).toEqual(PICTURE);
-    expect(t.asked).toHaveLength(5);
+    expect(t.asked).toHaveLength(4);
+  });
+
+  test.each([
+    ["too wide", 2049, 100],
+    ["too tall", 100, 513],
+    ["too many pixels", 2000, 501],
+  ])(
+    "a logo %s is refused, and not downloaded again",
+    async (_name, width, height) => {
+      const t = setup();
+      t.set(png(width, height));
+      const pending = t.logos.load(logo(1));
+      t.flush();
+      expect(await pending).toBeNull();
+      expect(t.logos.cached(logo(1))).toBeNull();
+      const again = t.logos.load(logo(1));
+      t.flush();
+      expect(await again).toBeNull();
+      expect(t.asked).toHaveLength(1);
+    },
+  );
+
+  test.each([
+    [2048, 100],
+    [100, 512],
+    [2000, 500],
+  ])("a logo of %i by %i is within the limits", async (width, height) => {
+    const t = setup();
+    t.set(png(width, height));
+    const pending = t.logos.load(logo(1));
+    t.flush();
+    expect(await pending).toMatchObject({ width, height });
   });
 
   test("another account never sees a logo the first fetched", async () => {

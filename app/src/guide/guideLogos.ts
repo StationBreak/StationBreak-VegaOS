@@ -13,7 +13,7 @@ import { imageSize, type ImageSize } from "./imageSize";
 // The logos of the guide's details panel (Fire `CachedGuideLogos` over `LogoCache`): fetched on demand with the session's own token through
 // `MediaServer.logo`, one request per logo at a time, and the last `LOGO_CACHE_CAP` kept as ready-to-draw picture sources, so a programme seen
 // again shows its logo at once. The cache belongs to one account (server and user): another's is emptied before anything is read or kept, so a
-// logo is never handed to an account that did not fetch it. A failure is not kept: the next ask tries again, and the answer is "no logo".
+// logo is never handed to an account that did not fetch it. A picture refused for its size is kept as "no logo", so it is not downloaded again; any other failure is not kept, and the next ask tries again.
 // Only a fixed debug word is traced, for a logo whose size is unreadable or refused. Not on disk (the Fire keeps them there): a logo is one small request, and nothing durable holds an account's pictures.
 
 /** How tall a logo is asked for, in pixels (Fire `LOGO_HEIGHT_PX`). */
@@ -47,7 +47,7 @@ export function createGuideLogos(
   held: { current(): Session | null },
 ): GuideLogos {
   let account: string | null = null;
-  const kept = new Map<string, GuideLogo>();
+  const kept = new Map<string, GuideLogo | null>(); // null: refused for its size
   const flights = new Map<string, Promise<GuideLogo | null>>();
 
   // The cache as it is for `session`: emptied first if it was another account's.
@@ -61,7 +61,7 @@ export function createGuideLogos(
     return now;
   };
 
-  const remember = (key: string, source: GuideLogo): void => {
+  const remember = (key: string, source: GuideLogo | null): void => {
     kept.delete(key);
     kept.set(key, source);
     while (kept.size > LOGO_CACHE_CAP) {
@@ -83,19 +83,18 @@ export function createGuideLogos(
       const mime = imageMimeOf(answer.value);
       if (mime === null) return null;
       const size = imageSize(answer.value);
-      if (
+      const refused =
         size === null ||
         size.width > MAX_WIDTH ||
         size.height > MAX_HEIGHT ||
-        size.width * size.height > MAX_PIXELS
-      ) {
-        trace("guide:logo", "unsized");
-        return null;
-      }
-      const source = {
-        uri: `data:${mime};base64,${base64FromBytes(answer.value)}`,
-        ...size,
-      };
+        size.width * size.height > MAX_PIXELS;
+      if (refused) trace("guide:logo", "unsized");
+      const source = refused
+        ? null
+        : {
+            uri: `data:${mime};base64,${base64FromBytes(answer.value)}`,
+            ...size,
+          };
       // Kept only for the account that asked: one that left meanwhile has its own (emptied) cache.
       if (forSession(held.current()) === owner) remember(key, source);
       return source;
@@ -110,6 +109,7 @@ export function createGuideLogos(
       const key = keyOf(logo);
       const source = kept.get(key);
       if (source === undefined) return null;
+      // A refusal is touched too, so it stays as long as it is asked for.
       remember(key, source);
       return source;
     },
