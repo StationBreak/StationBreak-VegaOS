@@ -452,6 +452,14 @@ const AppScreens = ({
   // The name the viewer typed to sign in, for "Signed in as". In memory only, as Fire's: none after Quick Connect or a restored
   // session, and it counts for that sign-in's session alone.
   const typedName = useRef<{ session: Session; name: string } | null>(null);
+  // Signed out (however): the name and the old session go with it.
+  useEffect(
+    () =>
+      holder.subscribe((session) => {
+        if (session === null) typedName.current = null;
+      }),
+    [holder],
+  );
   // The cheer is held over live TV after the first sync (`CheerCover`), until it lifts: how long it had run, or null when it is not held.
   const [cheerCover, setCheerCover] = useState<number | null>(null);
   useEffect(() => {

@@ -1539,6 +1539,33 @@ describe("App launch", () => {
         act(() => tree.unmount());
       });
 
+      it("never shows the typed name over another session", async () => {
+        mockRestore.mockResolvedValue({ kind: "signedOut", address: null });
+        mockSelection.load.mockResolvedValue({ kind: "none" });
+        mockService.signIn.mockImplementationOnce(async () => {
+          mockHolder.current.set(SESSION);
+          return { ok: true };
+        });
+        const tree = await mount(<App />);
+        await act(async () => {
+          await mockSignInRenders.props.onSignIn?.({
+            address: "synthetic",
+            username: "synthetic viewer",
+            password: "synthetic",
+          });
+        });
+        await startLoads();
+        await act(async () => {
+          // Signed out, then in again without typing a name (Quick Connect).
+          mockHolder.current.clear();
+          mockHolder.current.set({ ...SESSION } as Session);
+        });
+        await startLoads();
+        await back();
+        expect(mockSigned.props.userName).toBeNull();
+        act(() => tree.unmount());
+      });
+
       it("a restored session has no name to show", async () => {
         const tree = await picker();
         await back();
