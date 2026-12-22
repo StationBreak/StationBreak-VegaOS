@@ -60,7 +60,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // The "Use my collections" switch once the viewer has turned it on this screen; undefined while they have not.
   const household = useRef<boolean | undefined>(undefined);
   // A change was stored (the switch alone is not: only a replan keeps it).
-  const stored = useRef(false);
+  const savedChange = useRef(false);
   const watchId = useRef<string | null>(null);
   // A reset plans at once, the screen staying up to say so (Fire "Choosing channels…"); it closes when that lands, or on Back.
   const resetting = useRef<Promise<LineupResult> | null>(null);
@@ -137,7 +137,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     (choices: ViewerChoices) => {
       latest.current = choices;
       changed.current = true;
-      stored.current = true;
+      savedChange.current = true;
       clearFailed();
       writer.current?.save(choices);
     },
@@ -222,7 +222,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       (error: unknown) => {
         if (isStepsCancelled(error)) return;
         // The changes are stored, so "Nothing was changed" would be untrue: close and tune, as Fire does after a change.
-        if (stored.current) {
+        if (savedChange.current) {
           onDone(run, numberOfChannel(run, id));
           return;
         }
