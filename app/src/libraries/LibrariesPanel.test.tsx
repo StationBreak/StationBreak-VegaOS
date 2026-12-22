@@ -10,6 +10,7 @@ import type { Library, ServerResult } from "@stationbreak/core";
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import { safeInsets } from "../layout/screenFit";
 import { pictureRect } from "../layout/pictureRect";
+import { scaleFor } from "../layout/designScale";
 import { FIT_CASES, flatStyle, TEST_WINDOW, withFit } from "../layout/testing";
 import { LibrariesPanel } from "./LibrariesPanel";
 import { LibraryChoices, type ChangeResult } from "./libraryChoices";
@@ -117,6 +118,31 @@ const focusedRow = (tree: ReactTestRenderer) =>
   );
 
 describe("Settings, Libraries", () => {
+  it("sets Fire's type: titleLarge 22 sp, lines 16 sp, the signed-in line 14 sp", async () => {
+    const { element, changes } = setup();
+    const tree = await mount(element);
+    key("down");
+    key("select");
+    const s = scaleFor(TEST_WINDOW.width);
+    const type = (words: string) => {
+      const style = flatStyle(
+        tree.root.find(
+          (n) =>
+            (n.type as unknown) === "Text" &&
+            [n.props.children].flat().join("") === words,
+        ).props.style,
+      );
+      return [style.fontSize, style.lineHeight];
+    };
+    expect(type("Libraries")).toEqual([s(44), s(56)]);
+    expect(type("Signed in to Synthetic")).toEqual([s(28), s(33.6)]);
+    expect(type("Shows")).toEqual([s(32), s(48)]);
+    expect(type("Saving…")).toEqual([s(32), s(40)]);
+    await act(async () => changes[0].settle("Saved"));
+    expect(type("Saved.")).toEqual([s(32), s(40)]);
+    act(() => tree.unmount());
+  });
+
   it("is titled Libraries, names the server, and asks while the server answers", async () => {
     const list = jest.fn(() => new Promise<never>(() => undefined));
     const { element } = setup({ list });

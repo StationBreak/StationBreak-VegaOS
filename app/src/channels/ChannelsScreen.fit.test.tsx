@@ -123,6 +123,19 @@ describe("the Channels screen's margins follow the screen fit", () => {
     }
   });
 
+  it("the title is Fire's titleLarge: 22 sp on a 28 sp line", async () => {
+    const tree = await open(KEEPER, null);
+    const s = scaleOf(TEST_WINDOW.width);
+    const title = flatStyle(
+      tree.root.find(
+        (n) =>
+          (n.type as unknown) === "Text" && n.props.children === "Channels",
+      ).props.style,
+    );
+    expect([title.fontSize, title.lineHeight]).toEqual([s(44), s(56)]);
+    act(() => tree.unmount());
+  });
+
   it("the list stays left of the live picture's hole and the page colour leaves the hole itself clear", async () => {
     const tree = await open(KEEPER, null);
     const insets = safeInsets(TEST_WINDOW.width, TEST_WINDOW.height, "safe");

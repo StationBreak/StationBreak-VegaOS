@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import { Text } from "../layout/Text";
 import { BandFlag } from "../layout/BandFlag";
-import { guideFigures, guideText } from "../layout/typography";
+import { guideFigures, guideText, setupType } from "../layout/typography";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import {
   channelsKey,
@@ -691,7 +691,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         >
           <Text
             style={{
-              fontSize: s(56),
+              ...setupType("tagline", width),
               ...guideText("800"),
               color: palette.text,
             }}
