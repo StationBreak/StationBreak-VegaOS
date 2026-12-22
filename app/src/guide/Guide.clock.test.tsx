@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
 import { Guide } from "./Guide";
+import { floorToSlot } from "./guideModel";
 
 // The clock strip and the now line, as Fire's `ClockStrip` and `NowLine` (ui/GuideGrid.kt), at 1920 wide (2 px a dp). Synthetic days.
 
@@ -24,11 +25,17 @@ jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   default: () => ({ width: 1920, height: 1080, scale: 1, fontScale: 1 }),
 }));
 
-// Monday 6 July 2026, 11:10 PM local, so the window (from 11:00 PM) crosses midnight in any time zone.
-const NOW = new Date(2026, 6, 6, 23, 10).getTime();
-const FROM = Math.round(
-  (new Date(2026, 6, 6, 23, 0).getTime() - DAY_START) / MIN,
-);
+// The window starts on an epoch half hour, which is :15 or :45 local at a :45 offset, so the labels are worked out from it.
+// Monday 6 July 2026, from 11:00 PM (11:15 PM at a :45 offset), so the window crosses midnight in any time zone.
+const ORIGIN = floorToSlot(new Date(2026, 6, 6, 23, 15).getTime());
+const NOW = ORIGIN + 10 * MIN;
+const FROM = (ORIGIN - DAY_START) / MIN;
+const clock = (ms: number) => {
+  const d = new Date(ms);
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${d.getHours() % 12 || 12}:${mm} ${d.getHours() < 12 ? "AM" : "PM"}`;
+};
+const [FIRST, SECOND, THIRD] = [0, 30, 60].map((m) => clock(ORIGIN + m * MIN));
 const base = dayOf(1, [
   [FROM, FROM + 180, "a", 0],
   [FROM + 180, FROM + 360, "b", 0],
@@ -74,7 +81,7 @@ describe("the clock strip", () => {
   it("is 20 dp tall with the upper-cased day and time in 11 sp secondary", () => {
     const tree = mount();
     expect(styleOf(host(tree, "guide-clock")[0]!).height).toBe(40);
-    expect(styleOf(textNamed(tree, "MON 11:10 PM"))).toMatchObject({
+    expect(styleOf(textNamed(tree, `MON ${clock(NOW)}`))).toMatchObject({
       fontSize: 22,
       color: C.textSecondary,
     });
@@ -83,7 +90,7 @@ describe("the clock strip", () => {
   it("labels each half hour 6 dp right of its tick, with the weekday only where the day changes", () => {
     const tree = mount();
     const third = gridWidth(tree) / 3;
-    ["11:00 PM", "11:30 PM", "Tue 12:00 AM"].forEach((label, i) => {
+    [FIRST!, SECOND!, `Tue ${THIRD}`].forEach((label, i) => {
       expect(styleOf(textNamed(tree, label))).toMatchObject({
         left: i * third + 12,
         fontSize: 22,
@@ -138,6 +145,11 @@ describe("the now line", () => {
     });
   });
 
+  it("stands 10 of the 90 minutes into the grid, past the channel column, centred on the time", () => {
+    const tree = mount();
+    expect(nowLeft(tree)).toBeCloseTo(300 + (gridWidth(tree) * 10) / 90 - 6);
+  });
+
   it("stands at the time of now and moves with it", () => {
     const tree = mount();
     const before = nowLeft(tree);
@@ -148,7 +160,7 @@ describe("the now line", () => {
   it("goes with the page: not drawn once now is left of the window", () => {
     const tree = mount();
     act(() => mockKeys({ eventType: "right", eventKeyAction: 0 }));
-    expect(textNamed(tree, "11:00 PM")).toBeUndefined();
+    expect(textNamed(tree, FIRST!)).toBeUndefined();
     expect(host(tree, "guide-now")).toHaveLength(0);
   });
 });

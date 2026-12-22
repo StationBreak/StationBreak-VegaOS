@@ -39,6 +39,8 @@ export interface GuideColors {
   readonly sheet: string;
   /** Text on the focus fill (Fire `focusText`: ink on Dark's orange, cream on Light's deep orange). */
   readonly focusText: string;
+  /** How much of `focusText` a second line on the focus fill shows (Fire `focusTextSecondary`: 90%, 95% on Light). */
+  readonly focusSecondaryAlpha: number;
   /** The 1 dp rules and the outline of an unfocused cell (Fire `line`). */
   readonly line: string;
   /** The now line through the grid (Fire `nowLine`: the accent, the same colour as the focus fill in both themes). */
@@ -71,6 +73,7 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
     focusFill: "#E8642C",
     sheet: "#262320",
     focusText: "#1C1B19",
+    focusSecondaryAlpha: 0.9,
     line: "#3D3832",
     nowLine: "#E8642C",
     nowRailAlpha: 0.35,
@@ -94,6 +97,7 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
     focusFill: "#AE400C",
     sheet: "#FBF8F1",
     focusText: "#F3EEE3",
+    focusSecondaryAlpha: 0.95,
     line: "#D2CFC6",
     nowLine: "#AE400C",
     nowRailAlpha: 0.6,
