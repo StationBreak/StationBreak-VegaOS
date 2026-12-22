@@ -85,17 +85,30 @@ const measure = (
   });
 
 const LINES = [
-  ["Station ", 880, 150, "title", "Ranchers-Regular.ttf"],
-  ["PUT YOUR FEET UP", 952, 28, "tagline", "SpaceMono-Bold.ttf"],
+  ["Station ", 880, 150, "title", "Ranchers-Regular.ttf", 140],
+  ["PUT YOUR FEET UP", 952, 28, "tagline", "SpaceMono-Bold.ttf", 29],
 ] as const;
 
 describe("the opening's lettering", () => {
   it.each(LINES)(
     "puts %j's measured baseline on Fire's %i",
-    (words, baseline) => {
+    (words, baseline, _size, _face, _file, ascender) => {
       const tree = mount();
-      measure(tree, words, { y: 3, ascender: 101 });
-      expect(topOf(tree, words)).toBe(baseline - 104);
+      measure(tree, words, { y: 3, ascender });
+      expect(topOf(tree, words)).toBe(baseline - 3 - ascender);
+    },
+  );
+
+  it.each(LINES)(
+    "keeps %j's estimate when the ascender is far from it",
+    (words, baseline, size, face) => {
+      const estimate = size * FACE_ASCENT[face];
+      const tree = mount();
+      // Physical px on a 2x screen, and the reverse.
+      for (const ascender of [estimate * 2, estimate / 2]) {
+        measure(tree, words, { y: 0, ascender });
+        expect(topOf(tree, words)).toBeCloseTo(baseline - estimate);
+      }
     },
   );
 
