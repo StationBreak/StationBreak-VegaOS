@@ -3,7 +3,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { Guide } from "./Guide";
 import { runEngine } from "../runEngine";
 
-// The guide with no channel at all (#123): the Fire's guide_empty words, and no "1-0 of 0 channels" range. Synthetic days.
+// The guide with no channel at all (#123): the Fire's guide_empty words, and, as on Fire, no "x-y of n channels" counter. Synthetic days.
 
 jest.mock(
   "@amazon-devices/react-native-kepler",
@@ -37,18 +37,16 @@ function shownFor(days: React.ComponentProps<typeof Guide>["days"]): string {
   return json;
 }
 
-describe("Guide with no channels", () => {
-  it("says there is nothing on the guide yet, and shows no channel range", () => {
+describe("Guide with and without channels", () => {
+  it("says there is nothing on the guide yet", () => {
     const shown = shownFor([]);
     expect(shown).toContain("Nothing on the guide yet");
     expect(shown).not.toContain("Nothing is scheduled");
-    expect(shown).not.toMatch(/of\W+0\W+channels/);
-    expect(shown).not.toContain("1-0");
   });
 
-  it("keeps the range for a guide that has channels", () => {
+  it("draws no channel counter under the grid, as Fire has none", () => {
     const shown = shownFor(RUN.days);
     expect(shown).not.toContain("Nothing on the guide yet");
-    expect(shown).toMatch(/of\W+\d+\W+channels/);
+    expect(shown).not.toMatch(/of\W+\d+\W+channels/);
   });
 });
