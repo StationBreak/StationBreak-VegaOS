@@ -11,6 +11,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { MediaServerError, Session } from "@stationbreak/core";
 import type { RestoreResult } from "./session";
 import type { LibraryChoices } from "./libraries/libraryChoices";
+import type { StoredSelection } from "./libraries/librarySelection";
 import { GUIDE_COLORS } from "./layout/guideTheme";
 import { FIT_CASES, flatStyle, marginsAt, TEST_WINDOW } from "./layout/testing";
 import { SessionHolder } from "./session/sessionHolder";
@@ -154,13 +155,11 @@ jest.mock("./kids/kidsLockPlatform", () => ({
   }),
 }));
 
-// The libraries the viewer chose: null shows the picker, a set loads from it.
-const CHOSEN = new Set(["a".repeat(32)]);
+// The libraries the viewer chose: `none` shows the picker, `chosen` loads from the ids.
+const CHOSEN_IDS: ReadonlySet<string> = new Set(["a".repeat(32)]);
+const CHOSEN: StoredSelection = { kind: "chosen", ids: CHOSEN_IDS };
 const mockSelection = {
-  load: jest.fn<
-    Promise<ReadonlySet<string> | null | "unreadable">,
-    [string, string]
-  >(async () => CHOSEN),
+  load: jest.fn<Promise<StoredSelection>, [string, string]>(async () => CHOSEN),
   save: jest.fn<Promise<boolean>, [string, string, ReadonlySet<string>]>(
     async () => true,
   ),
@@ -301,7 +300,6 @@ const mockPanel: {
 jest.mock("./libraries", () => {
   const { Text: T } = jest.requireActual("react-native");
   return {
-    UNREADABLE: jest.requireActual("./libraries/librarySelection").UNREADABLE,
     LibraryChoices: jest.requireActual("./libraries/libraryChoices")
       .LibraryChoices,
     LibrariesPanel: (props: typeof mockPanel.props) => {
@@ -1174,14 +1172,14 @@ describe("App launch", () => {
       const tree = await held();
       await startLoads();
       expect(mockLoads).toHaveLength(1);
-      expect(mockLoads[0].chosen).toBe(CHOSEN);
+      expect(mockLoads[0].chosen).toBe(CHOSEN_IDS);
       expect(mockLibraries.count).toBe(0);
       expect(mockSelection.load).toHaveBeenCalledTimes(1);
       act(() => tree.unmount());
     });
 
     it("a held session with NO stored selection shows the picker and loads nothing", async () => {
-      mockSelection.load.mockResolvedValue(null);
+      mockSelection.load.mockResolvedValue({ kind: "none" });
       const tree = await held();
       await startLoads();
       expect(texts(tree)).toContain("libraries screen");
@@ -1189,18 +1187,19 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
-    it("a selection that cannot be read is no selection: the picker, never everything", async () => {
+    it("a selection read that rejects is an unreadable one: Retry, never the picker with wide defaults and never everything", async () => {
       mockSelection.load.mockRejectedValue(new Error("synthetic"));
       const tree = await held();
       await startLoads();
-      expect(texts(tree)).toContain("libraries screen");
+      expect(texts(tree)).toContain("Retry");
+      expect(texts(tree)).not.toContain("libraries screen");
       expect(mockLoads).toHaveLength(0);
       act(() => tree.unmount());
     });
 
     describe("at launch, with Family Mode's lock", () => {
       it("the picker is not shown while the lock is unread: it checks first, and the picker comes once the lock is known and off", async () => {
-        mockSelection.load.mockResolvedValue(null);
+        mockSelection.load.mockResolvedValue({ kind: "none" });
         mockLock.status = { kind: "unknown" };
         mockLock.load.mockImplementation(() => new Promise(() => undefined));
         const tree = await held();
@@ -1226,7 +1225,7 @@ describe("App launch", () => {
         "Family Mode is on, so libraries can't be chosen yet. To start over, clear this app's data in the TV's settings.";
       it("with the lock on, a missing stored choice shows the card (which says how to start over), not the picker", async () => {
         mockLock.status = ON;
-        mockSelection.load.mockResolvedValue(null);
+        mockSelection.load.mockResolvedValue({ kind: "none" });
         const tree = await held();
         await startLoads();
         expect(texts(tree)).toContain(AT_LAUNCH);
@@ -1237,7 +1236,7 @@ describe("App launch", () => {
       it("with the lock on, an unreadable stored choice shows the card with Retry (which only reads again) and no Back to sign out", async () => {
         mockLock.status = ON;
         mockStore.present = true;
-        mockSelection.load.mockResolvedValue("unreadable");
+        mockSelection.load.mockResolvedValue({ kind: "unreadable" });
         const tree = await held();
         await startLoads();
         expect(texts(tree)).toContain(AT_LAUNCH);
@@ -1329,7 +1328,7 @@ describe("App launch", () => {
     });
 
     it("Continue loads the lineup from exactly the ids that were stored", async () => {
-      mockSelection.load.mockResolvedValue(null);
+      mockSelection.load.mockResolvedValue({ kind: "none" });
       const tree = await held();
       await startLoads();
       const ids = new Set(["b".repeat(32)]);
@@ -1343,7 +1342,7 @@ describe("App launch", () => {
     });
 
     it("the picker stores the choice for this server and user", async () => {
-      mockSelection.load.mockResolvedValue(null);
+      mockSelection.load.mockResolvedValue({ kind: "none" });
       const tree = await held();
       await startLoads();
       const ids = new Set(["b".repeat(32)]);
@@ -1357,7 +1356,7 @@ describe("App launch", () => {
     });
 
     it("a listing that says the session is refused signs out and opens sign-in with Fire's line", async () => {
-      mockSelection.load.mockResolvedValue(null);
+      mockSelection.load.mockResolvedValue({ kind: "none" });
       const tree = await held();
       await startLoads();
       await act(async () => {
@@ -1376,7 +1375,7 @@ describe("App launch", () => {
 
     describe("Back from the first-run or sign-in picker (Fire: Signed in as)", () => {
       const picker = async () => {
-        mockSelection.load.mockResolvedValue(null);
+        mockSelection.load.mockResolvedValue({ kind: "none" });
         const tree = await held();
         await startLoads();
         expect(texts(tree)).toContain("libraries screen");
@@ -1640,7 +1639,7 @@ describe("App launch", () => {
             kind: "known",
             state: { enabled: false, cap: "kids", pinSet: true },
           };
-          mockSelection.load.mockResolvedValue(null);
+          mockSelection.load.mockResolvedValue({ kind: "none" });
           const tree = await held();
           await startLoads();
           expect(texts(tree)).toContain("libraries screen");
@@ -1659,7 +1658,7 @@ describe("App launch", () => {
 
         it("a lock that turns on while the stored choice is being read does not open the picker", async () => {
           const tree = await live();
-          let answer: (c: ReadonlySet<string>) => void = () => undefined;
+          let answer: (c: StoredSelection) => void = () => undefined;
           mockSelection.load.mockImplementationOnce(
             () => new Promise((resolve) => (answer = resolve)),
           );
@@ -1697,7 +1696,7 @@ describe("App launch", () => {
       it("a stored choice that cannot be read (with a device store) does NOT open the picker on defaults: live TV stays, with a line saying so", async () => {
         const tree = await live();
         mockStore.present = true;
-        mockSelection.load.mockResolvedValueOnce("unreadable");
+        mockSelection.load.mockResolvedValueOnce({ kind: "unreadable" });
         mockPanel.count = 0;
         await open();
         expect(texts(tree)).not.toContain("libraries panel");
@@ -1713,7 +1712,7 @@ describe("App launch", () => {
       it("a second Select while the stored choice is being read opens one picker and reads once", async () => {
         const tree = await live();
         const reads = mockSelection.load.mock.calls.length;
-        let answer: (c: ReadonlySet<string>) => void = () => undefined;
+        let answer: (c: StoredSelection) => void = () => undefined;
         mockSelection.load.mockImplementationOnce(
           () => new Promise((resolve) => (answer = resolve)),
         );
@@ -1730,7 +1729,7 @@ describe("App launch", () => {
 
       it("a read that lands after the viewer went to another screen (Channels) opens nothing over it", async () => {
         const tree = await live();
-        let answer: (c: ReadonlySet<string>) => void = () => undefined;
+        let answer: (c: StoredSelection) => void = () => undefined;
         mockSelection.load.mockImplementationOnce(
           () => new Promise((resolve) => (answer = resolve)),
         );
@@ -1748,7 +1747,7 @@ describe("App launch", () => {
 
       it("a read that lands after the live screen was replaced by another lineup's opens nothing (a stale run is never captured)", async () => {
         const tree = await live();
-        let answer: (c: ReadonlySet<string>) => void = () => undefined;
+        let answer: (c: StoredSelection) => void = () => undefined;
         mockSelection.load.mockImplementationOnce(
           () => new Promise((resolve) => (answer = resolve)),
         );
@@ -1803,7 +1802,7 @@ describe("App launch", () => {
 
       it("a read that lands after the viewer left live TV (signed out) opens nothing", async () => {
         const tree = await live();
-        let answer: (c: ReadonlySet<string>) => void = () => undefined;
+        let answer: (c: StoredSelection) => void = () => undefined;
         mockSelection.load.mockImplementationOnce(
           () => new Promise((resolve) => (answer = resolve)),
         );
@@ -1943,7 +1942,7 @@ describe("App launch", () => {
           await open();
           expect(texts(tree)).toContain("libraries panel");
           expect(texts(tree)).not.toContain("libraries screen");
-          expect(mockPanel.props.stored).toBe(CHOSEN);
+          expect(mockPanel.props.stored).toBe(CHOSEN_IDS);
           expect(mockPanel.props.serverName).toBe("Synthetic");
           expect(mockLive.mounts).toBe(mounts);
           await act(async () => mockPanel.props.onDone());
@@ -1956,7 +1955,7 @@ describe("App launch", () => {
 
         it("with no device store nothing is kept: the panel opens with no choice to show", async () => {
           const tree = await live();
-          mockSelection.load.mockResolvedValueOnce("unreadable");
+          mockSelection.load.mockResolvedValueOnce({ kind: "noStore" });
           await open();
           expect(texts(tree)).toContain("libraries panel");
           expect(mockPanel.props.stored).toBeNull();
@@ -2020,7 +2019,7 @@ describe("App launch", () => {
               error: { kind: "Unavailable", causes: [] },
             }),
           );
-          expect(saved()).toEqual([CHOSEN]);
+          expect(saved()).toEqual([CHOSEN_IDS]);
           expect(notice()).toBe("Failed");
           await act(async () => mockPanel.props.onDone());
           expect(mockLive.props?.run?.nowMs).toBe(0n);
@@ -2035,7 +2034,7 @@ describe("App launch", () => {
           await act(async () =>
             mockLoads[1].settle(built(1n, { selectionEmpty: true })),
           );
-          expect(saved()).toEqual([CHOSEN]);
+          expect(saved()).toEqual([CHOSEN_IDS]);
           expect(notice()).toBe("NotListed");
           act(() => tree.unmount());
         });
@@ -2047,7 +2046,7 @@ describe("App launch", () => {
           await act(async () =>
             mockLoads[1].settle(Promise.reject(new Error("synthetic"))),
           );
-          expect(saved()).toEqual([CHOSEN]);
+          expect(saved()).toEqual([CHOSEN_IDS]);
           expect(notice()).toBe("Failed");
           act(() => tree.unmount());
         });
@@ -2084,7 +2083,7 @@ describe("App launch", () => {
           await act(async () => {
             jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
           });
-          expect(saved()).toEqual([CHOSEN]);
+          expect(saved()).toEqual([CHOSEN_IDS]);
           expect(notice()).toBe("Failed");
           await act(async () => mockLoads[1].settle(built(7n)));
           await act(async () => mockPanel.props.onDone());
@@ -2186,7 +2185,7 @@ describe("App launch", () => {
           expect(mockLive.props?.onUpdate).toBeDefined();
           await update();
           expect(mockLoads).toHaveLength(2);
-          expect(mockLoads[1].chosen).toBe(CHOSEN);
+          expect(mockLoads[1].chosen).toBe(CHOSEN_IDS);
           await act(async () => {
             mockLoads[1].settle(built(BigInt(Date.UTC(2026, 11, 5, 20, 42))));
           });
@@ -2336,7 +2335,7 @@ describe("App launch", () => {
 
         it("nothing stored builds nothing and says no libraries are chosen (not that the read failed)", async () => {
           const tree = await live();
-          mockSelection.load.mockResolvedValueOnce(null);
+          mockSelection.load.mockResolvedValueOnce({ kind: "none" });
           await update();
           expect(mockLoads).toHaveLength(1);
           expect(texts(tree)).toContain(
@@ -2376,7 +2375,7 @@ describe("App launch", () => {
         it("a stored choice that cannot be read builds nothing: live TV stays with the line", async () => {
           const tree = await live();
           mockStore.present = true;
-          mockSelection.load.mockResolvedValueOnce("unreadable");
+          mockSelection.load.mockResolvedValueOnce({ kind: "unreadable" });
           await update();
           expect(mockLoads).toHaveLength(1);
           expect(mockLive.props).not.toBeNull();
@@ -2399,7 +2398,7 @@ describe("App launch", () => {
     };
 
     it("a sign-out the server could not be told of says so on the sign-in screen", async () => {
-      mockSelection.load.mockResolvedValue(null);
+      mockSelection.load.mockResolvedValue({ kind: "none" });
       mockSignOutResult.value = "incomplete";
       const tree = await held();
       await startLoads();
@@ -2412,7 +2411,7 @@ describe("App launch", () => {
     });
 
     it("a complete sign-out says nothing on the sign-in screen", async () => {
-      mockSelection.load.mockResolvedValue(null);
+      mockSelection.load.mockResolvedValue({ kind: "none" });
       const tree = await held();
       await startLoads();
       await switchUser();
@@ -2434,7 +2433,7 @@ describe("App launch", () => {
     };
 
     it("a late 'not told' answer does not show after the viewer went on to demo data and came back to sign-in (a later event owns the notice)", async () => {
-      mockSelection.load.mockResolvedValue(null);
+      mockSelection.load.mockResolvedValue({ kind: "none" });
       const answer = slowSignOut();
       const tree = await held();
       await startLoads();
@@ -2461,7 +2460,7 @@ describe("App launch", () => {
     });
 
     it("a late 'not told' answer of one sign-out does not show after another session came and went (it would name the wrong server)", async () => {
-      mockSelection.load.mockResolvedValue(null);
+      mockSelection.load.mockResolvedValue({ kind: "none" });
       const answer = slowSignOut();
       const tree = await held();
       await startLoads();
@@ -2480,7 +2479,7 @@ describe("App launch", () => {
     });
 
     it("the answer of the latest sign-out still shows when nothing came between", async () => {
-      mockSelection.load.mockResolvedValue(null);
+      mockSelection.load.mockResolvedValue({ kind: "none" });
       const answer = slowSignOut();
       const tree = await held();
       await startLoads();
@@ -2549,7 +2548,7 @@ describe("App launch", () => {
 
     it("a store that FAILS to read the choice asks again (Retry), and never offers wide defaults over a choice it could not read", async () => {
       mockStore.present = true;
-      mockSelection.load.mockResolvedValueOnce("unreadable");
+      mockSelection.load.mockResolvedValueOnce({ kind: "unreadable" });
       const tree = await held();
       await startLoads();
       expect(texts(tree)).toContain(
@@ -2561,7 +2560,7 @@ describe("App launch", () => {
       await startLoads();
       expect(mockSelection.load).toHaveBeenCalledTimes(2);
       expect(mockLoads).toHaveLength(1);
-      expect(mockLoads[0].chosen).toBe(CHOSEN);
+      expect(mockLoads[0].chosen).toBe(CHOSEN_IDS);
       act(() => tree.unmount());
     });
 
@@ -2579,7 +2578,7 @@ describe("App launch", () => {
 
     it("on a device with no store at all, an unreadable choice is the picker (nothing is ever kept there)", async () => {
       mockStore.present = false;
-      mockSelection.load.mockResolvedValueOnce("unreadable");
+      mockSelection.load.mockResolvedValueOnce({ kind: "noStore" });
       const tree = await held();
       await startLoads();
       expect(texts(tree)).toContain("libraries screen");
@@ -2593,7 +2592,7 @@ describe("App launch", () => {
 
     it("with a store, a choice that could not be stored is a failure the picker shows (Continue again)", async () => {
       mockStore.present = true;
-      mockSelection.load.mockResolvedValue(null);
+      mockSelection.load.mockResolvedValue({ kind: "none" });
       mockSelection.save.mockResolvedValue(false);
       const tree = await held();
       await startLoads();
@@ -2661,8 +2660,7 @@ describe("App launch", () => {
     });
 
     it("a sign-out while the selection is being read starts nothing", async () => {
-      let release: (value: ReadonlySet<string> | null) => void = () =>
-        undefined;
+      let release: (value: StoredSelection) => void = () => undefined;
       mockSelection.load.mockReturnValue(
         new Promise((resolve) => {
           release = resolve;

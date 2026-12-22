@@ -141,8 +141,7 @@ const REVIEWED: Record<string, string> = {
   '"kv", "native"': "a fixed word",
   '"kv", loaded === null ? "none" : native ? "file-native-load-failed" : "file"':
     "fixed words",
-  '"selection", chosen === UNREADABLE ? "unreadable" : chosen === null ? "none" : "chosen"':
-    "fixed words",
+  '"selection", stored.kind': "one of four fixed words",
   '"play:waiting"': "a fixed word",
   '"play:timeout"': "a fixed word",
   '"play:ended"': "a fixed word",

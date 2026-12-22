@@ -4,6 +4,7 @@ import {
   canFinish,
   collectionsChange,
   collectionsTomorrow,
+  defaultSelection,
   kindLine,
   KIND_LABEL,
   tooManyTicked,
@@ -28,6 +29,40 @@ const run = (
 const choosing = () => run([{ kind: "Listed", libraries: LIBS }]);
 
 describe("the library picker's states", () => {
+  it("every library is ticked except home videos (the Fire app's LibraryDefaults)", () => {
+    const libraries = [
+      lib(A, "Movies"),
+      lib(B, "HomeVideos"),
+      lib(C, "MusicVideos"),
+      lib("d".repeat(32), "TvShows"),
+      lib("e".repeat(32), "Mixed"),
+    ];
+    expect(defaultSelection(libraries)).toEqual(
+      new Set([A, C, "d".repeat(32), "e".repeat(32)]),
+    );
+    expect(defaultSelection([])).toEqual(new Set());
+  });
+
+  it("a late Listed or ListFailed, after the phase has moved on, changes nothing", () => {
+    const s = choosing();
+    const ticked = pickerReduce(s, { kind: "Toggle", id: A });
+    expect(pickerReduce(ticked, { kind: "Listed", libraries: [] })).toBe(
+      ticked,
+    );
+    expect(pickerReduce(ticked, { kind: "ListFailed", error })).toBe(ticked);
+    const saving = pickerReduce(s, { kind: "Done" });
+    expect(saving.phase).toBe("Saving");
+    expect(pickerReduce(saving, { kind: "Listed", libraries: LIBS })).toBe(
+      saving,
+    );
+    const failed = run([{ kind: "ListFailed", error }]);
+    expect(pickerReduce(failed, { kind: "Listed", libraries: LIBS })).toBe(
+      failed,
+    );
+    const none = run([{ kind: "Listed", libraries: [] }]);
+    expect(pickerReduce(none, { kind: "ListFailed", error })).toBe(none);
+  });
+
   it("starts Loading, with nothing ticked", () => {
     expect(PICKER_START.phase).toBe("Loading");
     expect(PICKER_START.selected.size).toBe(0);

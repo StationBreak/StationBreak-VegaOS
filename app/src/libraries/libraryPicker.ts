@@ -7,7 +7,6 @@ import type {
 } from "@stationbreak/core";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import { COLLECTIONS_DEFAULT, type CollectionsStart } from "./collectionsSetup";
-import { defaultSelection } from "./librarySelection";
 
 // The library picker's state machine (the Fire app's `LibrariesViewModel`, `LibrariesPhase`), apart from React so it can be
 // tested without a renderer. Names and ticks only: no address, token or user.
@@ -28,6 +27,15 @@ export const KIND_LABEL: Readonly<Record<LibraryKind, string>> = {
 export function kindLine(library: Library): string | null {
   const kind = KIND_LABEL[library.kind];
   return kind.toLowerCase() === library.name.toLowerCase() ? null : kind;
+}
+
+/** What the picker starts with (the Fire app's `LibraryDefaults.ticked`): every library except home videos. */
+export function defaultSelection(
+  libraries: readonly Library[],
+): ReadonlySet<string> {
+  return new Set(
+    libraries.filter((l) => l.kind !== "HomeVideos").map((l) => l.id as string),
+  );
 }
 
 export type PickerPhase =
@@ -113,6 +121,8 @@ export function pickerReduce(
 ): PickerState {
   switch (action.kind) {
     case "Listed": {
+      // Only the listing in flight is answered; a late one, after the phase has moved on, changes nothing.
+      if (state.phase !== "Loading") return state;
       if (action.libraries.length === 0) {
         return { ...PICKER_START, phase: "NoLibraries" };
       }
@@ -128,6 +138,7 @@ export function pickerReduce(
       };
     }
     case "ListFailed":
+      if (state.phase !== "Loading") return state;
       return { ...PICKER_START, phase: "LoadFailed", error: action.error };
     case "Toggle": {
       // Only a library the server listed can be ticked, and only while the checklist is editable.
@@ -153,5 +164,12 @@ export function pickerReduce(
       return state.phase === "LoadFailed" || state.phase === "NoLibraries"
         ? PICKER_START
         : state;
+    default:
+      return assertNever(action);
   }
+}
+
+// A new action kind that no case handles fails the type check here.
+function assertNever(action: never): never {
+  throw new Error(`Unhandled picker action: ${JSON.stringify(action)}`);
 }

@@ -39,6 +39,18 @@ export interface LoadCounts {
   readonly dropped: Readonly<Record<string, number>>;
 }
 
+/**
+ * Whether a load built nothing for want of libraries: `noneListed` (the server lists none, whatever was asked) or
+ * `selectionGone` (a stored selection with none of its libraries left); null for a load that built a lineup. The one place the
+ * two count fields are read together, so a caller cannot remember one and forget the other.
+ */
+export function nothingBuilt(
+  counts: Pick<LoadCounts, "selectionEmpty" | "listedLibraries">,
+): "noneListed" | "selectionGone" | null {
+  if (counts.listedLibraries === 0) return "noneListed";
+  return counts.selectionEmpty ? "selectionGone" : null;
+}
+
 export interface LoadArgs {
   readonly nowMs: bigint;
   /** The device's standard (not daylight-saving) offset from UTC, in minutes. */

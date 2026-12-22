@@ -4,6 +4,7 @@ export {
   type LibrariesScreenProps,
 } from "./LibrariesScreen";
 export { LibrariesPanel, type LibrariesPanelProps } from "./LibrariesPanel";
+export { defaultSelection } from "./libraryPicker";
 export { LibraryChoices, type ChangeResult } from "./libraryChoices";
 export {
   SignedInScreen,
@@ -12,10 +13,9 @@ export {
 } from "./SignedInScreen";
 export {
   LIBRARY_SELECTION_KEY,
-  UNREADABLE,
   ALL_LIBRARIES,
   type LibrarySelection,
+  type StoredSelection,
   LibrarySelectionSetting,
   chosenLibraries,
-  defaultSelection,
 } from "./librarySelection";
