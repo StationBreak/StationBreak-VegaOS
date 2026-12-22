@@ -126,7 +126,9 @@ export interface ChannelsScreen {
   /** The "Use my collections" switch as the viewer has it now (the lineup's flag until they turn it). */
   readonly household: boolean;
   readonly panel: Panel | null;
-  /** The focused choice of the open panel (or of the reset question). */
+  /** The channel whose properties sheet is open over the list (Fire `ChannelsUi.about`), or null. A panel opens over it. */
+  readonly about: string | null;
+  /** The focused choice of the open panel, of the properties sheet, or of the reset question. */
   readonly choice: number;
   readonly picker: Picker | null;
   /** The line under the list: why the last key changed nothing. Cleared by the next key. */
@@ -156,7 +158,12 @@ export type ChannelKey = "up" | "down" | "left" | "right" | "OK" | "back";
 
 /** An action a row offers. */
 export type ChannelAction =
-  "watch" | "switchOn" | "switchOff" | "changeNumber" | "defaultNumber";
+  | "watch"
+  | "switchOn"
+  | "switchOff"
+  | "changeNumber"
+  | "defaultNumber"
+  | "about";
 
 /** A choice in a panel: a row's action, or the pair every question offers. */
 export type PanelChoice = ChannelAction | "confirm" | "cancel";
@@ -187,7 +194,7 @@ function optInOf(channel: LineupChannel): boolean {
   return StarterCatalog.recipe(source.recipeKey)?.optIn ?? false;
 }
 
-/** Fire `labelsOf` (channels_label_*): Tots for a kids channel, then the kind when it is not a starter. "Custom" is left out: the app holds no custom channel until the builder (#487). */
+/** Fire `labelsOf` (channels_label_*): Tots for a kids channel, then the kind when it is not a starter. "Custom" is left out: the app holds no custom channel until the builder (#90). */
 function labelsOf(channel: LineupChannel): string {
   const parts: string[] = [];
   if (isKidChannel(channel)) parts.push("Tots");
@@ -291,6 +298,7 @@ export function actionsOf(row: ChannelRow): ChannelAction[] {
   }
   actions.push("changeNumber");
   if (row.hasOverride) actions.push("defaultNumber");
+  actions.push("about");
   return actions;
 }
 
@@ -356,6 +364,12 @@ export function reasonText(reason: string | null): string {
       return "All above the rating limit, or unrated";
     case "EmptyToday":
       return "Nothing to air today; back when there is";
+    case "HouseholdCollectionsOff":
+      return 'Needs "Use my collections", which is off';
+    case "LibraryNotChosen":
+      return "Its library isn't chosen on this TV";
+    case "AllFilteredOut":
+      return "Everything that fits is filtered out";
     default:
       return "";
   }
@@ -402,6 +416,8 @@ export function choiceText(name: string): string {
       return "Change number";
     case "defaultNumber":
       return "Default number";
+    case "about":
+      return "About this channel";
     case "cancel":
       return "Cancel";
     default:
@@ -644,6 +660,7 @@ export function openChannels(
     focus: first === undefined ? "reset" : first.id,
     household: ctx.lineup.useMyCollections,
     panel: null,
+    about: null,
     choice: 0,
     picker: null,
     message: "",
@@ -653,18 +670,30 @@ export function openChannels(
   };
 }
 
-/** The choices of the open panel, in the order they are listed. With no panel open this is the reset question's pair. */
+// The actions of row `id` that may be taken now: a read-only screen offers only those that change nothing.
+function offered(screen: ChannelsScreen, id: string): ChannelAction[] {
+  const row = rowById(screen.rows, id);
+  const all = row === null ? [] : actionsOf(row);
+  return screen.readOnly
+    ? all.filter((a) => a === "watch" || a === "about")
+    : all;
+}
+
+/**
+ * The choices under the focus, in the order they are listed: the open panel's, else the properties sheet's (a row's
+ * actions but the one that opened it), else the reset question's pair.
+ */
 export function panelChoices(screen: ChannelsScreen): readonly PanelChoice[] {
   const panel = screen.panel;
-  if (panel === null) return ["confirm", "cancel"];
-  if (panel.kind === "number") return [];
-  if (panel.kind === "actions") {
-    const row = rowById(screen.rows, panel.id);
-    const all = row === null ? [] : actionsOf(row);
-    const actions = screen.readOnly ? all.filter((a) => a === "watch") : all;
-    return actions.length === 0 ? ["cancel"] : actions;
-  }
-  return ["confirm", "cancel"];
+  if (panel?.kind === "number") return [];
+  if (panel?.kind === "confirmOptIn" || panel?.kind === "swap")
+    return ["confirm", "cancel"];
+  const id = panel?.id ?? screen.about;
+  if (id === null) return ["confirm", "cancel"];
+  const actions = offered(screen, id).filter(
+    (a) => panel !== null || a !== "about",
+  );
+  return actions.length === 0 ? ["cancel"] : actions;
 }
 
 /** The focus one row up or down, clamped at both ends: the list does not wrap. */
@@ -717,6 +746,7 @@ export function channelsKey(
   const out: ChannelsScreen = { ...screen, message: "" };
   if (out.confirmingReset) return resetKey(out, key);
   if (out.panel !== null) return panelKey(out, key, ctx);
+  if (out.about !== null) return sheetKey(out, key, ctx);
   return listKey(out, key);
 }
 
@@ -756,6 +786,37 @@ function listKey(screen: ChannelsScreen, key: ChannelKey): KeyOutcome {
   return unchanged(screen);
 }
 
+// The properties sheet: Back returns to the list, up and down move among its actions, OK takes one.
+function sheetKey(
+  screen: ChannelsScreen,
+  key: ChannelKey,
+  ctx: ChannelsContext,
+): KeyOutcome {
+  if (key === "back") {
+    return unchanged({ ...screen, about: null, choice: 0 });
+  }
+  return choicesKey(screen, key, ctx);
+}
+
+// Up and down among the choices, clamped; OK takes the focused one.
+function choicesKey(
+  screen: ChannelsScreen,
+  key: ChannelKey,
+  ctx: ChannelsContext,
+): KeyOutcome {
+  const options = panelChoices(screen);
+  if (key === "up" || key === "down") {
+    return unchanged({
+      ...screen,
+      choice: choiceMoved(screen.choice, options.length, key),
+    });
+  }
+  if (key === "OK") {
+    return choiceKey(screen, options[screen.choice] ?? null, ctx);
+  }
+  return unchanged(screen);
+}
+
 // The Reset channels question, where Cancel is the one under the focus: a reset is hard to take back.
 function resetKey(screen: ChannelsScreen, key: ChannelKey): KeyOutcome {
   if (key === "back") {
@@ -790,31 +851,30 @@ function panelKey(
   if (key === "back") {
     return unchanged({ ...screen, panel: null, choice: 0, picker: null });
   }
-  const options = panelChoices(screen);
-  if (key === "up" || key === "down") {
-    return unchanged({
-      ...screen,
-      choice: choiceMoved(screen.choice, options.length, key),
-    });
-  }
-  if (key === "OK") {
-    const name = options[screen.choice] ?? null;
-    return choiceKey(screen, name, ctx);
-  }
-  return unchanged(screen);
+  return choicesKey(screen, key, ctx);
 }
 
-// What the focused choice of a panel does.
+// What the focused choice of a panel, or of the properties sheet, does.
 function choiceKey(
   screen: ChannelsScreen,
   name: PanelChoice | null,
   ctx: ChannelsContext,
 ): KeyOutcome {
-  const panel = screen.panel;
-  if (panel === null || name === null) return unchanged(screen);
-  const id = panel.id;
+  const id = screen.panel?.id ?? screen.about;
+  if (id === null || name === null) return unchanged(screen);
   if (name === "cancel") {
-    return unchanged({ ...screen, panel: null, choice: 0, picker: null });
+    // Over the sheet it closes the panel only; on the sheet itself, the sheet.
+    const about = screen.panel === null ? null : screen.about;
+    return unchanged({
+      ...screen,
+      about,
+      panel: null,
+      choice: 0,
+      picker: null,
+    });
+  }
+  if (name === "about") {
+    return unchanged({ ...screen, about: id, panel: null, choice: 0 });
   }
   if (name === "watch") {
     return unchanged({ ...screen, panel: null, choice: 0, picker: null }, [

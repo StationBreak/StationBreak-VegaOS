@@ -41,6 +41,7 @@ import {
   type ChannelsContext,
   type ChannelsScreen as ChannelsScreenState,
 } from "./channelsModel";
+import { ChannelPropertiesSheet } from "./ChannelPropertiesSheet";
 import { formatClock } from "../guide/guideDetails";
 import { dpUnit } from "../layout/designScale";
 import { useGuideColors } from "../layout/GuideThemeContext";
@@ -793,6 +794,15 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
           contentContainerStyle={{ paddingLeft: insets.left }}
         />
       </View>
+      {screen.about !== null && (
+        <ChannelPropertiesSheet
+          screen={screen}
+          planned={ctx.lineup}
+          notes={[readOnly, props.notice, screen.message]}
+          s={s}
+          choiceStyle={(focused) => focusStyle(palette, s, focused, 6)}
+        />
+      )}
       {(screen.panel !== null || screen.confirmingReset) && (
         <PanelView
           key={screen.panel?.kind ?? "reset"}
