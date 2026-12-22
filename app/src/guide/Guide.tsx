@@ -390,6 +390,7 @@ function Chevron(props: {
 function CellView(props: {
   cell: GuideCell;
   focused: boolean;
+  selected: boolean;
   originMs: number;
   viewportStartMs: number;
   spanMs: number;
@@ -454,7 +455,7 @@ function CellView(props: {
       // Every cell, titled or not, says Fire's description in place of its drawn text.
       accessible
       accessibilityLabel={cellSpokenLabel(cell, nowMs, props.playing, wording)}
-      aria-selected={focused}
+      aria-selected={props.selected}
       style={[
         styles.cell,
         {
@@ -1145,6 +1146,8 @@ export function Guide(props: GuideProps) {
             const rowIndex = state.firstRow + i;
             const rowFocused = focus?.row === rowIndex;
             const channelFocused = rowFocused && state.onChannel;
+            const focusedIndex =
+              rowFocused && !state.onChannel ? focus?.cellIndex : undefined;
             return (
               <View
                 key={row.channelId}
@@ -1185,10 +1188,10 @@ export function Guide(props: GuideProps) {
                       <CellView
                         key={cell.startMs}
                         cell={cell}
-                        focused={
-                          rowFocused &&
-                          !state.onChannel &&
-                          focus?.cellIndex === cellIndex
+                        focused={cellIndex === focusedIndex}
+                        // Fire's `focusOf` is null under the menu: nothing is selected, whatever is drawn.
+                        selected={
+                          state.menu === null && cellIndex === focusedIndex
                         }
                         originMs={model.startMs}
                         viewportStartMs={state.viewportStartMs}
@@ -1209,11 +1212,7 @@ export function Guide(props: GuideProps) {
                       run={run}
                       need={need}
                       cells={row.cells}
-                      focusedIndex={
-                        rowFocused && !state.onChannel
-                          ? (focus?.cellIndex ?? null)
-                          : null
-                      }
+                      focusedIndex={focusedIndex ?? null}
                       view={{
                         ...gridView,
                         viewportStartMs: state.viewportStartMs,

@@ -140,6 +140,15 @@ it("marks only the focused cell selected, as Fire", () => {
   expect(selected()).toEqual([true, false, false, false, false, false]);
   act(() => mockKeys({ eventType: "right", eventKeyAction: 0 }));
   expect(selected()).toEqual([false, true, false, false, false, false]);
+  // Fire selects no cell under the menu, or with focus on the channel column.
+  const none = [false, false, false, false, false, false];
+  act(() => mockKeys({ eventType: "menu", eventKeyAction: 0 }));
+  expect(selected()).toEqual(none);
+  act(() => mockKeys({ eventType: "menu", eventKeyAction: 0 }));
+  expect(selected()).toEqual([false, true, false, false, false, false]);
+  act(() => mockKeys({ eventType: "left", eventKeyAction: 0 }));
+  act(() => mockKeys({ eventType: "left", eventKeyAction: 0 }));
+  expect(selected()).toEqual(none);
   act(() => tree.unmount());
 });
 
