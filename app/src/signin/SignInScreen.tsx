@@ -180,7 +180,8 @@ export const SignInScreen = ({
   }, []);
 
   const startQuickConnect = () => {
-    if (quickRun.current !== null) return;
+    // One attempt at a time, as Fire's `onQuickConnect` (a sign-in in flight is not interrupted by a press).
+    if (busy || quickRun.current !== null) return;
     // No password stays typed beside a Quick Connect press.
     setPassword("");
     setProblem(null);
@@ -399,6 +400,7 @@ export const SignInScreen = ({
                 onPress={() => {
                   submit().catch(() => undefined);
                 }}
+                disabled={busy}
                 emphasis
                 testID="signin-submit"
               />
@@ -409,6 +411,7 @@ export const SignInScreen = ({
                 label={SIGNIN_TEXT.quickConnect}
                 hint="Shows a code to approve from a device that is signed in"
                 onPress={startQuickConnect}
+                disabled={busy}
                 preferred={focusOn === "quickConnect"}
                 testID="signin-quick-connect"
               />

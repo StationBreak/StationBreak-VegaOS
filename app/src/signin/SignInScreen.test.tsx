@@ -393,6 +393,45 @@ describe("the sign-in step", () => {
       act(() => tree.unmount());
     });
 
+    it("both buttons are inert while a sign-in runs: a press on Quick Connect or a second Sign in sends nothing (#268)", async () => {
+      let answer: (o: SignInOutcome) => void = () => undefined;
+      const onSignIn = jest.fn(
+        () => new Promise<SignInOutcome>((resolve) => (answer = resolve)),
+      );
+      const q = quick();
+      const tree = mount(
+        element({
+          server: { ...SERVER, cleartext: YES },
+          onSignIn,
+          onQuickConnect: q.onQuickConnect,
+        }),
+      );
+      typeInto(tree, "Username", "tester");
+      act(() => press(tree, "Sign in"));
+      act(() => press(tree, "Quick Connect"));
+      act(() => press(tree, "Sign in"));
+      expect(q.onQuickConnect).not.toHaveBeenCalled();
+      expect(onSignIn).toHaveBeenCalledTimes(1);
+      await act(async () => answer(wrong));
+      // After it ends, a deliberate press works, and carries only the yes the server step recorded.
+      press(tree, "Quick Connect");
+      expect(q.onQuickConnect).toHaveBeenCalledTimes(1);
+      expect(q.onQuickConnect.mock.calls[0][0].cleartextConfirmation).toBe(YES);
+      act(() => tree.unmount());
+    });
+
+    it("a second press on Quick Connect while it starts does not start another, and no press gives a yes the server step did not", () => {
+      const q = quick();
+      const tree = mount(element({ onQuickConnect: q.onQuickConnect }));
+      press(tree, "Quick Connect");
+      expect(buttons(tree)).toEqual(["Cancel"]);
+      expect(q.onQuickConnect).toHaveBeenCalledTimes(1);
+      expect(q.onQuickConnect.mock.calls[0][0].cleartextConfirmation).toBe(
+        undefined,
+      );
+      act(() => tree.unmount());
+    });
+
     it("Cancel and Back stop it and return to the form with the focus on Quick Connect's place; Back is not Edit address", () => {
       const back = captureBack();
       const q = quick();
