@@ -99,8 +99,8 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
     height: Math.max(0, height - insets.top - insets.bottom),
   };
 
-  // The focused row, kept in the middle of the list so a move never lands off the edge of what is drawn.
   const list = useRef<FlashListRef<LibraryRow>>(null);
+  const viewport = useRef(0);
   const focused = state.rows[state.focus];
   useEffect(() => {
     traceFields("libraries:state", {
@@ -112,21 +112,26 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
       panelh: Math.round(panel.height),
     });
   }, [state.phase, state.rows.length, state.focus, panel.width, panel.height]);
-  // Also run on a size change: a row's "Saving…" line or a header note can push the focused row out without a move.
+  // Fire `keepVisible`: scroll only when the focused row is not wholly in view, and only until it is. Also run on a size change: a
+  // row's "Saving…" line or a header note can push it out without a move.
   const keepFocus = useCallback(() => {
-    if (state.rows.length === 0) return;
-    try {
-      list.current
-        ?.scrollToIndex({
-          index: state.focus,
-          viewPosition: 0.5,
-          animated: false,
-        })
-        .catch(() => undefined);
-    } catch {
-      // Not laid out yet; the next move or size change scrolls to it.
+    const at = list.current;
+    const row = at?.getLayout(state.focus);
+    if (!at || !row || viewport.current === 0) return;
+    const top = row.y + at.getFirstItemOffset();
+    // A cell but the last holds the gap under its row.
+    const gap = state.focus < state.rows.length - 1 ? s(4) : 0;
+    const bottom = top + row.height - gap;
+    const offset = at.getAbsoluteLastScrollOffset();
+    if (top < offset) {
+      at.scrollToOffset({ offset: top, animated: false });
+    } else if (bottom > offset + viewport.current) {
+      at.scrollToOffset({
+        offset: bottom - viewport.current,
+        animated: false,
+      });
     }
-  }, [state.focus, state.rows.length]);
+  }, [state.focus, state.rows.length, s]);
   useEffect(keepFocus, [keepFocus]);
 
   return (
@@ -192,6 +197,7 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
           contentContainerStyle={{ paddingHorizontal: s(12) }}
           onContentSizeChange={keepFocus}
           onLayout={(e) => {
+            viewport.current = e.nativeEvent.layout.height;
             keepFocus();
             traceFields("libraries:list", {
               listw: Math.round(e.nativeEvent.layout.width),
