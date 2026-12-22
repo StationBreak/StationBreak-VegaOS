@@ -112,7 +112,7 @@ describe("createLogoStore", () => {
       setItem: (key, value) => kv.setItem(key, value),
       removeItem: (key) => {
         tried.push(key);
-        return stuck && tried.length === 1
+        return stuck && key === tried[0]
           ? Promise.reject(new Error("disk"))
           : kv.removeItem(key);
       },
@@ -122,10 +122,29 @@ describe("createLogoStore", () => {
     await store.clear();
     expect(tried).toHaveLength(2);
     expect(d.logoFiles()).toHaveLength(1);
-    // Another account is given nothing while the first one's logo cannot be removed.
+    // Another account is given nothing, and keeps nothing, while the first one's logo cannot be removed.
+    expect(await store.get("server-one|user-two", "a")).toBeNull();
+    await store.put("server-one|user-two", "c", bytes(3));
+    expect(await store.get("server-one|user-two", "c")).toBeNull();
+    expect(d.logoFiles()).toHaveLength(1);
     stuck = false;
     await store.clear();
     expect(d.files.size).toBe(0);
+  });
+
+  it("a clear that cannot read the index keeps it", async () => {
+    const d = disk();
+    const kv = slottedFileKeyValueStore(d.port);
+    await d.open().put(ACCOUNT, "a", bytes(1));
+    const removed: string[] = [];
+    await createLogoStore({
+      getItem: () => Promise.reject(new Error("disk")),
+      setItem: (key, value) => kv.setItem(key, value),
+      removeItem: async (key) => {
+        removed.push(key);
+      },
+    }).clear();
+    expect(removed).toEqual([]);
   });
 
   it("does what it is asked in order: a put after a clear is kept", async () => {

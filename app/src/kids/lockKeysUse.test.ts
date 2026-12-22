@@ -68,7 +68,10 @@ describe("MUST 2: only the lock's store names its keys, and nothing can wipe the
   it("one directory listing exists, for the logos' own sweep", () => {
     // lineup/deviceLineups.ts lists `/data` for logo keys only; guide/logoStore.ts removes none but `stationbreak.logo.v1.*`.
     expect(using(/getEntries/)).toEqual(["app/src/platform/filePort.ts"]);
-    expect(using(/\.list\?\.\(/)).toEqual(["app/src/lineup/deviceLineups.ts"]);
+    // `.list(`, `.list?.(` and `.list!(` alike, on a FilePort's usual names (as for `.remove(` below).
+    expect(
+      using(/\b(?:files?|fs|port|filePort)\.list\s*(?:\?\.|!)?\s*\(/),
+    ).toEqual(["app/src/lineup/deviceLineups.ts"]);
   });
   it("a file is removed only by the file port, and a key only by the call sites that name their own key", () => {
     // A file is removed through the file port only (`fs.removeFile` in filePort.ts), and the FilePort's `remove` is called by these files
