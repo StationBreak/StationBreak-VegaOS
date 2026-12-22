@@ -12,6 +12,7 @@ import {
   type Notice,
   type PanelPhase,
 } from "./libraryRows";
+import { sessionLost } from "../session/errorText";
 
 // What Settings, Libraries holds between and across visits (Fire `LibrariesSettingsViewModel`), apart from React so it can be tested
 // without a renderer. A Select flips the focused row at once, kept as what the viewer wants for that row (`wanted`) and shown as
@@ -53,10 +54,6 @@ const CLOSED: PanelState = {
   focus: 0,
   notice: null,
 };
-
-/** A listing error that means the stored session is no good any more (as in the first-run picker). */
-const sessionLost = (error: MediaServerError): boolean =>
-  error.kind === "SessionExpired" || error.kind === "ServerMismatch";
 
 export class LibraryChoices {
   private readonly listeners = new Set<() => void>();

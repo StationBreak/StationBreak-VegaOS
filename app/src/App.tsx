@@ -21,10 +21,8 @@ import { PRO_ENTITLED } from "./kids/proGate";
 import { useEffectiveLock, useHoursPeriod } from "./kids/useHoursPeriod";
 import { LOCKED_NOTE } from "./live/settingsSheet";
 import { LiveRecovery } from "./live/liveRecovery";
-import { StationCard } from "./live/StationCard";
 import { SIGN_OUT_NOT_TOLD } from "./live/SignOutQuestion";
 import { RESTORE_DEADLINE_MS } from "./session/sessionService";
-import { NO_LIBRARIES_SPEC } from "./live/stationCards";
 import { useKidsLockStatus } from "./kids/useKidsLockStatus";
 import { useKidsIdleFallback } from "./kids/useKidsIdleFallback";
 import { useFamilyMode, type FamilyMode } from "./kids/useFamilyMode";
@@ -35,10 +33,14 @@ import {
   recoverPin as startPinRecovery,
   type PinRecovery,
 } from "./kids/pinRecovery";
-import { errorText, refusalText } from "./session/errorText";
+import { errorText, sessionLost } from "./session/errorText";
 import { copyFor } from "./setup/errorCopy";
 import { useForgetCopiesOnSignOut } from "./live/useForgetCopiesOnSignOut";
-import { DEBUG_BUILD, type SessionHolder, watchSessions } from "./session";
+import { DEBUG_BUILD, type SessionHolder } from "./session";
+import { Action } from "./layout/Action";
+import { RESTORING, type Screen } from "./launch/launchRouting";
+import { SelectionMessage } from "./launch/SelectionMessage";
+import { useLaunchRouting } from "./launch/useLaunchRouting";
 import { createAppServices, type AppServices } from "./composition";
 import type { GuideColors } from "./layout/guideTheme";
 import { useSafeInsets, useScreenPadding } from "./layout/ScreenFitContext";
@@ -345,72 +347,6 @@ function playbackFor(
 
 const ms = (value: number) => `${value.toFixed(1)} ms`;
 
-/** The first screen: a stored session is being restored (issue #60). One object, so the App can tell it is still up. */
-const RESTORING = {
-  kind: "loading",
-  progress: null,
-  // The Fire app's launch line (`launch_checking`).
-  label: "Checking your server…",
-} as const;
-
-type Screen =
-  | { readonly kind: "signin"; readonly start?: SetupStart }
-  // The library picker (the Fire app's Libraries screen): shown when a held session has no stored selection.
-  | { readonly kind: "libraries"; readonly session: Session }
-  // "Signed in as" (the Fire app's SignedInRoute): Back from the first-run or sign-in picker. Continue and Back return to the picker; only
-  // Switch user signs out. Not reached from the Settings row's Libraries panel (`view: "libraries"`), whose Back is live TV, as in Fire.
-  | { readonly kind: "signedIn"; readonly session: Session }
-  // A stored selection whose libraries are all gone from the server: nothing was loaded, the choice is kept.
-  // `noneListed`: the server lists no library at all (not "the ones you chose are gone").
-  | {
-      readonly kind: "selectionGone";
-      readonly session: Session;
-      readonly noneListed: boolean;
-    }
-  // The store failed when the stored choice was read: Retry reads it again (never wide defaults over a choice it could not read).
-  | { readonly kind: "selectionUnreadable"; readonly session: Session }
-  // The stored server could not be asked at launch (the Fire app's `LaunchPhase.Unavailable`): the session is kept, Retry
-  // asks again, Change server goes to sign-in with the address filled in.
-  | { readonly kind: "unavailable"; readonly error: MediaServerError }
-  | {
-      readonly kind: "loading";
-      readonly progress: LoadProgress | null;
-      /** Text in place of the load's own, while a stored session is being restored at launch. */
-      readonly label?: string;
-      /** The first load of a signed-in server's library (not a rebuild behind live TV): the first-sync screen, as on Fire. */
-      readonly firstSync?: boolean;
-    }
-  // The first sync's cheer ("Your library is ready"), then `then`: the screen the finished load would have shown.
-  | { readonly kind: "cheer"; readonly then: Screen }
-  // `results` is the timings screen, reachable in debug builds only; otherwise a loaded lineup shows the live screen.
-  | {
-      readonly kind: "channels";
-      readonly run: LineupResult;
-      // `manage` is the Channels screen (#89), opened from the guide's menu row. `libraries` is Settings, Libraries (a panel over live
-      // TV, in the same slot): `stored` is the choice it opened over (null: none to show).
-      readonly view: "live" | "results" | "manage" | "libraries";
-      readonly stored?: ReadonlySet<string> | null;
-      /** The channel the live screen tunes first: Watch on the Channels screen. */
-      readonly startChannel?: number | null;
-      /**
-       * Names the live screen while a refreshed lineup replaces `run` under it (`refreshBehind`): the screen keeps playing, where a new
-       * `nowMs` would make it a new screen.
-       */
-      readonly liveKey?: string;
-    }
-  // `source` is what failed, so Back knows whether a session is still held.
-  | {
-      readonly kind: "failed";
-      readonly message: string;
-      /** The details line under the message (a first sync's failure: Fire's error table has one for every error). */
-      readonly details?: string;
-      readonly source: LineupKind;
-      /** Loads the same lineup again; only for a server load whose session is still held (never after a refused or foreign token). */
-      readonly retry?: () => void;
-      /** The failed load was a first sync: Fire's "Your library isn't ready yet" shows in place of the plain failed screen. */
-      readonly firstSync?: boolean;
-    };
-
 // The debug report: one run of the server path, or the synthetic path's cold, warm and size runs. Counts and timings
 // only, whichever source: `postReport` sends no titles, names, ids or URLs.
 async function reportRuns(first: LineupResult): Promise<void> {
@@ -477,12 +413,42 @@ const AppScreens = ({
   const pad = useScreenPadding();
   const insets = useSafeInsets();
   const styles = useThemedStyles(stylesFor);
-  // A launch first tries the stored session; sign-in shows only once that has settled without one.
-  const [screen, setScreen] = useState<Screen>(RESTORING);
+  // The running load's watchdog (`LOAD_WATCHDOG_MS`): one at a time, stopped when the load ends, is superseded, or the viewer leaves (unmount,
+  // sign-out, leaving), so no ten-minute timer outlives what it watches. Belt and braces for `leave`: Back is only offered once the load has ended
+  // (its timer is already cleared), and the demo's leave does not sign out, so it is safe because the demo load has ended; a sign-out reaches
+  // `onCleared`.
+  const watchdog = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopWatchdog = useCallback(() => {
+    if (watchdog.current !== null) clearTimeout(watchdog.current);
+    watchdog.current = null;
+  }, []);
+  // Launch routing: the screen, the restore at launch, the held session's stored library choice, and the sign-in's address and notice.
+  const {
+    screen,
+    setScreen,
+    screenNow,
+    showNow,
+    mounted,
+    loadId,
+    signOutHeld,
+    rememberedAddress,
+    signInNotice,
+    setNotice,
+    noticeId,
+    showNotice,
+    readSelection,
+    retryRestore,
+    changeServer,
+    refuse,
+  } = useLaunchRouting({
+    service,
+    holder,
+    selection,
+    begin: (session, ids) => launch(serverSourceFor(session, ids)),
+    stopWatchdog,
+  });
   // The cheer is held over live TV after the first sync (`CheerCover`), until it lifts.
   const [cheerCover, setCheerCover] = useState(false);
-  const screenNow = useRef<Screen>(screen);
-  screenNow.current = screen;
   useEffect(() => {
     onLaunch(
       screen === RESTORING
@@ -551,18 +517,15 @@ const AppScreens = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lockOn]);
   // The gone-libraries card: Back opens the picker, as OK does (there is no guide to go back to, and Back would exit the app).
-  const goneSession =
-    screen.kind === "selectionGone" && !screen.noneListed
-      ? screen.session
-      : null;
+  const goneCard = screen.kind === "selectionGone" && !screen.noneListed;
   useEffect(() => {
-    if (goneSession === null) return;
+    if (!goneCard) return;
     const sub = addBackListener(() => {
-      setScreen({ kind: "libraries", session: goneSession });
+      setScreen({ kind: "libraries" });
       return true;
     });
     return () => sub.remove();
-  }, [goneSession]);
+  }, [goneCard, setScreen]);
   // The debug timings screen (Menu key, debug builds): Back closes it, back to the live TV it came from.
   const resultsRun =
     screen.kind === "channels" && screen.view === "results" ? screen.run : null;
@@ -573,32 +536,9 @@ const AppScreens = ({
       return true;
     });
     return () => sub.remove();
-  }, [resultsRun]);
-  // A load that was started and then walked away from (sign-out, Back) must not land on a later screen.
-  const loadId = useRef(0);
-  // The running load's watchdog (`LOAD_WATCHDOG_MS`): one at a time, stopped when the load ends, is superseded, or the viewer leaves (unmount,
-  // sign-out, leaving), so no ten-minute timer outlives what it watches. Belt and braces for `leave`: Back is only offered once the load has ended
-  // (its timer is already cleared), and the demo's leave does not sign out, so it is safe because the demo load has ended; a sign-out reaches
-  // `onCleared`.
-  const watchdog = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const stopWatchdog = useCallback(() => {
-    if (watchdog.current !== null) clearTimeout(watchdog.current);
-    watchdog.current = null;
-  }, []);
+  }, [resultsRun, setScreen]);
   // Switch user is under way (a second press does nothing).
   const switchingUser = useRef(false);
-  // A live sign-out is waiting for the server (`signOutLive`): the holder's clearing does not leave the live screen yet.
-  const signOutHeld = useRef(false);
-  const mounted = useRef(true);
-  const restoreId = useRef(0);
-  // The last signed-in server's address, for the sign-in field, and the one line why a stored session was refused.
-  const [rememberedAddress, setRememberedAddress] = useState<string | null>(
-    null,
-  );
-  const [signInNotice, setNotice] = useState<string | null>(null);
-  // Which event owns the sign-in notice: moved by every change of it (`showNotice`) and by every server sign-out (`leave`), so a late answer of
-  // an older sign-out never lands on a notice, a screen or a server that came after it.
-  const noticeId = useRef(0);
   // A line over live TV: a library change that could not be built (the lineup that was playing is back). Cleared after a few seconds.
   const [liveNotice, setLiveNotice] = useState<string | null>(null);
   // Forgot PIN?: a Quick Connect code an administrator of this TV's own server approves clears the PIN (kids/pinRecovery.ts).
@@ -633,64 +573,6 @@ const AppScreens = ({
   }, [onLive]);
   // One change of libraries being opened at a time (a second Select while the stored choice is read).
   const opening = useRef(false);
-  const showNotice = useCallback((text: string | null) => {
-    noticeId.current++;
-    setNotice(text);
-  }, []);
-
-  useEffect(() => {
-    mounted.current = true;
-    // Undoes a `close` from a cleanup that was followed by a mount with this same service (Fast Refresh, StrictMode).
-    service.reopen();
-    // Restore the stored session. A held one reaches `watchSessions` below, which starts the load; anything else shows
-    // sign-in (with the server's address filled in, and why if the session was refused) or the unavailable screen, but only
-    // if this mount and this restore are still the current ones and nothing has moved the screen on.
-    runRestore();
-    return () => {
-      mounted.current = false;
-      stopWatchdog();
-      // Signs out, and a sign-in that answers after this is revoked, not held. A load still running sees `current()`
-      // turn false (it checks `mounted`) and sends nothing more.
-      service.close();
-    };
-    // `runRestore` only reads refs and the stable service.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [service]);
-
-  // Launch routing (the Fire app's `LaunchRouter`): the screen is "Checking your server…" until the restore settles.
-  function runRestore(): void {
-    const mine = ++restoreId.current;
-    service
-      .restore()
-      .then(async (result) => {
-        if (result.kind === "held") return;
-        // The remembered address is read before the screen changes, so sign-in opens with it already in the field.
-        if (result.kind !== "unavailable") {
-          const stored = await service.storedAddress();
-          if (!mounted.current || restoreId.current !== mine) return;
-          setRememberedAddress(stored);
-        }
-        if (!mounted.current || restoreId.current !== mine) return;
-        // Nothing moved the screen on while the server was being asked (a sign-in, the demo data).
-        if (screenNow.current !== RESTORING) return;
-        if (result.kind === "unavailable") {
-          setScreen({ kind: "unavailable", error: result.error });
-          return;
-        }
-        if (result.kind === "refused") showNotice(refusalText(result.error));
-        setScreen({ kind: "signin" });
-      })
-      .catch(() => {
-        // `restore` never rejects; if something does, the launch is never left on "Checking your server…".
-        if (
-          mounted.current &&
-          restoreId.current === mine &&
-          screenNow.current === RESTORING
-        ) {
-          setScreen({ kind: "signin" });
-        }
-      });
-  }
 
   // The server source for a held session and the libraries chosen for it (null: none chosen yet). The viewer's stored channel
   // choices go into the plan (channels/choicesStore.ts; owner decision 2026-11-16).
@@ -713,24 +595,6 @@ const AppScreens = ({
       deviceDays() ?? undefined,
       collections,
     );
-  // `stored`: what the setting found (a device with no store, or one that failed this time, never gets wide defaults over a narrower choice).
-  const beginWith = (session: Session, stored: StoredSelection) => {
-    // Signed out, or another session, while the choice was being read: nothing to start.
-    if (!mounted.current || holder.current() !== session) return;
-    trace("selection", stored.kind);
-    if (stored.kind === "chosen")
-      launch(serverSourceFor(session, stored.ids), session);
-    else if (stored.kind === "unreadable")
-      setScreen({ kind: "selectionUnreadable", session });
-    else setScreen({ kind: "libraries", session });
-  };
-  const readSelection = (session: Session) =>
-    selection.load(session.server.id.value, session.userId.value).then(
-      (chosen) => beginWith(session, chosen),
-      // A read that rejects is a read that failed: never the picker with wide defaults over a choice it could not read.
-      () => beginWith(session, { kind: "unreadable" }),
-    );
-
   // The Settings sheet's Libraries and Update library rows: read the stored choice, once at a time, and go on with it only if the live screen of
   // `run` is still the screen (signed out, or somewhere else, or another lineup, while it was read: nothing to do).
   const withStoredChoice = (
@@ -786,12 +650,8 @@ const AppScreens = ({
         choices: new LibraryChoices({
           list: () => service.server.libraries(session),
           change: (ticked, previous) => changeChoice(session, ticked, previous),
-          onSessionLost: (error) => {
-            // A refused session: signed out (cleared), and sign-in says why, as for the first-run picker.
-            showNotice(refusalText(error));
-            service.signOut();
-            setScreen({ kind: "signin" });
-          },
+          // A refused session: signed out (cleared), and sign-in says why, as for the first-run picker.
+          onSessionLost: refuse,
         }),
       };
     }
@@ -839,12 +699,8 @@ const AppScreens = ({
         return "Failed";
       }
       if (result.kind === "failure") {
-        if (
-          result.error.kind === "SessionExpired" ||
-          result.error.kind === "ServerMismatch"
-        ) {
-          service.signOut();
-        } else await revert();
+        if (sessionLost(result.error)) service.signOut();
+        else await revert();
         return "Failed";
       }
       if (nothingBuilt(result.value.counts) !== null) {
@@ -901,14 +757,13 @@ const AppScreens = ({
         setLiveNotice(LIBRARIES_NONE_CHOSEN);
         return;
       }
-      load(serverSourceFor(session, stored.ids), session, { run });
+      load(serverSourceFor(session, stored.ids), { run });
     });
 
   // `restore`: an Update library (nothing was changed): one that cannot be built must not cost the viewer live TV. The lineup that was playing
   // is back, with a line saying so, and a finished one says when. A refused session still signs out, as for any load.
   const load = (
     source: LineupSource,
-    session?: Session,
     restore?: { readonly run: LineupResult },
   ) => {
     const mine = ++loadId.current;
@@ -927,9 +782,7 @@ const AppScreens = ({
     };
     // Loads the same source again, for a failed screen: a server load with a session still held.
     const retryOf = (): (() => void) | undefined =>
-      source.kind === "server" && session !== undefined
-        ? () => load(source, session)
-        : undefined;
+      source.kind === "server" ? () => load(source) : undefined;
     // A server library read for the first time (no lineup playing behind it) is Fire's first-sync screen; any other load keeps the plain line.
     const firstSync = source.kind === "server" && restore === undefined;
     setScreen({ kind: "loading", progress: null, firstSync });
@@ -978,12 +831,8 @@ const AppScreens = ({
           trace("load:failed", result.error.kind.toLowerCase());
           // signOut never rejects: nothing to wait for or catch here.
           // A refused token, or a token that belongs to another server: the same end, as in the library picker.
-          if (
-            result.error.kind === "SessionExpired" ||
-            result.error.kind === "ServerMismatch"
-          ) {
-            service.signOut();
-          } else if (await restoreLive(result.error)) return;
+          if (sessionLost(result.error)) service.signOut();
+          else if (await restoreLive(result.error)) return;
           // A first sync says it in Fire's error table: a sentence and a details line.
           const copy = firstSync ? copyFor(result.error) : null;
           setScreen({
@@ -993,11 +842,7 @@ const AppScreens = ({
             source: source.kind,
             firstSync,
             // A refused or foreign token signs out: nothing to retry with.
-            retry:
-              result.error.kind === "SessionExpired" ||
-              result.error.kind === "ServerMismatch"
-                ? undefined
-                : retryOf(),
+            retry: sessionLost(result.error) ? undefined : retryOf(),
           });
           return;
         }
@@ -1005,11 +850,10 @@ const AppScreens = ({
         // A stored selection with none of its libraries left on the server loads nothing, and a server that lists no library at
         // all has nothing to build from (whatever was asked): say so, never show an empty guide as if it were the lineup.
         const nothing = nothingBuilt(result.value.counts);
-        if (nothing !== null && session !== undefined) {
+        if (nothing !== null && source.kind === "server") {
           if (await restoreLive("gone")) return;
           setScreen({
             kind: "selectionGone",
-            session,
             noneListed: nothing === "noneListed",
           });
           return;
@@ -1057,10 +901,10 @@ const AppScreens = ({
   // viewer goes straight to live TV, built from them without a request, and the fetch runs behind it. With nothing usable stored (a first
   // run, another account or choice, files that do not read) it is the load, with its "Loading" screen, as before. The screen up while
   // the stored data is read stays as it was ("Checking your server…"). A source that keeps nothing loads at once.
-  const launch = (source: LineupSource, session: Session) => {
+  const launch = (source: LineupSource) => {
     const stored = source.loadStored;
     if (stored === undefined) {
-      load(source, session);
+      load(source);
       return;
     }
     const mine = ++loadId.current;
@@ -1070,7 +914,7 @@ const AppScreens = ({
       (run) => {
         if (!still()) return;
         if (run === null) {
-          load(source, session);
+          load(source);
           return;
         }
         trace("launch", "stored", run.channels.length);
@@ -1078,7 +922,7 @@ const AppScreens = ({
         refreshBehind(source, run, still);
       },
       () => {
-        if (still()) load(source, session);
+        if (still()) load(source);
       },
     );
   };
@@ -1100,12 +944,7 @@ const AppScreens = ({
         if (!still()) return;
         if (result.kind === "failure") {
           trace("refresh:failed", result.error.kind.toLowerCase());
-          if (
-            result.error.kind === "SessionExpired" ||
-            result.error.kind === "ServerMismatch"
-          ) {
-            service.signOut();
-          }
+          if (sessionLost(result.error)) service.signOut();
           return;
         }
         const fresh = result.value;
@@ -1137,41 +976,6 @@ const AppScreens = ({
       }
     }, REFRESH_DELAY_MS);
   };
-
-  // A session appearing starts the server load; sign-out (or an expired token) returns to the sign-in screen. Only the
-  // current sign-in attempt can put a session in the holder (`SessionService`), so none reaches it from an attempt the
-  // user has left.
-  useEffect(
-    () =>
-      watchSessions(holder, service, {
-        wanted: () => mounted.current,
-        onSession: (session) => {
-          showNotice(null);
-          // The sign-in just stored the address; the field shows it after a sign-out.
-          service.storedAddress().then(
-            (stored) => {
-              if (mounted.current && stored !== null)
-                setRememberedAddress(stored);
-            },
-            () => undefined,
-          );
-          // The viewer's stored library choice decides what loads: none stored shows the picker (the Fire app's Libraries screen).
-          readSelection(session);
-        },
-        onCleared: () => {
-          stopWatchdog();
-          if (!mounted.current) return;
-          // A live sign-out keeps the live screen (and its question) until the server answers: `signOutLive`.
-          if (signOutHeld.current) return;
-          // Stops a running load: it asks `current()` before its next request.
-          loadId.current++;
-          screenNow.current = { kind: "signin", start: "serverScreen" };
-          setScreen({ kind: "signin", start: "serverScreen" });
-        },
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [holder, service],
-  );
 
   // An expired session while a stream plays signs out through the service, the same as an expiry during a load; the
   // holder's notice then returns to the sign-in screen. Stable, so the playback source is not rebuilt.
@@ -1231,9 +1035,7 @@ const AppScreens = ({
     // After a sign-out the holder's own notice does this; with no session left to clear (an expired token already
     // signed out, demo data) nothing else would.
     loadId.current++;
-    // The ref is set now, not at the next render: the sign-out's answer may come before it.
-    screenNow.current = { kind: "signin", start };
-    setScreen({ kind: "signin", start });
+    showNow({ kind: "signin", start });
   };
 
   // Family Mode switches off what could undo or sidestep it: the library picker, the saved-libraries screens and channel management (they
@@ -1265,10 +1067,7 @@ const AppScreens = ({
     const retry = () => {
       const session = holder.current();
       if (session !== null) readSelection(session);
-      else {
-        setScreen(RESTORING);
-        runRestore();
-      }
+      else retryRestore();
     };
     return (
       <View style={[styles.screen, pad]}>
@@ -1302,28 +1101,9 @@ const AppScreens = ({
     return (
       <LaunchUnavailable
         error={screen.error}
-        onRetry={() => {
-          setScreen(RESTORING);
-          runRestore();
-        }}
+        onRetry={retryRestore}
         // Family Mode keeps the sign-in out of reach: a new session has no stored choice and lands on the gated picker for good.
-        onChangeServer={
-          lockOn
-            ? null
-            : () => {
-                // The address is read first, so sign-in opens with it already in the field.
-                service.storedAddress().then(
-                  (stored) => {
-                    if (!mounted.current) return;
-                    setRememberedAddress(stored);
-                    showNotice(null);
-                    // Fire's Change server opens the server step, with the stored address.
-                    setScreen({ kind: "signin", start: "serverScreen" });
-                  },
-                  () => undefined,
-                );
-              }
-        }
+        onChangeServer={lockOn ? null : changeServer}
       />
     );
   }
@@ -1358,8 +1138,19 @@ const AppScreens = ({
     );
   }
 
-  if (screen.kind === "libraries") {
-    const held = screen.session;
+  // The held session is the holder's. A screen that needs it with none held is the instant before the sign-out's own screen.
+  const held = holder.current();
+  if (
+    held === null &&
+    (screen.kind === "libraries" ||
+      screen.kind === "signedIn" ||
+      screen.kind === "selectionGone" ||
+      screen.kind === "selectionUnreadable")
+  ) {
+    return <LaunchChecking />;
+  }
+
+  if (screen.kind === "libraries" && held !== null) {
     return (
       <LibrariesScreen
         key={`${held.server.id.value}:${held.userId.value}`}
@@ -1380,26 +1171,21 @@ const AppScreens = ({
           )
         }
         onFinished={(ids, collections) =>
-          load(serverSourceFor(held, ids, collections), held)
+          load(serverSourceFor(held, ids, collections))
         }
-        onSessionLost={(error) => {
-          // A refused session: signed out (cleared), and sign-in says why (the Fire app routes back through launch).
-          showNotice(refusalText(error));
-          service.signOut();
-          setScreen({ kind: "signin" });
-        }}
-        onBack={() => setScreen({ kind: "signedIn", session: held })}
+        // A refused session: signed out (cleared), and sign-in says why (the Fire app routes back through launch).
+        onSessionLost={refuse}
+        onBack={() => setScreen({ kind: "signedIn" })}
       />
     );
   }
 
-  if (screen.kind === "signedIn") {
-    const held = screen.session;
+  if (screen.kind === "signedIn" && held !== null) {
     return (
       <SignedInScreen
         key={`${held.server.id.value}:${held.userId.value}`}
         serverName={held.server.name}
-        onContinue={() => setScreen({ kind: "libraries", session: held })}
+        onContinue={() => setScreen({ kind: "libraries" })}
         onSwitchUser={() => {
           if (switchingUser.current) return;
           switchingUser.current = true;
@@ -1548,20 +1334,25 @@ const AppScreens = ({
     );
   }
 
-  // Fire's NoLibraries card. Its Back-then-Menu path has no guide to open here, so OK and Back go straight to the picker.
-  if (screen.kind === "selectionGone" && !screen.noneListed) {
-    const { session } = screen;
+  if (screen.kind === "selectionGone" && held !== null) {
     return (
-      <View style={styles.screen}>
-        <StationCard spec={NO_LIBRARIES_SPEC} bannerShown={false} />
-        <Pressable
-          role="button"
-          aria-label="Choose libraries"
-          hasTVPreferredFocus
-          onPress={() => setScreen({ kind: "libraries", session })}
-          style={StyleSheet.absoluteFill}
-        />
-      </View>
+      <SelectionMessage
+        kind={screen.noneListed ? "noneListed" : "gone"}
+        serverName={held.server.name}
+        onRetry={() => setScreen({ kind: "libraries" })}
+        onBack={() => leave("server")}
+      />
+    );
+  }
+
+  if (screen.kind === "selectionUnreadable" && held !== null) {
+    return (
+      <SelectionMessage
+        kind="unreadable"
+        serverName={held.server.name}
+        onRetry={() => readSelection(held)}
+        onBack={() => leave("server")}
+      />
     );
   }
 
@@ -1608,45 +1399,6 @@ const AppScreens = ({
         <Text style={styles.text}>
           {screen.label ?? loadingText(screen.progress)}
         </Text>
-      )}
-      {screen.kind === "selectionGone" && screen.noneListed && (
-        <>
-          <Text style={styles.error}>
-            {`This server has no libraries StationBreak can use. Add a movie or TV library in ${screen.session.server.name}, then choose Retry.`}
-          </Text>
-          <Action
-            label="Retry"
-            hint="Shows the libraries on this server"
-            onPress={() =>
-              setScreen({ kind: "libraries", session: screen.session })
-            }
-            preferred
-          />
-          <Action
-            label="Back"
-            hint="Signs out and returns to sign-in"
-            onPress={() => leave("server")}
-          />
-        </>
-      )}
-      {screen.kind === "selectionUnreadable" && (
-        <>
-          <Text style={styles.error}>
-            Couldn’t read your saved libraries on this TV. Choose Retry to try
-            again.
-          </Text>
-          <Action
-            label="Retry"
-            hint="Reads your saved libraries again"
-            onPress={() => readSelection(screen.session)}
-            preferred
-          />
-          <Action
-            label="Back"
-            hint="Signs out and returns to sign-in"
-            onPress={() => leave("server")}
-          />
-        </>
       )}
       {screen.kind === "failed" && (
         <>
@@ -1768,29 +1520,6 @@ function loadingText(p: LoadProgress | null): string {
   return `Loading your library: ${p.libraries} libraries, ${p.items} items, ${p.series} series, ${p.collections} collections...`;
 }
 
-const Action = (props: {
-  label: string;
-  hint: string;
-  onPress: () => void;
-  preferred?: boolean;
-}) => {
-  const styles = useThemedStyles(stylesFor);
-  const [focused, setFocused] = useState(false);
-  return (
-    <Pressable
-      role="button"
-      accessibilityHint={props.hint}
-      onPress={props.onPress}
-      hasTVPreferredFocus={props.preferred === true}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      style={[styles.action, focused && styles.rowFocused]}
-    >
-      <Text style={styles.actionLabel}>{props.label}</Text>
-    </Pressable>
-  );
-};
-
 const Row = (props: {
   number: number;
   name: string;
@@ -1844,18 +1573,8 @@ const stylesFor = (c: GuideColors) =>
     },
     // A ring marks the focus, not only a colour.
     rowFocused: { borderColor: c.focusFill, backgroundColor: c.card },
-    action: {
-      alignSelf: "flex-start",
-      paddingVertical: 10,
-      paddingHorizontal: 20,
-      marginBottom: 12,
-      borderWidth: 3,
-      borderColor: "transparent",
-    },
     number: { color: c.highlight, fontSize: 28, width: 90 },
     name: { color: c.textPrimary, fontSize: 28, flex: 1 },
-    // A button's label: no `flex` (the row's `name` has it): in a column it stretched the button down the screen.
-    actionLabel: { color: c.textPrimary, fontSize: 28 },
     // The buttons of a screen that offers a choice, side by side as the Fire's are.
     actions: { flexDirection: "row", columnGap: 24, alignItems: "flex-start" },
     playing: { color: c.textSecondary, fontSize: 26, width: 360 },

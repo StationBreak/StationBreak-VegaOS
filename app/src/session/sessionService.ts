@@ -37,12 +37,23 @@ export type SignOutResult = "complete" | "incomplete";
  * What a launch's restore found (the Fire app's `RestoreOutcome`, `LaunchRouter`): the stored session is `held`; there was
  * none (`signedOut`); the server `refused` it (the record is gone, the sign-in screen says why); or the server could not be
  * asked (`unavailable`: the record is KEPT, the launch screen offers Retry). The restore deadline is `unavailable`.
+ * `signedOut` also means "superseded or closed": a sign-in, demo data, sign-out or close came first, or the held session
+ * could not be held. The two results that lead to sign-in carry `address`, the stored server address for its field
+ * (`storedAddress`; null when none).
  */
 export type RestoreResult =
   | { readonly kind: "held" }
-  | { readonly kind: "signedOut" }
-  | { readonly kind: "refused"; readonly error: MediaServerError }
+  | { readonly kind: "signedOut"; readonly address: string | null }
+  | {
+      readonly kind: "refused";
+      readonly error: MediaServerError;
+      readonly address: string | null;
+    }
   | { readonly kind: "unavailable"; readonly error: MediaServerError };
+
+type WithoutAddress<T> = T extends { readonly address: string | null }
+  ? Omit<T, "address">
+  : T;
 
 export interface SignInInput {
   /** What the user typed: a host, `host:port` or a full address. */
@@ -655,6 +666,12 @@ export class SessionService {
    * throws.
    */
   async restore(): Promise<RestoreResult> {
+    const result = await this.restoreStored();
+    if (result.kind === "held" || result.kind === "unavailable") return result;
+    return { ...result, address: await this.storedAddress() };
+  }
+
+  private async restoreStored(): Promise<WithoutAddress<RestoreResult>> {
     const attempt = ++this.attempt;
     const current = () => this.isCurrent(attempt);
     const restoring = this.repository.restore(current);

@@ -23,4 +23,4 @@ export {
   type ClearsCookies,
   type CookieJar,
 } from "./cookieJar";
-export { errorText, refusalText } from "./errorText";
+export { errorText, refusalText, sessionLost } from "./errorText";
