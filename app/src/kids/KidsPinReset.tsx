@@ -5,7 +5,7 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { KeyHintRow } from "../layout/KeyHintRow";
 import { Text } from "../layout/Text";
 import { scaleFor } from "../layout/designScale";
-import { guideText } from "../layout/typography";
+import { guideProse, guideText } from "../layout/typography";
 import { leftPanelStyle } from "../layout/fitLayout";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import type { GuideColors } from "../layout/guideTheme";
@@ -76,7 +76,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     title: { color: colors.textPrimary, fontSize: s(44), ...guideText("700") },
     steps: {
       color: colors.textPrimary,
-      fontSize: s(28),
+      ...guideProse(s(28)),
       marginTop: s(24),
     },
     // A room of its own, so the status does not move when the code arrives.
@@ -95,8 +95,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     statusRoom: { minHeight: s(144), marginTop: s(24) },
     status: {
       color: colors.textPrimary,
-      fontSize: s(28),
-      ...guideText("500"),
+      ...guideProse(s(28), "500"),
       textAlign: "center",
     },
     hints: { marginTop: "auto" },

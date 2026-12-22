@@ -40,6 +40,17 @@ export function guideText(weight: GuideWeight = "400"): TextStyle {
 }
 
 /**
+ * Fire's guideProse, for text that can wrap: guideText at `size` (already scaled) with a 1.2x line height. The other
+ * guideText lines keep their own metrics.
+ */
+export function guideProse(
+  size: number,
+  weight: GuideWeight = "400",
+): TextStyle {
+  return { ...guideText(weight), fontSize: size, lineHeight: size * 1.2 };
+}
+
+/**
  * Fire's guideFigures: times, ranges, the clock and channel numbers. Tabular figures come from the OpenType `tnum`
  * feature of the Manrope files, which `fontVariant: ["tabular-nums"]` asks for (Fire: fontFeatureSettings "tnum").
  */

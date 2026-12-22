@@ -9,7 +9,7 @@ import {
 import { KeyHintRow } from "../layout/KeyHintRow";
 import { backHint, okHint } from "../layout/keyHints";
 import { Text } from "../layout/Text";
-import { guideText } from "../layout/typography";
+import { guideProse, guideText } from "../layout/typography";
 import { monotonicMs } from "../input/quietGate";
 import { scaleFor } from "../layout/designScale";
 import { leftPanelStyle } from "../layout/fitLayout";
@@ -245,7 +245,11 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       backgroundColor: colors.sheet,
     },
     title: { color: colors.textPrimary, fontSize: s(44), ...guideText("700") },
-    note: { color: colors.textSecondary, fontSize: s(28), marginTop: s(16) },
+    note: {
+      color: colors.textSecondary,
+      ...guideProse(s(28)),
+      marginTop: s(16),
+    },
     answers: { marginTop: s(32) },
     answer: {
       color: colors.textPrimary,

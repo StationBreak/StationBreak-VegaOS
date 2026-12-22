@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import React from "react";
+import { StyleSheet, type TextStyle } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { Guide } from "./Guide";
 import { runEngine } from "../runEngine";
@@ -59,6 +60,15 @@ describe("Guide with menu items Family Mode has switched off", () => {
     key("menu");
     key("down");
     expect(text(tree)).toContain("Turn off Family Mode first");
+    // Fire draws it with `guideProse`: a 1.2x line.
+    const note = StyleSheet.flatten(
+      tree.root.findAll(
+        (n) =>
+          (n.type as unknown) === "Text" &&
+          n.children.join("") === "Turn off Family Mode first",
+      )[0].props.style,
+    ) as TextStyle;
+    expect(note.lineHeight).toBe(note.fontSize! * 1.2);
     key("select");
     expect(onMenu).not.toHaveBeenCalled();
   });

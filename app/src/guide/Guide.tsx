@@ -37,7 +37,7 @@ import {
 import { Text } from "../layout/Text";
 import { KeyHintRow } from "../layout/KeyHintRow";
 import { backHint, type KeyHintPair } from "../layout/keyHints";
-import { guideFigures, guideText } from "../layout/typography";
+import { guideFigures, guideProse, guideText } from "../layout/typography";
 import type { ChannelDay } from "@stationbreak/core";
 import type { StarterCatalogView } from "@stationbreak/core";
 import { StarterCatalog } from "@stationbreak/core";
@@ -1555,7 +1555,7 @@ export function Guide(props: GuideProps) {
                     <Text
                       style={{
                         paddingHorizontal: s(20),
-                        fontSize: s(24),
+                        ...guideProse(s(24)),
                         color: palette.dim,
                       }}
                     >
