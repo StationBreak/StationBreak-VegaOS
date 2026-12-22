@@ -339,6 +339,16 @@ const trouble = (): Act => {
  * on them: the whole figure lifts as they grow, and his feet stay put), the right hand waving and the ears swaying from 1.25 s, happy from 1.3 s. Each
  * face is a layer of its own and the clock swaps them. The title and the fade are the screen's (`StanOpening.tsx`), on this loop too.
  */
+// Fire's waving hand is at x = 170 + 14 sin 7t, y = -74 + 5 cos 14t. Turning the arm about its shoulder (54 across and 59 down to the hand) gives
+// the x; it also carries the hand up and down, which the shift takes back out before adding Fire's own bob (the art is drawn at its top).
+const WAVE_DEG = 14;
+const WAVE_TURN = (WAVE_DEG * Math.PI) / 180;
+const WAVE_BOB = 5 + (59 * WAVE_TURN ** 2) / 4;
+const WAVE_Y = drive(sine(7, -54 * WAVE_TURN), {
+  periodMs: periodOf(14),
+  keys: sineKeys(-2 * WAVE_BOB, 0, 0.25),
+});
+
 const opening = (): Act => {
   const at = (
     f: (p: number) => number,
@@ -378,8 +388,7 @@ const opening = (): Act => {
       earL: { rot: { terms: [sine(5, 4)], gate: sway } },
       earR: { rot: { terms: [sine(5, -4)], gate: sway } },
       armL: { alpha: waving },
-      // Fire's hand swings 14 units either way of 170, which from the shoulder is 11.6 degrees.
-      armR: { alpha: waving, rot: drive(sine(7, 11.6)) },
+      armR: { alpha: waving, rot: drive(sine(7, WAVE_DEG)), y: WAVE_Y },
       "eyes.sleep": { alpha: during(0, 0.6) },
       eyes: {
         sy: drive(at((p) => Math.max(1.5 / 16, ramp(p, 0.6, 0.8)), [0.6, 0.8])),

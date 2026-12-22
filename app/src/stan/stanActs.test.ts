@@ -311,4 +311,18 @@ describe("Stan's acts", () => {
     expect(at(act.moves.earL.rot!, 0.5)).toBe(0);
     expect(Math.abs(at(act.moves.earL.rot!, 1.2))).toBeLessThan(2.1);
   });
+
+  it("the opening's waving hand stays within 2 units of Fire's path", () => {
+    const { rot, y } = actOf("opening").moves.armR;
+    // The hand as drawn, from the shoulder it turns about.
+    const [dx, dy] = [170 - 116, -69 + 10];
+    for (let s = 1.3; s < 6.3; s += 0.05) {
+      const a = (at(rot!, s) * Math.PI) / 180;
+      const handX = 116 + dx * Math.cos(a) - dy * Math.sin(a);
+      const handY = -10 + dx * Math.sin(a) + dy * Math.cos(a) + at(y!, s);
+      const fireX = 170 + 14 * Math.sin(7 * s);
+      const fireY = -74 + 5 * Math.cos(14 * s);
+      expect(Math.hypot(handX - fireX, handY - fireY)).toBeLessThan(2);
+    }
+  });
 });
