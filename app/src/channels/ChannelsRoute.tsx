@@ -145,6 +145,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     latest.current = [];
     changed.current = true;
     reset.current = true;
+    // Fire's reset clears the message; before the write, so a failure of this one still shows.
+    clearSaveFailed();
     writer.current?.reset();
     // After the stored record is gone, so forgetting it cannot take the new lineup with it.
     const next = choicesSettled().then(() =>
