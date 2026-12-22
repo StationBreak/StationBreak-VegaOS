@@ -364,6 +364,12 @@ export function reasonText(reason: string | null): string {
       return "All above the rating limit, or unrated";
     case "EmptyToday":
       return "Nothing to air today; back when there is";
+    case "HouseholdCollectionsOff":
+      return 'Needs "Use my collections", which is off';
+    case "LibraryNotChosen":
+      return "Its library isn't chosen on this TV";
+    case "AllFilteredOut":
+      return "Everything that fits is filtered out";
     default:
       return "";
   }

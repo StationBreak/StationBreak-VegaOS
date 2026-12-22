@@ -69,6 +69,21 @@ describe("statusLine (Fire `Status`)", () => {
     );
   });
 
+  it("never claims a channel with a reason is in today's guide", () => {
+    const said = (reason: string) =>
+      statusLine(row({ reason }), since, false).split("  \u00B7  ")[1];
+    expect(said("HouseholdCollectionsOff")).toBe(
+      `not in today's guide: Needs "Use my collections", which is off`,
+    );
+    expect(said("LibraryNotChosen")).toBe(
+      "not in today's guide: Its library isn't chosen on this TV",
+    );
+    expect(said("AllFilteredOut")).toBe(
+      "not in today's guide: Everything that fits is filtered out",
+    );
+    expect(said("SomethingNewer")).toBe("not in today's guide");
+  });
+
   it("says why a channel is not on, or off", () => {
     expect(
       statusLine(row({ group: "shelf", shelfReason: "optIn" }), since, false),

@@ -48,8 +48,12 @@ export function statusLine(
   let parts: readonly string[];
   if (row.group === "on") {
     const why = reasonText(row.reason);
-    const today =
-      why === "" ? "in today's guide" : `not in today's guide: ${why}`;
+    // Any reason means it does not air, also one this port has no words for.
+    let today = "in today's guide";
+    if (row.reason !== null) {
+      today =
+        why === "" ? "not in today's guide" : `not in today's guide: ${why}`;
+    }
     parts = [
       `On since ${dateText(onSinceMs)}`,
       gettingReady ? "Getting ready" : today,
