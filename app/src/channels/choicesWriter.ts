@@ -174,22 +174,26 @@ function runChange(change: Change, isRepair = false): Promise<boolean> {
   const store = () => {
     const state = records.get(key);
     if (isRepair && state?.latest !== change) return true;
-    return limited(
-      Promise.resolve().then(() => change.call(change.keeper)),
-      () => {
-        if (state !== undefined) state.stalled += 1;
-      },
-      () => {
-        if (state === undefined) return;
-        state.stalled -= 1;
-        if (state.latest !== change) repair(state.latest);
-      },
-    )
-      .then((ok) => {
-        change.after?.(change, ok);
-        return ok;
-      })
-      .catch(() => false);
+    return (
+      limited(
+        Promise.resolve().then(() => change.call(change.keeper)),
+        () => {
+          if (state !== undefined) state.stalled += 1;
+        },
+        () => {
+          if (state === undefined) return;
+          state.stalled -= 1;
+          if (state.latest !== change) repair(state.latest);
+        },
+      )
+        // A call that rejects failed, and `after` still hears of it (a reset's takeover).
+        .catch(() => false)
+        .then((ok) => {
+          change.after?.(change, ok);
+          return ok;
+        })
+        .catch(() => false)
+    );
   };
   // No `ready` means no extra turn: the store is called as soon as the change before has finished.
   const { ready } = change;
