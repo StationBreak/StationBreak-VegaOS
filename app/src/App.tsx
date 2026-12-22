@@ -1332,19 +1332,19 @@ const AppScreens = ({
                   // A replan runs behind the live screen, which keeps playing: when it lands the lineup is swapped in
                   // (no re-key), unless the viewer has moved on from the lineup it was made from (Channels reopened meanwhile gets it too).
                   replanning?.then(
+                    // By the screen as it is when this applies: a reset's replan has often landed before close.
                     (fresh) => {
-                      const now = screenNow.current;
-                      if (
+                      setScreen((now) =>
                         now.kind === "channels" &&
                         (now.view === "live" || now.view === "manage") &&
                         now.run === run
-                      ) {
-                        setScreen({
-                          ...now,
-                          run: fresh,
-                          liveKey: now.liveKey ?? String(run.nowMs),
-                        });
-                      }
+                          ? {
+                              ...now,
+                              run: fresh,
+                              liveKey: now.liveKey ?? String(run.nowMs),
+                            }
+                          : now,
+                      );
                     },
                     () => undefined,
                   );

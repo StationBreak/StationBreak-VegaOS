@@ -65,6 +65,15 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // Reset channels was chosen and no change has been stored since: the plan starts from nothing, whatever the switch says.
   const reset = useRef(false);
   const watchId = useRef<string | null>(null);
+  // A reset plans at once (Fire shows "Choosing channels…" over the list): the plan still out, and the lineup it made of `from`. Both are
+  // handed back at close, as any replan is.
+  const resetting = useRef<Promise<LineupResult> | null>(null);
+  const [landed, setLanded] = useState<{
+    readonly from: LineupResult;
+    readonly run: LineupResult;
+  } | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const shown = landed?.from === run ? landed.run : run;
   // Why changes are not being stored: a write failed ("save"), or what is stored could not be read, so nothing may be
   // changed or written over it: the read failed ("unread", Fire's read-only lineup) or took too long ("slow"). Null while
   // all is well.
@@ -116,12 +125,12 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   const ctx: ChannelsContext = useMemo(
     () => ({
-      lineup: run.lineup,
-      hidden: hiddenReasons(run.days),
+      lineup: shown.lineup,
+      hidden: hiddenReasons(shown.days),
       nowMs: BigInt(Date.now()),
-      boundaryMs: run.boundaryMs,
+      boundaryMs: shown.boundaryMs,
     }),
-    [run],
+    [shown],
   );
 
   const onSave = useCallback(
@@ -137,10 +146,33 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   const onReset = useCallback(() => {
     latest.current = [];
-    changed.current = true;
-    reset.current = true;
+    changed.current = false;
+    reset.current = false;
     writer.current?.reset();
-  }, []);
+    // After the stored record is gone, so forgetting it cannot take the new lineup with it.
+    const next = choicesSettled().then(() =>
+      replanned(run, [], BigInt(Date.now()), household.current, true),
+    );
+    resetting.current = next;
+    setChoosing(true);
+    onReplanning?.(next);
+    next.then(
+      (planned) => {
+        if (resetting.current !== next) return;
+        resetting.current = null;
+        setLanded({ from: run, run: planned });
+        setChoosing(false);
+      },
+      () => {
+        if (resetting.current !== next) return;
+        // Not planned: closing tries again, from nothing.
+        resetting.current = null;
+        changed.current = true;
+        reset.current = true;
+        setChoosing(false);
+      },
+    );
+  }, [run, onReplanning]);
 
   const onHousehold = useCallback(
     (on: boolean) => {
@@ -158,11 +190,22 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const onClose = useCallback(() => {
     const id = watchId.current;
     if (!changed.current) {
-      onDone(run, id === null ? null : numberOfChannel(run, id));
+      const made =
+        resetting.current ?? (shown === run ? null : Promise.resolve(shown));
+      if (made === null) {
+        onDone(run, id === null ? null : numberOfChannel(run, id));
+      } else if (id === null) {
+        onDone(run, null, made);
+      } else {
+        made.then(
+          (planned) => onDone(planned, numberOfChannel(planned, id)),
+          () => undefined,
+        );
+      }
       return;
     }
     const next = replanned(
-      run,
+      shown,
       latest.current,
       BigInt(Date.now()),
       household.current,
@@ -178,7 +221,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       (planned) => onDone(planned, numberOfChannel(planned, id)),
       () => undefined,
     );
-  }, [run, onDone, onReplanning]);
+  }, [run, shown, onDone, onReplanning]);
 
   // Back while the stored choices are read closes the screen with nothing changed (the screen itself is not up yet).
   useEffect(() => {
@@ -208,7 +251,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     <View style={styles.screen}>
       <ChannelsScreen
         ctx={ctx}
-        choices={opened}
+        choices={shown === run ? opened : latest.current}
+        choosing={choosing}
         onSave={onSave}
         onReset={onReset}
         onHousehold={onHousehold}

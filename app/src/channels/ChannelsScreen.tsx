@@ -80,6 +80,8 @@ export interface ChannelsScreenProps {
   readonly notice?: string | null;
   /** Why nothing may be changed, said under the title (Fire's read-only lineup); null or omitted when it may. */
   readonly readOnly?: string | null;
+  /** A reset is being planned (Fire `choosing`): the line says so and the list takes no change. */
+  readonly choosing?: boolean;
   /** A row's actions were opened, which takes the last save warning down (Fire's `select`). */
   readonly onSelectRow?: () => void;
 }
@@ -574,7 +576,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const palette = useChannelsPalette();
   const styles = useThemedStyles(stylesFor);
   const { ctx, onSave, onReset, onHousehold, onWatch, onClose } = props;
-  const { readOnly = null, onSelectRow } = props;
+  const { readOnly = null, onSelectRow, choosing = false } = props;
   const { width, height } = useWindowDimensions();
   const s = useMemo(() => scaleFor(width), [width]);
   // The title, its note lines and the list keep to the safe area of the viewer's screen fit.
@@ -587,8 +589,20 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const latest = useRef(screen);
   latest.current = screen;
 
+  // A new lineup under the screen (a reset landed): the rows are read again, the focus stays where it was.
+  const shownCtx = useRef(ctx);
+  useEffect(() => {
+    if (shownCtx.current === ctx) return;
+    shownCtx.current = ctx;
+    setScreen((was) => ({
+      ...openChannels(ctx, props.choices, readOnly !== null),
+      focus: was.focus,
+    }));
+  }, [ctx, props.choices, readOnly]);
+
   const press = useCallback(
     (key: ChannelKey) => {
+      if (choosing && !["up", "down", "back"].includes(key)) return;
       const out = channelsKey(latest.current, key, ctx);
       if (latest.current.panel === null && out.screen.panel?.kind === "actions")
         onSelectRow?.();
@@ -602,7 +616,16 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         else onClose();
       }
     },
-    [ctx, onSave, onReset, onHousehold, onWatch, onClose, onSelectRow],
+    [
+      ctx,
+      choosing,
+      onSave,
+      onReset,
+      onHousehold,
+      onWatch,
+      onClose,
+      onSelectRow,
+    ],
   );
 
   // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1).
@@ -745,7 +768,12 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
             </Text>
             {/* Under the title, outside the list, so they never land on a row (Fire's `Header` note lines, in its order: why
               nothing can be changed, the save warning, why the last edit was refused). */}
-            {[readOnly, props.notice, screen.message].map((note, at) =>
+            {[
+              readOnly,
+              choosing ? "Choosing channels…" : null,
+              props.notice,
+              screen.message,
+            ].map((note, at) =>
               note ? (
                 <Text
                   key={at}
