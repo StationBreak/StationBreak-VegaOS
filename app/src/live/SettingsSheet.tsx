@@ -3,7 +3,7 @@ import { addBackListener } from "../stan/openingGate";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { KeyCap, KeyHintRow } from "../layout/KeyHintRow";
 import { Text } from "../layout/Text";
-import { guideText } from "../layout/typography";
+import { guideProse, guideText } from "../layout/typography";
 import { teletype } from "../stan/stanStyle";
 import { TELETYPE_TRACKING } from "../guide/MetaRow";
 import { traceFields } from "../debugTrace";
@@ -590,9 +590,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       flex: 1,
       marginRight: s(24),
       color: colors.textPrimary,
-      fontSize: s(32),
-      lineHeight: s(38),
-      ...guideText("500"),
+      ...guideProse(s(32), "500"),
     },
     // The value and the link's chevron keep their size and sit at the right.
     value: {
@@ -650,8 +648,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     // Fire `LockedNote`: one caption line under a row Family Mode has switched off.
     note: {
       color: colors.textSecondary,
-      fontSize: s(28),
-      lineHeight: s(34),
+      ...guideProse(s(28)),
       marginTop: s(4),
       paddingHorizontal: s(20),
     },
@@ -676,12 +673,11 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     content: { position: "absolute", left: 0, right: 0, top: 0, gap: s(4) },
     // The well and the hint row sit together at the foot of the sheet. The well reserves two lines (Fire `RESERVED_LINES`).
     bottom: { flexShrink: 0, paddingTop: s(8) },
-    well: { minHeight: s(76), paddingHorizontal: s(20), marginBottom: s(8) },
+    well: { minHeight: s(76.8), paddingHorizontal: s(20), marginBottom: s(8) },
     hints: { paddingLeft: s(20) },
     wellText: {
       color: colors.textSecondary,
-      fontSize: s(32),
-      lineHeight: s(38),
+      ...guideProse(s(32)),
     },
   });
 }
