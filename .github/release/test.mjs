@@ -28,6 +28,7 @@ assert.equal(await release('feat!: a'), 'minor');
 assert.equal(await release('refactor(core)!: a'), 'minor');
 assert.equal(await release('fix: a\n\nBREAKING CHANGE: b'), 'minor');
 assert.equal(await release('fix: a\n\nbreaking change in prose'), 'patch');
+assert.equal(await release('fix: a\n\nBREAKING-CHANGE:\nb'), 'minor');
 assert.equal(await release(), null);
 // From 1.0.0 on, breaking is MAJOR. A pre-release tag does not count.
 assert.equal(await releaseWith(['v1.0.0'], 'feat!: a'), 'major');

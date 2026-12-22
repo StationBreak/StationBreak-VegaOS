@@ -7,8 +7,8 @@ the `Release` workflow, which builds on a GitHub runner with Amazon's Vega SDK i
 keeps a placeholder version: the build takes it from the tag (`scripts/set-version.sh`).
 
 It needs a GitHub App that can create `v*` tags: variable `VERSION_BOT_APP_ID` and secret `VERSION_BOT_PRIVATE_KEY` of
-the environment `semantic-release`, limited to `main`. Until then no release is made. No release is made until
-a `v0.1.0` tag is pushed by hand.
+the environment `semantic-release`, limited to `main`. Until then, and until a `v0.1.0` tag is
+pushed by hand, no release is made.
 
 ## Shipping a build
 

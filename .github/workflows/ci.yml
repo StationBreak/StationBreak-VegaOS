@@ -65,6 +65,8 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund --prefix .github/release
           npm test --prefix .github/release
+          # The guards read every file in the checkout, so the installed packages go again.
+          rm -rf .github/release/node_modules
 
       - name: Test the release notes script
         run: bash scripts/release-notes.test.sh

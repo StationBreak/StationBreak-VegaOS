@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 10
     # Holds the App's key. The owner limits it to main, so a workflow on another branch cannot read the key.
     environment: semantic-release
+    permissions:
+      contents: read
     env:
       APP_ID: ${{ vars.VERSION_BOT_APP_ID }}
     steps:
