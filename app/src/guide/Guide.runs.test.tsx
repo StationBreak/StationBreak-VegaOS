@@ -27,17 +27,20 @@ jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
 
 const TITLE = "A Short With a Long Name";
 
-function mount(cells = 6, currentChannel?: number) {
-  const base = dayOf(
-    1,
-    Array.from(
-      { length: cells },
-      (_, i) => [i * 10, i * 10 + 10, "short"] as const,
-    ),
-  );
-  const days = [
-    { ...base, channel: { ...base.channel, source: { kind: "custom" } } },
-  ] as unknown as React.ComponentProps<typeof Guide>["days"];
+function mount(cells = 6, currentChannel?: number, channels = 1) {
+  const days = Array.from({ length: channels }, (_row, c) => {
+    const base = dayOf(
+      c + 1,
+      Array.from(
+        { length: cells },
+        (_, i) => [i * 10, i * 10 + 10, "short"] as const,
+      ),
+    );
+    return {
+      ...base,
+      channel: { ...base.channel, source: { kind: "custom" } },
+    };
+  }) as unknown as React.ComponentProps<typeof Guide>["days"];
   let tree!: ReactTestRenderer;
   act(() => {
     tree = create(
@@ -111,6 +114,32 @@ it("gives each cell of a run the full spoken label, titled or not", () => {
     `${TITLE}, ${slot(0)}, on now, playing`,
     ...[1, 2, 3, 4, 5].map((i) => `${TITLE}, ${slot(i)}`),
   ]);
+  act(() => tree.unmount());
+});
+
+it("does not say playing on a row that is not the current channel", () => {
+  const tree = mount(6, 1, 2);
+  measure(tree);
+  const slot = slotOf(DAY_START, DAY_START + 10 * MIN);
+  expect(runCells(tree).filter((l) => l.includes("on now"))).toEqual([
+    `${TITLE}, ${slot}, on now, playing`,
+    `${TITLE}, ${slot}, on now`,
+  ]);
+  act(() => tree.unmount());
+});
+
+it("marks only the focused cell selected, as Fire", () => {
+  const tree = mount(6, 1);
+  const selected = () =>
+    tree.root
+      .findAll((n) => String(n.type) === "View" && n.props.accessible === true)
+      .filter((n) =>
+        String(n.props.accessibilityLabel).startsWith(`${TITLE}, `),
+      )
+      .map((n) => n.props.accessibilityState?.selected);
+  expect(selected()).toEqual([true, false, false, false, false, false]);
+  act(() => mockKeys({ eventType: "right", eventKeyAction: 0 }));
+  expect(selected()).toEqual([false, true, false, false, false, false]);
   act(() => tree.unmount());
 });
 

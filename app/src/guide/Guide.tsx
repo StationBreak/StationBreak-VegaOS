@@ -454,6 +454,7 @@ function CellView(props: {
       // Every cell, titled or not, says Fire's description in place of its drawn text.
       accessible
       accessibilityLabel={cellSpokenLabel(cell, nowMs, props.playing, wording)}
+      accessibilityState={{ selected: focused }}
       style={[
         styles.cell,
         {

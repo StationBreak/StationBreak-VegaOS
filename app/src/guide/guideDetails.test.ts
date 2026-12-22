@@ -512,4 +512,29 @@ describe("cellSpokenLabel (Fire `cellDescription`, GuideCells.kt)", () => {
       "Removed, 8:00 \u2013 8:30 AM",
     );
   });
+
+  it("says on now for a station break that is on, and playing on the playing channel", () => {
+    const c = cell(at(11, 50), at(12), {
+      kind: "break",
+      title: null,
+      upNextMs: at(12),
+      upNextTitle: "News",
+    });
+    const said =
+      "Station break \u00b7 Up next: News at 12:00 PM, 11:50 AM \u2013 12:00 PM, on now";
+    expect(cellSpokenLabel(c, at(11, 55), false)).toBe(said);
+    expect(cellSpokenLabel(c, at(11, 55), true)).toBe(`${said}, playing`);
+  });
+
+  it("says only the time up next for a break with no title to follow", () => {
+    const c = cell(at(11, 50), at(12), {
+      kind: "break",
+      title: null,
+      upNextMs: at(12),
+      upNextTitle: null,
+    });
+    expect(cellSpokenLabel(c, at(8), false)).toBe(
+      "Station break \u00b7 Up next at 12:00 PM, 11:50 AM \u2013 12:00 PM",
+    );
+  });
 });
