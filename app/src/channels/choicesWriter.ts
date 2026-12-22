@@ -27,15 +27,18 @@ let lastQueue: Promise<void> = Promise.resolve();
 /** How long one store call may take before it counts as failed, so a call that never returns cannot hold the queue. */
 export const STORE_CALL_LIMIT_MS = 5000;
 
-/** One change handed in, as it can be run again: the keeper it goes to, what it does, and who hears if it is not stored. */
+/**
+ * One change handed in, as it can be run again: the keeper it goes to, what it does, and who hears if it is not stored. A
+ * reset that was not made takes over the `call` and `after` of the change before it, so no repair ever replays it.
+ */
 interface Change {
   readonly keeper: ChoicesKeeper;
-  readonly call: (keeper: ChoicesKeeper) => Promise<boolean>;
+  call: (keeper: ChoicesKeeper) => Promise<boolean>;
   readonly onFailed: () => void;
   /** The store is not called, nor its time limit started, before this settles; the change keeps its place in the queue. */
   readonly ready?: Promise<unknown>;
-  /** Told the first call's result while the change still holds its place: never after a later change, nor by a repair. */
-  readonly after?: (ok: boolean) => void;
+  /** Told each call's result while the change still holds its place (a repair's too): never after a later change. */
+  after?: (change: Change, ok: boolean) => void;
 }
 
 // What is known of one stored record (#119). A call that timed out counts as failed, but the device may still complete it
@@ -171,7 +174,7 @@ function runChange(change: Change, isRepair = false): Promise<boolean> {
   const store = () => {
     const state = records.get(key);
     if (isRepair && state?.latest !== change) return true;
-    const result = limited(
+    return limited(
       Promise.resolve().then(() => change.call(change.keeper)),
       () => {
         if (state !== undefined) state.stalled += 1;
@@ -181,13 +184,12 @@ function runChange(change: Change, isRepair = false): Promise<boolean> {
         state.stalled -= 1;
         if (state.latest !== change) repair(state.latest);
       },
-    ).catch(() => false);
-    const { after } = change;
-    if (after === undefined || isRepair) return result;
-    return result.then((ok) => {
-      after(ok);
-      return ok;
-    });
+    )
+      .then((ok) => {
+        change.after?.(change, ok);
+        return ok;
+      })
+      .catch(() => false);
   };
   // No `ready` means no extra turn: the store is called as soon as the change before has finished.
   const { ready } = change;
@@ -263,11 +265,10 @@ export class ChoicesWriter {
    * change, and a reopened screen's read, come after it. Answers whether the reset was made.
    */
   reset(plan: Promise<() => void>): Promise<boolean> {
-    // What a rejected reset stands for if it has to be stored again (`repair`): the change before it.
     const before =
       this.keeper === null
         ? undefined
-        : records.get(recordOf(this.keeper))?.latest.call;
+        : records.get(recordOf(this.keeper))?.latest;
     const accepted = plan.catch(() => null);
     let keep: (() => void) | null = null;
     // With nowhere to store (demo data) there is nothing to forget: the reset is made.
@@ -275,16 +276,22 @@ export class ChoicesWriter {
     return this.run(
       async (keeper) => {
         keep = await accepted;
-        if (keep === null) return (await before?.(keeper)) ?? true;
-        return keeper.forget();
+        return keep === null ? true : keeper.forget();
       },
       accepted,
-      (keeper, ok) => {
+      (change, ok) => {
         // With no store on the device, the running app's memory is the record.
-        if (keep === null || (!ok && memoryKey(keeper) === null)) return;
-        remember(keeper, []);
-        keep();
-        made = true;
+        if (keep !== null && (ok || memoryKey(change.keeper) !== null)) {
+          remember(change.keeper, []);
+          // shortcut: a repair keeps this lineup again, also over one a switch-only replan stored since (it has no
+          // change here); give `keep` the lineup's revision if a stalled store call is ever seen on a device.
+          keep();
+          made = true;
+        } else if (!made) {
+          // Read here, not at the press: the change before has had its turn, and may itself have been taken over.
+          change.call = before?.call ?? (() => Promise.resolve(true));
+          change.after = before?.after;
+        }
       },
     ).then(() => made);
   }
@@ -297,7 +304,7 @@ export class ChoicesWriter {
   private run(
     call: (keeper: ChoicesKeeper) => Promise<boolean>,
     ready?: Promise<unknown>,
-    after?: (keeper: ChoicesKeeper, ok: boolean) => void,
+    after?: Change["after"],
   ): Promise<void> {
     const keeper = this.keeper;
     if (keeper === null) {
@@ -313,7 +320,7 @@ export class ChoicesWriter {
       call,
       onFailed: this.onFailed,
       ready,
-      after: after && ((ok) => after(keeper, ok)),
+      after,
     };
     const key = recordOf(keeper);
     const state = records.get(key);

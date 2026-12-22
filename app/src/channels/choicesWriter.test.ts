@@ -282,6 +282,67 @@ describe("ChoicesWriter", () => {
       }
     });
 
+    it("a rejected reset after a failed one forgets nothing, also when a late write is repaired", async () => {
+      jest.useFakeTimers();
+      try {
+        const { keeper, store, release } = stalledStore();
+        const forgets = jest
+          .spyOn(keeper, "forget")
+          .mockResolvedValueOnce(false);
+        const writer = new ChoicesWriter(keeper, true, () => undefined);
+        writer.save(ON);
+        writer.save(HIDDEN);
+        writer.reset(PLANNED);
+        writer.reset(Promise.reject(new Error("synthetic")));
+        await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
+        await writer.settled();
+        release();
+        await jest.advanceTimersByTimeAsync(0);
+        await choicesSettled();
+        expect(forgets).toHaveBeenCalledTimes(1);
+        expect(store.value).toBe("userHidden");
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("a repair of an accepted reset forgets and keeps again", async () => {
+      jest.useFakeTimers();
+      try {
+        const { keeper, store, release } = stalledStore();
+        const keep = jest.fn();
+        const writer = new ChoicesWriter(keeper, true, () => undefined);
+        writer.save(ON);
+        writer.reset(Promise.resolve(keep));
+        await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
+        await writer.settled();
+        expect(keep).toHaveBeenCalledTimes(1);
+        release();
+        await jest.advanceTimersByTimeAsync(0);
+        await choicesSettled();
+        expect(store.value).toBe("forgotten");
+        expect(keep).toHaveBeenCalledTimes(2);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("a keep that throws is a failed reset, and a later change still runs", async () => {
+      const { keeper, stored } = slowFirstKeeper();
+      let failures = 0;
+      const writer = new ChoicesWriter(keeper, true, () => failures++);
+      const made = writer.reset(
+        Promise.resolve(() => {
+          throw new Error("synthetic");
+        }),
+      );
+      writer.save(ON);
+      await writer.settled();
+      expect(await made).toBe(false);
+      expect(failures).toBe(1);
+      expect(stored).toEqual(["forget", "on"]);
+    });
+
     it("needs no second write when the stalled call was the latest change", async () => {
       jest.useFakeTimers();
       try {
