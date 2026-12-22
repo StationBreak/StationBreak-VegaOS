@@ -18,10 +18,7 @@ import {
 } from "@stationbreak/core";
 import { isKidChannel } from "@stationbreak/core";
 import { displayName } from "@stationbreak/core";
-import {
-  BAND_NUMBERS,
-  bandOf,
-} from "@stationbreak/core";
+import { BAND_NUMBERS, bandOf } from "@stationbreak/core";
 import { StarterCatalog } from "@stationbreak/core";
 import { choicesAfter, type ViewerChoices } from "./viewerChoices";
 import { markKeyOfChannel } from "../marks/markKey";
@@ -481,11 +478,11 @@ export function stripeBandOf(
 /** The Kids band, named as the band the numbers are actually checked against. */
 export function kidsBandText(): string {
   const band = BAND_NUMBERS.kids;
-  return `Numbers ${band.first} to ${band.last} are for kids channels.`;
+  return `Numbers ${band.first} to ${band.last} are for Tots channels.`;
 }
 
 export function lastOnText(): string {
-  return "At least one channel stays on.";
+  return "Keep at least one channel on.";
 }
 
 export function noNumberText(): string {
@@ -518,7 +515,19 @@ export function resetText(): string {
   return "Reset channels? Your numbers and switched-off channels on this TV will be lost.";
 }
 
-/** The line for a refusal that has no copy of its own. */
+/** The line for a number below the lowest band the channel may use (Fire `needsText`). */
+function needsText(
+  needs: Extract<EditRefusal, { kind: "belowBand" }>["needs"],
+): string {
+  const first = BAND_NUMBERS[needs].first;
+  if (needs === "general") {
+    return `Channels ${LineupEdits.MIN_NUMBER}-${first - 1} are reserved for Family Mode stations. Please use a channel in a higher tier.`;
+  }
+  const tier = needs === "teen" ? "Teens" : "Kids";
+  return `${tier} channels start at channel ${first}. Please use a channel in a higher tier.`;
+}
+
+/** The line for why an edit was refused. */
 function refusalText(refusal: EditRefusal): string {
   switch (refusal.kind) {
     case "kidsBandOnly":
@@ -529,6 +538,8 @@ function refusalText(refusal: EditRefusal): string {
       return noNumberText();
     case "outOfRange":
       return rangeText();
+    case "belowBand":
+      return needsText(refusal.needs);
     default:
       return failedText();
   }

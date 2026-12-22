@@ -10,7 +10,7 @@ import { pictureRect } from "../layout/pictureRect";
 import { FIT_CASES, flatStyle, TEST_WINDOW, withFit } from "../layout/testing";
 import { runEngine } from "../runEngine";
 
-// The Channels screen (the manage view) keeps its title, its list and its status line to the safe area of the viewer's screen fit (S3b).
+// The Channels screen (the manage view) keeps its title, its list and its note lines to the safe area of the viewer's screen fit (S3b).
 // Synthetic data.
 
 jest.mock(
@@ -18,7 +18,7 @@ jest.mock(
   () => ({ useTVEventHandler: () => undefined }),
   { virtual: true },
 );
-// The screen's own status line (a refused edit's words) needs a key press to appear; the opening state is given one instead.
+// The screen's own note line (a refused edit's words) needs a key press to appear; the opening state is given one instead.
 let mockMessage = "";
 jest.mock("./channelsModel", () => {
   const actual = jest.requireActual("./channelsModel");
@@ -44,7 +44,7 @@ const KEEPER: ChoicesKeeper = {
   write: () => Promise.resolve(true),
   forget: () => Promise.resolve(true),
 };
-// A read that never answers: the screen opens on no choices and says so (the status line under the list).
+// A read that never answers: the screen opens on no choices and says so (a note line under the title).
 const SLOW: ChoicesKeeper = {
   ...KEEPER,
   read: () => new Promise(() => undefined),
@@ -204,28 +204,26 @@ describe("the Channels screen's margins follow the screen fit", () => {
     ReactNative.Dimensions.set({ window: back, screen: back });
   });
 
-  it("the screen's status line keeps to the sides and the bottom margin of the fit, below the list's own (so with a message the bottom gap is both)", async () => {
+  it("a refused edit's words are a note line under the title, in Fire's bodyMedium, inside the header", async () => {
     mockMessage = "A synthetic status line";
-    for (const [stored] of FIT_CASES) {
-      const tree = await open(KEEPER, stored);
-      const insets = safeInsets(
-        TEST_WINDOW.width,
-        TEST_WINDOW.height,
-        stored === null ? "safe" : "edge",
-      );
-      const line = tree.root.find(
-        (n) =>
-          (n.type as unknown) === "Text" &&
-          JSON.stringify(n.props.children) === '"A synthetic status line"',
-      );
-      const style = flatStyle(line.props.style);
-      expect([style.paddingLeft, style.paddingRight]).toEqual([
-        insets.left,
-        scaleOf(TEST_WINDOW.width)(12),
-      ]);
-      expect(style.paddingBottom).toBe(insets.bottom);
-      act(() => tree.unmount());
-    }
+    const tree = await open(KEEPER, null);
+    const insets = safeInsets(TEST_WINDOW.width, TEST_WINDOW.height, "safe");
+    const header = tree.root.find(
+      (n) =>
+        (n.type as unknown) === "View" &&
+        flatStyle(n.props.style).paddingTop === insets.top,
+    );
+    const line = header.find(
+      (n) =>
+        (n.type as unknown) === "Text" &&
+        n.props.children === "A synthetic status line",
+    );
+    const style = flatStyle(line.props.style);
+    const sp = scaleOf(TEST_WINDOW.width);
+    expect([style.fontSize, style.lineHeight]).toEqual([sp(28), sp(40)]);
+    expect(line.props.accessibilityLiveRegion).toBe("polite");
+    expect(line.props.numberOfLines).toBeUndefined();
+    act(() => tree.unmount());
   });
 
   it("the route's loading line and its could-not-be-saved note (under the title) keep to the fit too", async () => {
