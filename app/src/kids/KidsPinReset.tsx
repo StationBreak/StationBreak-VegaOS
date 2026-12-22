@@ -70,7 +70,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       left: 0,
       top: 0,
       bottom: 0,
-      ...leftPanelStyle(s, insets),
+      ...leftPanelStyle(s, insets, colors),
       backgroundColor: colors.sheet,
     },
     title: { color: colors.textPrimary, fontSize: s(44), ...guideText("700") },

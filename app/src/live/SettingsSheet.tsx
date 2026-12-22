@@ -554,7 +554,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       left: 0,
       top: 0,
       bottom: 0,
-      ...leftPanelStyle(s, insets),
+      ...leftPanelStyle(s, insets, colors),
       backgroundColor: colors.sheet,
     },
     // Sizes and spacing are Fire's (`SheetMeasures`, GuideSettingsSheet.kt), two design pixels to the dp. The gap under the title is padding,
