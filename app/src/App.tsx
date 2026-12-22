@@ -663,7 +663,7 @@ const AppScreens = ({
           list: () => service.server.libraries(session),
           change: (ticked, previous) => {
             const change = changeChoice(session, ticked, previous);
-            changing.current = change;
+            alsoChanging(change);
             return change;
           },
           // A refused session: signed out (cleared), and sign-in says why, as for the first-run picker.
@@ -744,8 +744,11 @@ const AppScreens = ({
   };
   // The background build that is wanted: an older one is stopped before it stores anything, and its result is not used.
   const newestBuild = useRef(0);
-  // The last library change made in Settings, or replan after a channel edit: each ends by storing a lineup.
+  // The library changes made in Settings and the replans after channel edits, all of them: each ends by storing a lineup. None rejects.
   const changing = useRef<Promise<unknown> | null>(null);
+  const alsoChanging = (next: Promise<unknown>) => {
+    changing.current = Promise.all([changing.current, next]);
+  };
 
   // A lineup built by a change: kept for when the panel closes; once it has closed, it replaces the lineup in use at once.
   const adopt = (run: LineupResult) => {
@@ -1312,9 +1315,7 @@ const AppScreens = ({
             live.view === "manage" ? (
               <ChannelsRoute
                 run={run}
-                store={choicesKeeperFor(run, holder, () => {
-                  newestBuild.current++;
-                })}
+                store={choicesKeeperFor(run, holder)}
                 mustStore={run.source === "server"}
                 onDone={(next, watch, replanning) => {
                   // A change made here overtakes an update still out: it planned without it.
@@ -1322,7 +1323,7 @@ const AppScreens = ({
                     newestBuild.current++;
                   }
                   if (replanning !== undefined) {
-                    changing.current = replanning.catch(() => undefined);
+                    alsoChanging(replanning.catch(() => undefined));
                   }
                   // A replan runs behind the live screen, which keeps playing: when it lands the lineup is swapped in
                   // (no re-key), unless the viewer has moved on from the lineup it was made from (Channels reopened meanwhile gets it too).
@@ -1556,8 +1557,6 @@ const AppScreens = ({
 function choicesKeeperFor(
   run: LineupResult,
   holder: SessionHolder,
-  /** A choice is about to be stored or forgotten. */
-  onEdit: () => void,
 ): ChoicesKeeper | null {
   if (run.source !== "server") return null;
   const session = holder.current();
@@ -1569,20 +1568,15 @@ function choicesKeeperFor(
     scope: choicesKey(server, user) ?? undefined,
     storeMissing: () => !hasDeviceStore(),
     read: () => CHOICES_STORE.read(server, user),
-    write: (choices) => {
-      onEdit();
-      return CHOICES_STORE.write(server, user, choices);
-    },
+    write: (choices) => CHOICES_STORE.write(server, user, choices),
     // Reset channels takes the stored lineup with the choices: its marks are the same choices.
-    forget: () => {
-      onEdit();
-      return forgetViewerState(
+    forget: () =>
+      forgetViewerState(
         () => CHOICES_STORE.forget(server, user),
         deviceLineups(),
         server,
         user,
-      );
-    },
+      ),
   };
 }
 
