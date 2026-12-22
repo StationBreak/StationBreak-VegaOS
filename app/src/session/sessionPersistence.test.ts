@@ -927,7 +927,10 @@ describe("what a launch's restore reports", () => {
 
   it("signedOut: nothing stored", async () => {
     const next = launch();
-    expect(await next.service.restore()).toEqual({ kind: "signedOut" });
+    expect(await next.service.restore()).toEqual({
+      kind: "signedOut",
+      address: null,
+    });
   });
 
   it.each([
@@ -942,7 +945,11 @@ describe("what a launch's restore reports", () => {
       const { store } = await storedByEarlierLaunch();
       const next = launch(store);
       next.resume.mockResolvedValueOnce(failure(error));
-      expect(await next.service.restore()).toEqual({ kind: "refused", error });
+      expect(await next.service.restore()).toEqual({
+        kind: "refused",
+        error,
+        address: null,
+      });
       expect(store.snapshot().has(KEY)).toBe(false);
     },
   );
@@ -1073,6 +1080,31 @@ describe("the remembered server address", () => {
       expect(value).not.toContain(SYNTHETIC_TOKEN);
       expect(value).not.toContain(SYNTHETIC_PASSWORD);
     }
+  });
+
+  it("is handed back by a restore that ends at sign-in: signed out, or refused (not by one that is held or unavailable)", async () => {
+    const kv = new SettingKv();
+    const signer = launch(undefined, { serverSetting: new ServerSetting(kv) });
+    expect(await signer.service.signIn(input)).toEqual({ ok: true });
+    await settle();
+    const refused = launch(signer.store, {
+      serverSetting: new ServerSetting(kv),
+    });
+    refused.resume.mockResolvedValueOnce(failure(expired));
+    const first = await refused.service.restore();
+    expect(first).toMatchObject({ kind: "refused" });
+    expect((first as { address: string | null }).address).toContain(
+      "media.example",
+    );
+    // The record is gone now: nothing is restored, and the address is still there for the field.
+    const second = launch(signer.store, {
+      serverSetting: new ServerSetting(kv),
+    });
+    const out = await second.service.restore();
+    expect(out.kind).toBe("signedOut");
+    expect((out as { address: string | null }).address).toContain(
+      "media.example",
+    );
   });
 
   it("is a text for the field only: an unparseable setting reads as no address", async () => {

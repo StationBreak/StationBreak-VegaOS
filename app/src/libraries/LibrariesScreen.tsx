@@ -20,6 +20,7 @@ import {
   useSetupLayout,
 } from "../setup/SetupFrame";
 import { PRODUCT_NAME } from "../setup/setupText";
+import { sessionLost } from "../session/errorText";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import { librariesCue } from "../stan/stanCues";
 import { useJustArrived } from "../stan/useJustArrived";
@@ -59,11 +60,6 @@ export const LIBRARIES_TEXT = {
   noLibrariesDetails: "No usable libraries",
   saveFailedDetails: "Settings not saved",
 } as const;
-
-/** A listing error that means the stored session is no good any more (the Fire app's `sessions.onServerError`). */
-function sessionLost(error: MediaServerError): boolean {
-  return error.kind === "SessionExpired" || error.kind === "ServerMismatch";
-}
 
 export interface LibrariesScreenProps {
   /** Asks the server for the libraries the signed-in user can pick from. */

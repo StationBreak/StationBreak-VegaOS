@@ -513,7 +513,7 @@ describe("App launch", () => {
     });
     expect(covered(tree)).toBe(true);
     await act(async () => {
-      restore.resolve({ kind: "signedOut" });
+      restore.resolve({ kind: "signedOut", address: null });
     });
     expect(texts(tree)).toContain("sign-in screen");
     // Ready late (30 s in): handed over at once, and gone after its dissolve.
@@ -573,7 +573,7 @@ describe("App launch", () => {
     expect(texts(tree)).toContain("Checking your server…");
     expect(texts(tree)).not.toContain("sign-in screen");
     await act(async () => {
-      restore.resolve({ kind: "signedOut" });
+      restore.resolve({ kind: "signedOut", address: null });
     });
     expect(texts(tree)).toContain("sign-in screen");
     expect(texts(tree)).not.toContain("Checking your server…");
@@ -969,12 +969,12 @@ describe("App launch", () => {
     );
     expect(mockRestore).toHaveBeenCalledTimes(2);
     await act(async () => {
-      first.resolve({ kind: "signedOut" });
+      first.resolve({ kind: "signedOut", address: null });
     });
     expect(texts(tree)).toContain("Checking your server…");
     expect(texts(tree)).not.toContain("sign-in screen");
     await act(async () => {
-      second.resolve({ kind: "signedOut" });
+      second.resolve({ kind: "signedOut", address: null });
     });
     expect(texts(tree)).toContain("sign-in screen");
     act(() => tree.unmount());
@@ -987,7 +987,7 @@ describe("App launch", () => {
     const tree = await mount(<App />);
     act(() => tree.unmount());
     await act(async () => {
-      restore.resolve({ kind: "signedOut" });
+      restore.resolve({ kind: "signedOut", address: null });
     });
     expect(mockService.close).toHaveBeenCalled();
     expect(mockSignInRenders.count).toBe(0);
@@ -1018,8 +1018,10 @@ describe("App launch", () => {
   };
 
   it("a signed-out launch opens sign-in with the remembered address and no notice", async () => {
-    mockStoredAddress.mockResolvedValue("https://media.example");
-    mockRestore.mockResolvedValue({ kind: "signedOut" });
+    mockRestore.mockResolvedValue({
+      kind: "signedOut",
+      address: "https://media.example",
+    });
     const tree = await mount(<App />);
     expect(texts(tree)).toContain("sign-in screen");
     expect(mockSignInRenders.props.initialAddress).toBe(
@@ -1041,7 +1043,7 @@ describe("App launch", () => {
   ])(
     "a refused session (%j) opens sign-in with Fire's one line why",
     async (error, line) => {
-      mockRestore.mockResolvedValue({ kind: "refused", error });
+      mockRestore.mockResolvedValue({ kind: "refused", error, address: null });
       const tree = await mount(<App />);
       expect(texts(tree)).toContain("sign-in screen");
       expect(mockSignInRenders.props.notice).toBe(line);
@@ -1126,7 +1128,7 @@ describe("App launch", () => {
     expect(mockRestore).toHaveBeenCalledTimes(2);
     expect(texts(tree)).toContain("Checking your server…");
     await act(async () => {
-      again.resolve({ kind: "signedOut" });
+      again.resolve({ kind: "signedOut", address: null });
     });
     expect(texts(tree)).toContain("sign-in screen");
     act(() => tree.unmount());

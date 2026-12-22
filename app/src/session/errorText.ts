@@ -61,3 +61,11 @@ export function refusalText(error: MediaServerError): string {
       return errorText(error);
   }
 }
+
+/**
+ * A listing or load error that means the held session is no good any more (the Fire app's `sessions.onServerError`): the caller
+ * signs out, and `refusalText` says why on the sign-in screen. The one rule for the first-run picker, Settings, Libraries and loads.
+ */
+export function sessionLost(error: MediaServerError): boolean {
+  return error.kind === "SessionExpired" || error.kind === "ServerMismatch";
+}
