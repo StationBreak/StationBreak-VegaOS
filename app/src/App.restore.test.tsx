@@ -3131,6 +3131,18 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    it("a library change stops the fetch behind the launch with no edit made (#715)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await behind();
+      expect(mockLoads[0].wanted?.()).toBe(true);
+      await changeLibraries();
+      expect(mockLoads[0].wanted?.()).toBe(false);
+      act(() => tree.unmount());
+    });
+
     it.each([
       ["a failed library change is followed by it", fails, 2],
       [

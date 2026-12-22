@@ -703,8 +703,8 @@ const AppScreens = ({
       );
     const revert = async () => {
       if (previous === null || !held()) return;
-      await keep(previous);
-      if (behind.current !== null)
+      // Not put back: the new choice stays stored.
+      if ((await keep(previous)) && behind.current !== null)
         behind.current.librariesChanged = librariesChanged;
     };
     if (!held()) return "Failed";
@@ -1041,8 +1041,8 @@ const AppScreens = ({
   // use. It never shows an error: offline, or any failure, keeps what plays (only a refused token signs out, as any load does). The swap
   // changes `run` under a live screen that keeps its key, so nothing is retuned: the programme on air plays on from the days it was
   // tuned with, and the new days are read where the screen already reads them, at the day boundary (`refreshDays` over `run.daysAt`).
-  // Not swapped when the viewer has left live TV (the Channels screen too, for an edit's fetch, is kept) or changed libraries
-  // meanwhile: what is stored is the new one.
+  // Not swapped when the viewer has left live TV or changed libraries meanwhile: what is stored is the new one. An edit's fetch is
+  // swapped in under the Channels screen too.
   const refreshBehind = (
     first: LineupSource,
     makeSource: () => LineupSource,
@@ -1057,9 +1057,9 @@ const AppScreens = ({
       await changingLibraries.current;
       const edits = state.edits;
       let cancelled = false;
-      // A fetch for an edit reads the libraries chosen at launch: never stored over a newer choice.
+      // Every fetch here reads the libraries chosen at launch: never stored over a newer choice.
       const wanted = () => {
-        const is = still() && (edits === 0 || !state.librariesChanged);
+        const is = still() && !state.librariesChanged;
         cancelled ||= !is;
         return is;
       };
@@ -1102,7 +1102,7 @@ const AppScreens = ({
           trace("refresh:kept");
         }
         setTimeout(() => {
-          if (still()) source.afterShown?.(still).catch(() => undefined);
+          if (wanted()) source.afterShown?.(wanted).catch(() => undefined);
         }, 2000);
       } catch {
         trace("refresh:failed", "thrown");
