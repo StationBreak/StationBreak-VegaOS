@@ -13,7 +13,7 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { traceFields } from "../debugTrace";
 import { Text } from "../layout/Text";
-import { guideText, setupType } from "../layout/typography";
+import { guideProse, guideText, setupType } from "../layout/typography";
 import { dpFor, dpUnit, scaleFor } from "../layout/designScale";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { pictureRect } from "../layout/pictureRect";
@@ -153,9 +153,7 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
           </Text>
           {serverName !== null && (
             // Fire's `SignedInLine` is the sheet's caption: 14 sp, 1.2x line.
-            <Text
-              style={[styles.note, { fontSize: s(28), lineHeight: s(33.6) }]}
-            >
+            <Text style={[styles.note, guideProse(s(28))]}>
               {LIBRARIES_PANEL_TEXT.signedIn(serverName)}
             </Text>
           )}
