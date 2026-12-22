@@ -97,6 +97,7 @@ describe("ChannelPropertiesSheet", () => {
           <ChannelPropertiesSheet
             screen={screen}
             planned={CTX.lineup}
+            notes={["A synthetic refusal"]}
             s={(px) => px}
             choiceStyle={() => ({})}
           />,
@@ -111,6 +112,7 @@ describe("ChannelPropertiesSheet", () => {
     expect(texts).toContain(first.name);
     expect(texts).toContain("LEFTOVERS");
     expect(texts).toContain("Change number");
+    expect(texts).toContain("A synthetic refusal");
     expect(texts).not.toContain("About this channel");
     expect(texts).toContain("BACK  Return to Channels");
     act(() => tree.unmount());

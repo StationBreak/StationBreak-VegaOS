@@ -3,7 +3,11 @@
 import { StarterCatalog, type Lineup } from "@stationbreak/core";
 import React from "react";
 import { StyleSheet, View, type ViewStyle } from "react-native";
-import { channelIdentityOf, channelTagsOf } from "../guide/channelBox";
+import {
+  channelIdentityOf,
+  channelTagsOf,
+  tagLineOf,
+} from "../guide/channelBox";
 import { MARK_FONT, MARK_HEIGHT, MARK_WIDTH } from "../guide/ChannelTile";
 import { sheetEdgeLine } from "../layout/fitLayout";
 import { useGuideColors } from "../layout/GuideThemeContext";
@@ -26,25 +30,10 @@ import {
 // the row's actions, on a right sheet over the dimmed list. Fire's "What it plays", "How it runs" and "What it holds"
 // blocks are not ported (docs/parity.md).
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
-// "Dec 22, 2026" in the device's zone (Fire's medium date).
+// "Dec 22, 2026" in the device's zone (Fire's medium date), from the engine's own "Tue Dec 22 2026".
 function dateText(ms: number): string {
-  const d = new Date(ms);
-  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+  const [, month, day, year] = new Date(ms).toDateString().split(" ");
+  return `${month} ${Number(day)}, ${year}`;
 }
 
 /**
@@ -77,11 +66,13 @@ export function ChannelPropertiesSheet(props: {
   readonly screen: ChannelsScreen;
   /** The lineup the screen opened over, the one today's days were planned from. */
   readonly planned: Lineup;
+  /** Why the last change did nothing or was not saved: the screen's own lines, which the sheet's scrim would hide. */
+  readonly notes: readonly (string | null | undefined)[];
   readonly s: (px: number) => number;
   /** The ring of a choice, focused or not (the Channels screen's own). */
   readonly choiceStyle: (focused: boolean) => ViewStyle;
 }): React.JSX.Element | null {
-  const { screen, planned, s, choiceStyle } = props;
+  const { screen, planned, notes, s, choiceStyle } = props;
   const colors = useGuideColors();
   const insets = useSafeInsets();
   const channel = screen.lineup.channels.find(
@@ -99,7 +90,7 @@ export function ChannelPropertiesSheet(props: {
     identity === null
       ? ["CAN'T BE READ"]
       : [...channelTagsOf(identity)].reverse();
-  const personality = identity?.personality?.trim() ?? "";
+  const tagLine = identity === null ? null : tagLineOf(identity);
   // A panel open over the sheet has the keys: the sheet's own choices show without a focus until it goes.
   const covered = screen.panel !== null;
   const choices = panelChoices({ ...screen, panel: null });
@@ -168,15 +159,22 @@ export function ChannelPropertiesSheet(props: {
             </Text>
           ))}
         </View>
-        {personality !== "" && (
+        {tagLine?.personality === true && (
           <Text style={[small, { fontStyle: "italic" }]}>
-            {`\u201C${personality}\u201D`}
+            {`\u201C${tagLine.text}\u201D`}
           </Text>
         )}
         <View style={{ flex: 1 }}>
           <Text accessibilityLiveRegion="polite" numberOfLines={3} style={body}>
             {statusLine(row, Number(channel.onSinceMs), !wasOn)}
           </Text>
+          {notes.map((note, at) =>
+            note ? (
+              <Text key={at} accessibilityLiveRegion="polite" style={small}>
+                {note}
+              </Text>
+            ) : null,
+          )}
         </View>
         <View style={{ rowGap: s(8) }}>
           {choices.map((choice, at) => (
