@@ -14,10 +14,11 @@ import { signedInCue } from "../stan/stanCues";
 
 // "Signed in as", reached by Back from the library picker (the Fire app's `SignedInScreen`, feature/onboarding). The words are
 // Fire's (`signed_in_*` in feature/onboarding strings.xml). Continue has the focus and the cream edge: it is the choice that changes nothing. Back is
-// Continue (the picker is beneath this screen). Only Switch user signs out. Vega keeps no username, so the headline is Fire's
-// server line ("Signed in to <server>", what Fire shows after Quick Connect or a restored session), else "Signed in".
+// Continue (the picker is beneath this screen). Only Switch user signs out. The headline is "Signed in as <name>" after a password
+// sign-in, else (Quick Connect, a restored session) "Signed in to <server>", else "Signed in". The name is never stored or logged.
 
 export const SIGNED_IN_TEXT = {
+  as: (name: string) => `Signed in as ${name}`,
   to: (server: string) => `Signed in to ${server}`,
   plain: "Signed in",
   continue: "Continue",
@@ -28,6 +29,8 @@ export const SIGNED_IN_TEXT = {
 export interface SignedInScreenProps {
   /** The server's name (never its address); untrusted text, so whitespace is collapsed. None or blank: the plain line. */
   readonly serverName: string | null;
+  /** The name typed at sign-in; untrusted like the server's. None: the server line. */
+  readonly userName?: string | null;
   /** Continue, and Back: back to the picker. */
   readonly onContinue: () => void;
   /** Switch user: the caller signs out and shows sign-in. Called at most once. */
@@ -36,6 +39,7 @@ export interface SignedInScreenProps {
 
 export const SignedInScreen = ({
   serverName,
+  userName,
   onContinue,
   onSwitchUser,
 }: SignedInScreenProps) => {
@@ -55,11 +59,20 @@ export const SignedInScreen = ({
     });
     return () => sub.remove();
   }, []);
-  const name = serverName?.replace(/\s+/g, " ").trim() ?? "";
+  const oneLine = (text?: string | null) =>
+    text?.replace(/\s+/g, " ").trim() ?? "";
+  const user = oneLine(userName);
+  const server = oneLine(serverName);
   return (
     <SetupScaffold cue={signedInCue}>
       <StepHeadline
-        headline={name === "" ? SIGNED_IN_TEXT.plain : SIGNED_IN_TEXT.to(name)}
+        headline={
+          user !== ""
+            ? SIGNED_IN_TEXT.as(user)
+            : server !== ""
+              ? SIGNED_IN_TEXT.to(server)
+              : SIGNED_IN_TEXT.plain
+        }
         step={null}
       />
       <View style={layout.buttonRow}>

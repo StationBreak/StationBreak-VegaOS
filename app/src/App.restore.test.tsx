@@ -35,6 +35,7 @@ const LIST_A = "a".repeat(32);
 const LIST_B = "b".repeat(32);
 const mockListLibraries = jest.fn();
 const mockService = {
+  signIn: jest.fn(async (): Promise<{ ok: boolean }> => ({ ok: true })),
   server: { libraries: (session: unknown) => mockListLibraries(session) },
   restore: () => mockRestore(),
   storedAddress: () => mockStoredAddress(),
@@ -261,6 +262,11 @@ const mockSignInRenders: {
     onLeave?: () => void;
     start?: string;
     onFirstRun?: (firstRun: boolean) => void;
+    onSignIn?: (input: {
+      address: string;
+      username: string;
+      password: string;
+    }) => Promise<unknown>;
   };
 } = { count: 0, props: {} };
 jest.mock("./setup", () => {
@@ -296,6 +302,7 @@ const mockLibraries: {
 const mockSigned: {
   props: {
     serverName?: string | null;
+    userName?: string | null;
     onContinue?: () => void;
     onSwitchUser?: () => void;
   };
@@ -1508,6 +1515,34 @@ describe("App launch", () => {
         expect(mockSigned.props.serverName).toBe(SESSION.server.name);
         expect(mockService.signOut).not.toHaveBeenCalled();
         expect(mockSelection.clear).not.toHaveBeenCalled();
+        act(() => tree.unmount());
+      });
+
+      it("names who typed the password, for that sign-in's session only", async () => {
+        mockRestore.mockResolvedValue({ kind: "signedOut", address: null });
+        mockSelection.load.mockResolvedValue({ kind: "none" });
+        mockService.signIn.mockImplementationOnce(async () => {
+          mockHolder.current.set(SESSION);
+          return { ok: true };
+        });
+        const tree = await mount(<App />);
+        await act(async () => {
+          await mockSignInRenders.props.onSignIn?.({
+            address: "synthetic",
+            username: "synthetic viewer",
+            password: "synthetic",
+          });
+        });
+        await startLoads();
+        await back();
+        expect(mockSigned.props.userName).toBe("synthetic viewer");
+        act(() => tree.unmount());
+      });
+
+      it("a restored session has no name to show", async () => {
+        const tree = await picker();
+        await back();
+        expect(mockSigned.props.userName).toBeNull();
         act(() => tree.unmount());
       });
 

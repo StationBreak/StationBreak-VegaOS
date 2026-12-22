@@ -449,6 +449,9 @@ const AppScreens = ({
     begin: (session, ids) => launch(serverSourceFor(session, ids)),
     stopWatchdog,
   });
+  // The name the viewer typed to sign in, for "Signed in as". In memory only, as Fire's: none after Quick Connect or a restored
+  // session, and it counts for that sign-in's session alone.
+  const typedName = useRef<{ session: Session; name: string } | null>(null);
   // The cheer is held over live TV after the first sync (`CheerCover`), until it lifts: how long it had run, or null when it is not held.
   const [cheerCover, setCheerCover] = useState<number | null>(null);
   useEffect(() => {
@@ -1174,7 +1177,14 @@ const AppScreens = ({
         start={screen.start}
         onFirstRun={setFirstRun}
         probe={(typed) => service.probe(typed)}
-        onSignIn={(input) => service.signIn(input)}
+        onSignIn={async (input) => {
+          const outcome = await service.signIn(input);
+          const session = holder.current();
+          if (outcome.ok && session !== null) {
+            typedName.current = { session, name: input.username };
+          }
+          return outcome;
+        }}
         onLeave={() => service.abandonAttempts()}
         availability={(typed) => service.availability(typed)}
         onQuickConnect={(input, onView) => service.quickConnect(input, onView)}
@@ -1245,6 +1255,9 @@ const AppScreens = ({
       <SignedInScreen
         key={`${held.server.id.value}:${held.userId.value}`}
         serverName={held.server.name}
+        userName={
+          typedName.current?.session === held ? typedName.current.name : null
+        }
         onContinue={() => setScreen({ kind: "libraries" })}
         onSwitchUser={() => {
           if (switchingUser.current) return;

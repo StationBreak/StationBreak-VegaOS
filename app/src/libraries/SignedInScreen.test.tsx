@@ -12,6 +12,7 @@ import { SignedInScreen } from "./SignedInScreen";
 function mount(
   props: {
     serverName?: string | null;
+    userName?: string | null;
     onContinue?: () => void;
     onSwitchUser?: () => void;
   } = {},
@@ -23,6 +24,7 @@ function mount(
         serverName={
           props.serverName === undefined ? "Synthetic" : props.serverName
         }
+        userName={props.userName}
         onContinue={props.onContinue ?? (() => undefined)}
         onSwitchUser={props.onSwitchUser ?? (() => undefined)}
       />,
@@ -48,6 +50,13 @@ describe("the Signed in screen", () => {
     expect(text(mount({ serverName: "   " }))).toContain("Signed in");
     expect(text(mount({ serverName: "   " }))).not.toContain("Signed in to");
     expect(text(mount({ serverName: null }))).not.toContain("Signed in to");
+  });
+
+  it("names who signed in when the name was typed, as Fire; blank is the server line", () => {
+    expect(text(mount({ userName: " synthetic \n viewer " }))).toContain(
+      "Signed in as synthetic viewer",
+    );
+    expect(text(mount({ userName: "  " }))).toContain("Signed in to Synthetic");
   });
 
   it("has Continue (focused) and Switch user", () => {
