@@ -13,7 +13,12 @@ import type { TransportFailure } from "../errorMapper";
 import { PROBE_ENDPOINT, allowsHttpFallback, createProbe } from "../probe";
 import { fromStatus, mapTransportFailure } from "../errorMapper";
 import { PROBE_MAX_BODY_BYTES } from "../probeChecks";
-import type { RawRequest, RawResponse, RawTransport } from "../rawTransport";
+import {
+  finalUrlReport,
+  type RawRequest,
+  type RawResponse,
+  type RawTransport,
+} from "../rawTransport";
 
 const SECURE = `https://media.example:8443/${PROBE_ENDPOINT}`;
 const INSECURE = `http://media.example:8443/${PROBE_ENDPOINT}`;
@@ -921,4 +926,15 @@ describe("what typed text probes, in order", () => {
       expect(transport.requests).toHaveLength(0);
     },
   );
+});
+
+describe("finalUrlReport names the three states of RawResponse.finalUrl", () => {
+  test("undefined, null and a string", () => {
+    expect(finalUrlReport(undefined)).toEqual({ kind: "unreported" });
+    expect(finalUrlReport(null)).toEqual({ kind: "unbelieved" });
+    expect(finalUrlReport("https://media.example/x")).toEqual({
+      kind: "landed",
+      url: "https://media.example/x",
+    });
+  });
 });

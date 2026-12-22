@@ -1,5 +1,9 @@
 export * from "./authHeader";
-export * from "./redirectPolicy";
+export {
+  decideRedirect,
+  MAX_REDIRECTS,
+  type RedirectDecision,
+} from "./redirectPolicy";
 export * from "./errorMapper";
 export * from "./probeChecks";
 export * from "./addressParser";

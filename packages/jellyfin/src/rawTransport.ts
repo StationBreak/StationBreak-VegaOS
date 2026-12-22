@@ -45,7 +45,9 @@ export type RawResponse =
        * transport follows redirects and could not say, or could not be believed: the URL was missing, a server-controlled
        * header stood in for it, or the platform said it had redirected yet ended on the very URL asked for (a round trip
        * A to B to A cannot be told from no redirect, so it is not trusted). A caller that sends a credential or a token
-       * through a following transport checks this on every answer ([ApiClient]), and treats `null` as a failure.
+       * through a following transport checks this on every answer ([ApiClient]), and treats `null` as a failure. The check
+       * compares the ORIGIN only: a same-origin redirect to a different path is accepted by design. The probe instead reads
+       * `undefined` as "use the current address" (see [finalUrlReport]).
        */
       readonly finalUrl?: string | null;
     }
@@ -56,6 +58,21 @@ export type RawResponse =
       readonly finalUrl?: string | null;
     }
   | { readonly kind: "failure"; readonly why: TransportFailure };
+
+/** [RawResponse.finalUrl] with its three states named: the one place that reads them, for the probe and [ApiClient]. */
+export type FinalUrlReport =
+  | { readonly kind: "unreported" }
+  | { readonly kind: "unbelieved" }
+  | { readonly kind: "landed"; readonly url: string };
+
+export function finalUrlReport(
+  finalUrl: string | null | undefined,
+): FinalUrlReport {
+  if (finalUrl === undefined) return { kind: "unreported" };
+  return finalUrl === null
+    ? { kind: "unbelieved" }
+    : { kind: "landed", url: finalUrl };
+}
 
 /** The seam all HTTP goes through: nothing above it knows about `fetch`, or may follow a redirect itself. */
 export interface RawTransport {

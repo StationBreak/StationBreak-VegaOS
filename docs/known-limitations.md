@@ -86,7 +86,7 @@ URL (`response.url`), never the `Location` it was sent to. Nothing can be refuse
 instead, on every platform call that carries a password, a Quick Connect secret or a token:
 
 - It checks the answer's final URL against the origin the call was sent to (scheme, host, port; a change of path inside
-  the origin is fine). On any other origin, on a missing URL, on an `X-Request-URL` header, or on `redirected: true` ending
+  the origin is fine: a same-origin redirect to a different path is accepted by design). On any other origin, on a missing URL, on an `X-Request-URL` header, or on `redirected: true` ending
   on the very URL asked for, the reply is discarded, the call fails as `Redirected`, and the token's saved binding is
   forgotten, so the next call verifies the server again. A `Redirected` POST or DELETE has an unknown outcome and is never
   retried.
@@ -97,6 +97,9 @@ instead, on every platform call that carries a password, a Quick Connect secret 
   SAME host, so a server behind an http to https redirect, or one with Jellyfin's "Require HTTPS" on, connects and its final
   address (scheme, port, subpath) is saved. A landing on another host, or one that would move `https` to `http`, is
   refused: type the new address instead. (A hop never changes the host, because nothing authenticates the hops in between.)
+  Accepted residuals: an https same-host landing may use any port (it needs a valid certificate for the host); a
+  single-label host with a trailing dot can never be confirmed on a following transport (and a trailing-dot host is
+  refused when typed); a landed subpath may contain `@`.
 
 What this does NOT do (accepted residuals, decided by the owner):
 

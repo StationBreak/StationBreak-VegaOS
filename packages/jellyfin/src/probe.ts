@@ -22,7 +22,7 @@ import {
   decideRedirect,
   MAX_REDIRECTS,
 } from "./redirectPolicy";
-import type { RawTransport } from "./rawTransport";
+import { finalUrlReport, type RawTransport } from "./rawTransport";
 
 /** `GET {base}/System/Info/Public`: asks an address who it is, with no credentials of any kind. */
 export const PROBE_ENDPOINT = "System/Info/Public";
@@ -179,17 +179,14 @@ async function follow(
     if (checked.kind === "failure") return checked;
     // A transport that follows redirects says where the answer came from: that is the address to keep. It carries no
     // credential, so this only resolves the address; every later call is checked against its own origin.
+    const reported = finalUrlReport(answer.finalUrl);
+    // Unreported means "use current"; here (unlike ApiClient) that is not a failure.
     const landed =
-      answer.finalUrl === undefined
+      reported.kind === "unreported"
         ? current
-        : answer.finalUrl === null
+        : reported.kind === "unbelieved"
           ? null
-          : addressOfFinalUrl(
-              original,
-              current,
-              answer.finalUrl,
-              PROBE_ENDPOINT,
-            );
+          : addressOfFinalUrl(original, current, reported.url, PROBE_ENDPOINT);
     return landed === null
       ? redirected()
       : ok(resolvedServer(landed, checked.value));

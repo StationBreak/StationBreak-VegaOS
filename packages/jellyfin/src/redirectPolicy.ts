@@ -7,7 +7,7 @@ import {
   type ServerAddress,
 } from "@stationbreak/core";
 
-import { parseHttpUrl } from "./origin";
+import { parseHttpUrl, type HttpUrl } from "./origin";
 
 /**
  * When a request may follow a redirect (Angua (Security) R9), ported from the reference's `RedirectPolicy.kt`. A
@@ -27,6 +27,11 @@ function bareHost(host: string): string {
   return host.startsWith("[") && host.endsWith("]")
     ? host.slice(1, host.length - 1)
     : host;
+}
+
+/** Whether [url] is on [server]'s host. The one host comparison: `ServerAddress.host` is already lower-case, `parseHttpUrl`'s is too. */
+function onHostOf(url: HttpUrl, server: ServerAddress): boolean {
+  return bareHost(url.host) === server.host;
 }
 
 /** The same scheme and port as where the request is now, or `http` upgraded to `https`. Never back to `http`. */
@@ -78,7 +83,7 @@ function decide(
 
   const suffix = `/${endpoint}`;
   const sameServer =
-    bareHost(url.host) === original.host &&
+    onHostOf(url, original) &&
     url.path.endsWith(suffix) &&
     url.path.slice(0, url.path.length - suffix.length) === original.subpath;
   if (!sameServer) return { kind: "reject" };
@@ -109,6 +114,9 @@ function decide(
  *   by a network attacker, who can then send the probe on to a host of their own with a valid certificate: nothing
  *   authenticates the hops in between, and the user would never see the new host. (This narrows "keep the origin it
  *   lands on" to same-host landings; the way to another host is to type it.)
+ * Residuals, accepted: an https same-host landing may use ANY port (it needs a valid certificate for the host); a single-label
+ * host with a trailing dot can never be confirmed on a following transport (and `parseHttpUrl` refuses a trailing-dot host
+ * anyway); a landed subpath may contain `@` (it is path, not userinfo).
  * Always refused: not the probed endpoint, a query, a fragment, userinfo, another scheme, `https` to `http`.
  * The URL is read by [parseHttpUrl], not by `URL` (React Native's polyfill is not a parser to trust).
  */
@@ -118,19 +126,19 @@ export function addressOfFinalUrl(
   finalUrl: string,
   endpoint: string,
 ): ServerAddress | null {
+  // `serverAddress` throws on a value it refuses (a host or subpath it cannot hold): that is a refusal, never a crash.
   try {
     const url = parseHttpUrl(finalUrl);
     if (url === null || url.suffix !== "") return null;
     const scheme: Scheme = url.scheme === "https" ? "Https" : "Http";
     if (current.scheme === "Https" && scheme === "Http") return null;
-    const host = bareHost(url.host);
-    if (host !== original.host.toLowerCase()) return null;
+    if (!onHostOf(url, original)) return null;
     if (scheme === "Http" && url.port !== current.port) return null;
     const suffix = `/${endpoint}`;
     if (!url.path.endsWith(suffix)) return null;
     return serverAddress(
       scheme,
-      host,
+      original.host,
       url.port,
       url.path.slice(0, url.path.length - suffix.length),
       original.viaFallback && scheme === "Http",
