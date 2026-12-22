@@ -36,6 +36,8 @@ import {
 } from "@amazon-devices/react-native-svg";
 import { Text } from "../layout/Text";
 import { KeyHintRow } from "../layout/KeyHintRow";
+import { monotonicMs } from "../input/quietGate";
+import { DIGIT_REPEAT_WINDOW_MS } from "../live/digitEntry";
 import { backHint, type KeyHintPair } from "../layout/keyHints";
 import { guideFigures, guideProse, guideText } from "../layout/typography";
 import type { ChannelDay } from "@stationbreak/core";
@@ -727,7 +729,8 @@ export function Guide(props: GuideProps) {
   const latestCtx = useRef(ctx);
   latestCtx.current = ctx;
 
-  // The focused channel's properties sheet is open over the menu (Fire `ChannelPropertiesSheet`): it has the keys until Back.
+  // The focused channel's properties sheet, open over the menu or the channel column (Fire `ChannelPropertiesSheet`): it has the keys until
+  // OK (Watch) or Back.
   const [aboutRow, setAboutRow] = useState<GuideRow | null>(null);
   const aboutShown = useRef<GuideRow | null>(null);
   aboutShown.current = aboutRow;
@@ -800,6 +803,9 @@ export function Guide(props: GuideProps) {
   }, []);
 
   // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1).
+  // When OK last went down, until its release or another key. Vega's event has no repeat flag, and its OK release is not known to arrive, so
+  // a repeat is an OK soon after the last one, as `LiveScreen` tells a held digit's: a lost release leaves no key dead.
+  const okDownAt = useRef<number | null>(null);
   useTVEventHandler(
     unlessOpening((event) => {
       // Debug builds only (the literal `__DEV__`, so a release bundle folds this away): a key the guide gives no meaning asks for the
@@ -828,7 +834,17 @@ export function Guide(props: GuideProps) {
         return;
       }
       const key = keyOf(event.eventType);
-      if (key !== null && key !== "back" && event.eventKeyAction !== 1) {
+      if (event.eventKeyAction === 1) {
+        if (key === "select") okDownAt.current = null;
+        return;
+      }
+      const last = okDownAt.current;
+      const at = key === "select" ? monotonicMs() : null;
+      okDownAt.current = at;
+      // OK acts once per press, never on its repeats (Fire `remoteKeyToAct`): a held one would open About and Watch at once.
+      const repeat =
+        at !== null && last !== null && at - last <= DIGIT_REPEAT_WINDOW_MS;
+      if (key !== null && key !== "back" && !repeat) {
         setNote(false);
         press(key);
       }
