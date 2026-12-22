@@ -124,6 +124,7 @@ afterEach(() => jest.useRealTimers());
 async function open(
   keeper: ChoicesKeeper,
   stored: string | null,
+  onDone = jest.fn(),
 ): Promise<ReactTestRenderer> {
   let tree!: ReactTestRenderer;
   await act(async () => {
@@ -133,7 +134,7 @@ async function open(
           run={RUN}
           store={keeper}
           mustStore={false}
-          onDone={jest.fn()}
+          onDone={onDone}
         />,
         stored,
       ),
@@ -506,8 +507,9 @@ describe("the Channels screen takes each colour from its role in the palette", (
 });
 
 describe("Reset channels on the real screen", () => {
-  it("stays up saying it is choosing until the plan lands", async () => {
-    const tree = await open(KEEPER, null);
+  it("stays up saying it is choosing until the plan lands, then closes", async () => {
+    const onDone = jest.fn();
+    const tree = await open(KEEPER, null, onDone);
     const press = (eventType: string) =>
       act(() => mockKey?.({ eventType, eventKeyAction: 0 }));
     const choosing = () =>
@@ -522,10 +524,11 @@ describe("Reset channels on the real screen", () => {
     press("up");
     press("select");
     expect(choosing()).toBe(1);
+    expect(onDone).not.toHaveBeenCalled();
     await act(async () => {
       await jest.advanceTimersByTimeAsync(60_000);
     });
-    expect(choosing()).toBe(0);
+    expect(onDone).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });
 });

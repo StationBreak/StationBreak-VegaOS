@@ -15,7 +15,6 @@ let mockScreen: {
   onClose: () => void;
   onReset: () => void;
   choosing?: boolean;
-  ctx: { lineup: unknown };
   notice?: string | null;
   readOnly?: string | null;
 } | null = null;
@@ -26,9 +25,7 @@ jest.mock("./ChannelsScreen", () => ({
   },
 }));
 
-const mockReplanned = jest.fn(
-  (): Promise<unknown> => new Promise(() => undefined),
-);
+const mockReplanned = jest.fn(() => new Promise(() => undefined));
 jest.mock("./replanned", () => ({
   numberOfChannel: () => null,
   replanned: () => mockReplanned(),
@@ -279,18 +276,18 @@ describe("ChannelsRoute reset", () => {
     act(async () => {
       await jest.advanceTimersByTimeAsync(0);
     });
-
-  it("plans at once, says it is choosing until that lands, and hands that lineup back on close without planning again", async () => {
+  async function resetting() {
     const onDone = jest.fn();
     const onReplanning = jest.fn();
-    const planned = {
-      ...RUN,
-      lineup: { planned: true },
-    } as unknown as LineupResult;
-    let land: (run: LineupResult) => void = () => undefined;
+    let land: () => void = () => undefined;
+    let fail: () => void = () => undefined;
     mockReplanned.mockClear();
     mockReplanned.mockImplementationOnce(
-      () => new Promise((resolve) => (land = resolve)),
+      () =>
+        new Promise((resolve, reject) => {
+          land = () => resolve(RUN);
+          fail = () => reject(new Error("synthetic"));
+        }),
     );
     open(keeper, { onDone, onReplanning });
     await settle();
@@ -298,27 +295,33 @@ describe("ChannelsRoute reset", () => {
     await settle();
     expect(screen()?.choosing).toBe(true);
     expect(onReplanning).toHaveBeenCalledTimes(1);
-    await act(async () => land(planned));
-    expect(screen()?.choosing).toBe(false);
-    expect(screen()?.ctx.lineup).toBe(planned.lineup);
-    await act(async () => screen()?.onClose());
+    expect(onDone).not.toHaveBeenCalled();
+    return { onDone, land: () => land(), fail: () => fail() };
+  }
+
+  it.each(["land", "fail"] as const)(
+    "stays up while it plans, and closes when the plan ends (%s)",
+    async (end) => {
+      const reset = await resetting();
+      await act(async () => reset[end]());
+      expect(reset.onDone.mock.calls).toEqual([[RUN, null]]);
+    },
+  );
+
+  it("Back meanwhile closes at once, without planning twice or closing again", async () => {
+    const reset = await resetting();
+    act(() => screen()?.onClose());
+    expect(reset.onDone.mock.calls).toEqual([[RUN, null]]);
+    await act(async () => reset.land());
+    expect(reset.onDone).toHaveBeenCalledTimes(1);
     expect(mockReplanned).toHaveBeenCalledTimes(1);
-    expect(onDone).toHaveBeenCalledWith(RUN, null, expect.any(Promise));
-    await expect(onDone.mock.calls[0][2]).resolves.toBe(planned);
   });
 
-  it("a reset that could not be planned stops choosing and is tried again on close", async () => {
-    const onDone = jest.fn();
-    mockReplanned.mockClear();
-    mockReplanned.mockImplementationOnce(() =>
-      Promise.reject(new Error("synthetic")),
-    );
-    open(keeper, { onDone });
-    await settle();
-    await act(async () => screen()?.onReset());
-    await settle();
-    expect(screen()?.choosing).toBe(false);
-    await act(async () => screen()?.onClose());
-    expect(mockReplanned).toHaveBeenCalledTimes(2);
+  it("a screen taken away meanwhile closes nothing", async () => {
+    const reset = await resetting();
+    act(() => tree?.unmount());
+    tree = null;
+    await act(async () => reset.land());
+    expect(reset.onDone).not.toHaveBeenCalled();
   });
 });
