@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+#
+# The pre-push gate: scripts/pre-push-check <base> <tip>. Scans the commits in <base>..<tip> for secrets.
+# Lint, build and Jest are not run here: the Stop hook and CI cover them.
+set -euo pipefail
+
+base="${1:?usage: pre-push-check <base> <tip>}" tip="${2:?usage: pre-push-check <base> <tip>}"
+cd "$(git rev-parse --show-toplevel)"
+scripts/gitleaks-range.sh "$base" "$tip"
