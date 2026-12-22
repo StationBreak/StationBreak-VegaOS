@@ -1,5 +1,5 @@
 import React from "react";
-import { Image } from "react-native";
+import { AccessibilityInfo, Image } from "react-native";
 import { act, create } from "react-test-renderer";
 import {
   STATIC_OPACITY,
@@ -102,6 +102,31 @@ describe("the static", () => {
     expect(json).toContain("vignette");
     expect(json).toContain('"offset":0.4');
     expect(json).toContain('"stopOpacity":0.7');
+    act(() => tree.unmount());
+  });
+
+  it("with reduce motion on holds the first tile, with no timer", async () => {
+    let change: (on: boolean) => void = () => undefined;
+    jest
+      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+      .mockResolvedValueOnce(false);
+    jest
+      .spyOn(AccessibilityInfo, "addEventListener")
+      .mockImplementationOnce((_, handler) => {
+        change = handler as unknown as (on: boolean) => void;
+        return { remove: () => undefined } as ReturnType<
+          typeof AccessibilityInfo.addEventListener
+        >;
+      });
+    const { tree } = mount();
+    await act(async () => undefined);
+    act(() => {
+      jest.advanceTimersByTime(80);
+    });
+    expect(visible(tree)).toEqual([tileUris()[1]]);
+    act(() => change(true));
+    expect(visible(tree)).toEqual([tileUris()[0]]);
+    expect(jest.getTimerCount()).toBe(0);
     act(() => tree.unmount());
   });
 
