@@ -16,6 +16,15 @@ import {
 import { slottedFileKeyValueStore } from "../kids/slottedFileStore";
 import { DayKeeper } from "../lineup/dayKeeper";
 import { LineupFileStore } from "../lineup/lineupFileStore";
+import {
+  copyLineupChannel,
+  starterSource,
+} from "@stationbreak/core/src/engine/lineup/lineup";
+import {
+  genre,
+  rules,
+} from "@stationbreak/core/src/testing/lineupCodecFixtures";
+import { lineupFileKey, MOVE_MARKER_FLOOR_MS } from "../lineup/lineupFileStore";
 import { LineupKeeper } from "../lineup/lineupKeeper";
 import { SnapshotKeeper } from "../lineup/snapshotKeeper";
 import type { FilePort } from "../platform/filePort";
@@ -335,5 +344,44 @@ describe("a restart with the built days kept", () => {
     const stored = await again.src.loadStored(ARGS);
     // Every day answers, laid out or not.
     expect(stored!.days.every((d) => d.day.blocks.length > 0)).toBe(true);
+  });
+});
+
+describe("the move marker at a launch from the stored lineup", () => {
+  it("moves an edited starter before the server is asked", async () => {
+    const nowMs = BigInt(MOVE_MARKER_FLOOR_MS) + 3n * DAY_MS;
+    const { files, libs, run } = await firstStart(nowMs);
+    const target = run.lineup.channels.find((c) => c.state === "on")!;
+    const again = await world(files, chosen(libs));
+    const { lineup, meta } = await again.lineups.start(server, user);
+    const edited = {
+      ...lineup!,
+      channels: lineup!.channels.map((c) =>
+        c.id.value === target.id.value
+          ? copyLineupChannel(c, {
+              source: starterSource({
+                recipeKey: (c.source as { recipeKey: string }).recipeKey,
+                edited: true,
+                rules: rules("Mine", [genre("Drama")]),
+              }),
+            })
+          : c,
+      ),
+    };
+    expect(await again.lineups.save(server, user, edited, meta)).toBe(true);
+    await slottedFileKeyValueStore(files).setItem(
+      `${lineupFileKey(server, user)}.move7`,
+      String(MOVE_MARKER_FLOOR_MS),
+    );
+
+    const stored = await again.src.loadStored({ ...ARGS, nowMs });
+
+    const moved = stored!.lineup.channels.find(
+      (c) => c.id.value === target.id.value,
+    )!;
+    expect(
+      (moved.source as { rules: { formatVersion: number } }).rules
+        .formatVersion,
+    ).toBe(7);
   });
 });

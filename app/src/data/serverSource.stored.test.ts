@@ -426,7 +426,7 @@ describe("the move marker reaches the plan and the kept days", () => {
     expect(await keeper.save(server, user, edited, meta)).toBe(true);
     const kv = slottedFileKeyValueStore(files);
     await kv.setItem(
-      `${lineupFileKey(server, user)}.move`,
+      `${lineupFileKey(server, user)}.move7`,
       String(MOVE_MARKER_FLOOR_MS),
     );
 

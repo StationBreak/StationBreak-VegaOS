@@ -410,13 +410,13 @@ describe("the move marker and rules format 7 (Fire's FileLineupStore.moveMarker,
     expect(await markerAt(files, at - 7 * 86_400_000)).toBe(BigInt(at));
   });
 
-  it("records nothing while the clock is before the build, and goes with the lineup", async () => {
+  it("records nothing while the clock is before the build, and a reset keeps it", async () => {
     const files = new FakeFiles();
     expect(await markerAt(files, MOVE_MARKER_FLOOR_MS - 1)).toBeNull();
     expect(files.files.size).toBe(0);
     expect(await markerAt(files, at)).toBe(BigInt(at));
     await keeperAt(files, at).forget(server, user);
-    expect(await markerAt(files, at + 1)).toBe(BigInt(at + 1));
+    expect(await markerAt(files, at + 1)).toBe(BigInt(at));
   });
 
   it.each(["junk", String(MOVE_MARKER_FLOOR_MS - 1)])(
@@ -424,7 +424,7 @@ describe("the move marker and rules format 7 (Fire's FileLineupStore.moveMarker,
     async (held) => {
       const files = new FakeFiles();
       const kv = slottedFileKeyValueStore(files);
-      await kv.setItem(`${lineupFileKey(server, user)}.move`, held);
+      await kv.setItem(`${lineupFileKey(server, user)}.move7`, held);
       expect(await markerAt(files, at)).toBe(BigInt(at));
     },
   );

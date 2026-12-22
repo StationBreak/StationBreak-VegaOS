@@ -59,7 +59,7 @@ export class LineupFileStore {
 
   /**
    * The account's move marker (Fire's `FileLineupStore.moveMarker`, ADR-0035), kept beside the lineup and not in it: the first
-   * call records `nowMs` and every later one gives it back. A stored value that is not a number or is before the floor is
+   * call records `nowMs` and every later one gives it back; `forget` (Reset channels here) leaves it, as Fire's reset does. A stored value that is not a number or is before the floor is
    * replaced; a future one is kept. Null (nothing moves) while the clock is before the floor, for an ID with no file, and
    * when it cannot be read or written.
    */
@@ -71,12 +71,12 @@ export class LineupFileStore {
     const key = lineupFileKey(server, user);
     if (key === null) return null;
     try {
-      const held = (await this.kv.getItem(`${key}.move`))?.trim() ?? "";
+      const held = (await this.kv.getItem(`${key}.move7`))?.trim() ?? "";
       if (/^[0-9]{1,18}$/.test(held) && Number(held) >= MOVE_MARKER_FLOOR_MS) {
         return BigInt(held);
       }
       if (nowMs < MOVE_MARKER_FLOOR_MS) return null;
-      await this.kv.setItem(`${key}.move`, String(Math.trunc(nowMs)));
+      await this.kv.setItem(`${key}.move7`, String(Math.trunc(nowMs)));
       return BigInt(Math.trunc(nowMs));
     } catch {
       return null;
@@ -148,7 +148,6 @@ export class LineupFileStore {
     if (key === null) return false;
     return this.attempt(async () => {
       await this.kv.removeItem(key);
-      await this.kv.removeItem(`${key}.move`);
       for (let n = 0; n < ASIDE_SLOTS; n++) {
         await this.kv.removeItem(`${key}.unreadable.${n}`);
       }
