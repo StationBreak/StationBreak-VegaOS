@@ -63,25 +63,31 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // Reset channels was chosen and no change has been stored since: the plan starts from nothing, whatever the switch says.
   const reset = useRef(false);
   const watchId = useRef<string | null>(null);
-  // Why changes are not being stored: a write failed ("save"), or what is stored could not be read, so nothing is written
-  // over it ("unread"). Null while all is well.
-  const [failed, setFailed] = useState<"save" | "unread" | "memory" | null>(
-    null,
-  );
+  // Why changes are not being stored: a write failed ("save"), or what is stored could not be read, so nothing may be
+  // changed or written over it ("unread", Fire's read-only lineup). Null while all is well.
+  const [failed, setFailed] = useState<"save" | "unread" | null>(null);
+  // The replan a reset started, while the screen waits for it.
+  const [choosing, setChoosing] = useState(false);
+  const resetting = useRef<Promise<LineupResult> | null>(null);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
 
   // Read once, when the screen opens: the caller may hand in a new keeper object on every render.
   const opening = useRef(props.store);
   // Made before the read, so the read's answer can always reach it; a new one for every opening of the screen.
   const writer = useRef<ChoicesWriter | null>(null);
   writer.current ??= new ChoicesWriter(opening.current, mustStore, () =>
-    setFailed((was) =>
-      was === "unread"
-        ? was
-        : opening.current?.storeMissing?.() === true
-          ? "memory"
-          : "save",
-    ),
+    setFailed((was) => (was === "unread" ? was : "save")),
   );
+  // A new change, or a row opened, takes the last save warning down (Fire clears its message then).
+  const clearSaveFailed = useCallback(() => {
+    setFailed((was) => (was === "save" ? null : was));
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -121,30 +127,66 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     [run],
   );
 
-  const onSave = useCallback((choices: ViewerChoices) => {
-    latest.current = choices;
-    changed.current = true;
-    reset.current = false;
-    writer.current?.save(choices);
-  }, []);
+  const onSave = useCallback(
+    (choices: ViewerChoices) => {
+      latest.current = choices;
+      changed.current = true;
+      reset.current = false;
+      clearSaveFailed();
+      writer.current?.save(choices);
+    },
+    [clearSaveFailed],
+  );
+
+  // Hands back the reset's replan and closes, once: when it has landed, or on Back before that.
+  const finishReset = useCallback(
+    (next: Promise<LineupResult>) => {
+      if (gone.current) return;
+      gone.current = true;
+      onDone(run, null, next);
+    },
+    [run, onDone],
+  );
 
   const onReset = useCallback(() => {
     latest.current = [];
     changed.current = true;
     reset.current = true;
+    clearSaveFailed();
     writer.current?.reset();
-  }, []);
+    const next = replanned(
+      run,
+      [],
+      BigInt(Date.now()),
+      household.current,
+      true,
+    );
+    resetting.current = next;
+    setChoosing(true);
+    next.then(
+      () => finishReset(next),
+      () => finishReset(next),
+    );
+  }, [run, clearSaveFailed, finishReset]);
 
-  const onHousehold = useCallback((on: boolean) => {
-    household.current = on;
-    changed.current = true;
-  }, []);
+  const onHousehold = useCallback(
+    (on: boolean) => {
+      household.current = on;
+      changed.current = true;
+      clearSaveFailed();
+    },
+    [clearSaveFailed],
+  );
 
   const onWatch = useCallback((channelId: string) => {
     watchId.current = channelId;
   }, []);
 
   const onClose = useCallback(() => {
+    if (resetting.current !== null) {
+      finishReset(resetting.current);
+      return;
+    }
     const id = watchId.current;
     if (!changed.current) {
       onDone(run, id === null ? null : numberOfChannel(run, id));
@@ -166,7 +208,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       (planned) => onDone(planned, numberOfChannel(planned, id)),
       () => undefined,
     );
-  }, [run, onDone]);
+  }, [run, onDone, finishReset]);
 
   // Back while the stored choices are read closes the screen with nothing changed (the screen itself is not up yet).
   useEffect(() => {
@@ -203,16 +245,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         onWatch={onWatch}
         onClose={onClose}
         notice={
-          failed === null
-            ? null
-            : failed === "unread"
-              ? "Your channel changes could not be saved on this TV: the choices saved before could not be read, so they still apply when the app restarts."
-              : failed === "memory"
-                ? // A TV with no store keeps the changes while the app runs and loses them when it closes: a platform-forced
-                  // difference from the Fire (which always saves).
-                  "Your channel changes will be lost when the app closes."
-                : "Your channel changes could not be saved on this TV."
+          failed === "save" ? "Couldn't save that change. Try again." : null
         }
+        readOnly={failed === "unread"}
+        choosing={choosing}
+        onSelectRow={clearSaveFailed}
       />
     </View>
   );

@@ -1133,7 +1133,7 @@ describe("channelsKey changing a number", () => {
 // --- the reset question -----------------------------------------------------------------------------------------------
 
 describe("channelsKey and the reset question", () => {
-  it("asks with Cancel focused, and Reset leaves the screen", () => {
+  it("asks with Cancel focused, and Reset leaves closing to the caller", () => {
     const lineup = lineupOf([leftoversChannel("leftovers:one", 100)]);
     const ctx = context(lineup);
     let screen = channelsKey(openChannels(ctx, []), "down", ctx).screen;
@@ -1149,8 +1149,32 @@ describe("channelsKey and the reset question", () => {
     const focused = channelsKey(again, "up", ctx).screen;
     expect(focused.choice).toBe(0);
     const outcome = channelsKey(focused, "OK", ctx);
-    expect(outcome.effects).toEqual([{ kind: "reset" }, { kind: "close" }]);
+    expect(outcome.effects).toEqual([{ kind: "reset" }]);
     expect(outcome.screen.confirmingReset).toBe(false);
+  });
+});
+
+describe("a read-only screen (Fire's LineupAccess.ReadOnly)", () => {
+  const lineup = lineupOf([leftoversChannel("leftovers:one", 100)]);
+  const ctx = context(lineup);
+  const open = () => openChannels(ctx, [], true);
+
+  it("offers no change on a row", () => {
+    const panel = channelsKey(open(), "OK", ctx).screen;
+    expect(panel.panel?.kind).toBe("actions");
+    for (const choice of panelChoices(panel)) {
+      expect(["watch", "cancel"]).toContain(choice);
+    }
+  });
+
+  it("neither turns the switch nor asks to reset", () => {
+    for (const key of ["up", "down"] as const) {
+      const at = channelsKey(open(), key, ctx).screen;
+      const out = channelsKey(at, "OK", ctx);
+      expect(out.effects).toEqual([]);
+      expect(out.screen.household).toBe(at.household);
+      expect(out.screen.confirmingReset).toBe(false);
+    }
   });
 });
 

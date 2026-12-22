@@ -2,6 +2,7 @@ import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { LineupResult } from "../data/lineupSource";
 import { ChannelsRoute } from "./ChannelsRoute";
+import { ChannelsScreen } from "./ChannelsScreen";
 import type { ChoicesKeeper } from "./choicesWriter";
 import { flatStyle, withTheme } from "../layout/testing";
 import { runEngine } from "../runEngine";
@@ -84,5 +85,48 @@ describe("the Use my collections row", () => {
       card = card.parent;
     }
     expect(flatStyle(card?.props.style).flexDirection).toBe("column");
+  });
+});
+
+describe("the header's note lines", () => {
+  it("say Fire's words in Fire's order: not editable, the save warning, choosing", async () => {
+    let tree!: ReactTestRenderer;
+    await act(async () => {
+      tree = create(
+        withTheme(
+          <ChannelsScreen
+            ctx={{
+              lineup: RUN.lineup,
+              hidden: new Map(),
+              nowMs: RUN.nowMs,
+              boundaryMs: RUN.boundaryMs,
+            }}
+            choices={[]}
+            onSave={jest.fn()}
+            onReset={jest.fn()}
+            onHousehold={jest.fn()}
+            onWatch={jest.fn()}
+            onClose={jest.fn()}
+            notice="A synthetic warning"
+            readOnly={true}
+            choosing={true}
+          />,
+          null,
+        ),
+      );
+    });
+    const notes = tree.root
+      .findAll(
+        (n) =>
+          (n.type as unknown) === "Text" &&
+          n.props.accessibilityLiveRegion === "polite",
+      )
+      .map((n) => n.props.children);
+    expect(notes).toEqual([
+      "Channels can't be changed on this TV until the app is updated.",
+      "A synthetic warning",
+      "Choosing channels\u2026",
+    ]);
+    act(() => tree.unmount());
   });
 });
