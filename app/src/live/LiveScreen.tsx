@@ -895,7 +895,7 @@ export function LiveScreen(props: LiveScreenProps) {
   useEffect(() => {
     if (status.kind === "card" && bannerWaiting.current) armBanner();
   }, [status.kind, armBanner]);
-  // A slate's "Up next" banner stays as long as its card (Fire `CardBanner`); once the card is gone it lingers as any banner.
+  // A slate's "Up next" banner stays with its card (Fire `CardBanner`) and leaves with it, unless another banner has replaced it.
   const slateNext =
     status.kind === "card" &&
     status.station !== undefined &&
@@ -906,12 +906,11 @@ export function LiveScreen(props: LiveScreenProps) {
     if (slateNext) {
       if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
       heldBySlate.current = true;
-    } else if (heldBySlate.current) {
+    } else if (heldBySlate.current && status.kind !== "card") {
       heldBySlate.current = false;
-      // A tune that holds its banner for the picture arms it there.
-      if (!bannerWaiting.current) armBanner();
+      if (banner?.label === "upNext") clearBanner();
     }
-  }, [slateNext, banner, armBanner]);
+  }, [slateNext, status.kind, banner, clearBanner]);
   useEffect(
     () => () => {
       if (entryTimer.current !== null) clearTimeout(entryTimer.current);

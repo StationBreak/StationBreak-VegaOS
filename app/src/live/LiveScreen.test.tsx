@@ -4403,9 +4403,8 @@ describe("LiveScreen", () => {
       ]);
       await wait(3 * BANNER_MS);
       expect(shown()).toContain("UP NEXT");
-      // The slate ends at minute 90 and b starts on its own: nothing of the slate's banner is left over its picture.
+      // The slate ends at minute 90 and b starts on its own: its tune is not announced as "up next".
       await wait(20 * MIN - 3 * BANNER_MS + 1);
-      await wait(2 * BANNER_MS);
       expect(shown()).not.toContain("UP NEXT");
     });
 
