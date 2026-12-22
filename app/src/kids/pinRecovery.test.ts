@@ -44,6 +44,8 @@ interface Behaviour {
   administrator: boolean;
   /** The server answers the approval with the TV's own token. */
   tvToken: boolean;
+  /** The ID the server answering at the address gives. */
+  serverId: string;
 }
 
 class SyntheticJellyfin implements RawTransport {
@@ -72,7 +74,7 @@ class SyntheticJellyfin implements RawTransport {
           JSON.stringify({
             ServerName: "Synthetic",
             Version: "12.0.0",
-            Id: SERVER_ID,
+            Id: this.b.serverId,
             ProductName: "Jellyfin Server",
             StartupWizardCompleted: true,
           }),
@@ -101,7 +103,7 @@ class SyntheticJellyfin implements RawTransport {
               Policy: { IsAdministrator: this.b.administrator },
             },
             AccessToken: this.b.tvToken ? TV_TOKEN : APPROVER_TOKEN,
-            ServerId: SERVER_ID,
+            ServerId: this.b.serverId,
           }),
         );
       case "Sessions/Logout":
@@ -131,6 +133,7 @@ function rig(over: Partial<Behaviour> = {}, signedIn = true) {
     pollStatus: 200,
     administrator: true,
     tvToken: false,
+    serverId: SERVER_ID,
     ...over,
   };
   const t = new SyntheticJellyfin(behaviour);
@@ -208,6 +211,17 @@ describe("the recovery of a forgotten PIN", () => {
     const r = rig({ administrator: false });
     await lockedWithPin(r);
     expect((await recover(r)).at(-1)).toEqual({ kind: "NotAdministrator" });
+    expect(r.lock.status()).toEqual({
+      kind: "known",
+      state: { enabled: true, cap: "teen", pinSet: true },
+    });
+    expect(r.t.loggedOut).toEqual([APPROVER_TOKEN]);
+  });
+
+  it("an administrator of a different server at the same address changes nothing, and that session is signed out", async () => {
+    const r = rig({ serverId: "fedcba9876543210fedcba9876543210" });
+    await lockedWithPin(r);
+    expect((await recover(r)).at(-1)).toEqual({ kind: "Unreachable" });
     expect(r.lock.status()).toEqual({
       kind: "known",
       state: { enabled: true, cap: "teen", pinSet: true },
