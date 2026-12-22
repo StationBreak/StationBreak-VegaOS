@@ -307,7 +307,9 @@ describe("Stan's loops", () => {
     mount(stan("standby", { still: true }));
     expect(start).not.toHaveBeenCalled();
     expect(set.mock.calls.map(([v]) => v).sort()).toEqual(
-      periodsOf(actOf("standby")).map(stillValue).sort(),
+      periodsOf(actOf("standby"))
+        .map((ms) => stillValue(ms))
+        .sort(),
     );
   });
 
