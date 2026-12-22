@@ -15,7 +15,6 @@ import {
 // The owner's rules: the schedule never moves; pausing or stepping back puts the viewer behind; catching up happens at
 // the item's end, where the next item starts at the schedule's position for it ("catchUp"); Back never goes before the
 // block's in-point, Ahead never past live or the cut, and reaching live is "goLive"; steps add up and seek once.
-// Not wired into the live screen yet: video does not play on the stick (#85), so the seek path cannot be checked.
 
 export type TransportAction =
   | { readonly kind: "pause" }

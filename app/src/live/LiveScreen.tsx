@@ -723,6 +723,8 @@ export function LiveScreen(props: LiveScreenProps) {
         if (kind !== "timeout" && retryRef.current()) return;
         // Tuning the same channel again is a retry.
         airing.current = null;
+        transport.current = null;
+        setTransportLine("");
         pendingSeek.current = null;
         bannerAtPlay.current = null;
         reporting.current?.failed();
