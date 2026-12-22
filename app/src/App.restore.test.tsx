@@ -3017,7 +3017,9 @@ describe("App launch", () => {
       [
         "a sign-out",
         async () => {
-          await act(async () => mockLive.props?.onSignOut?.());
+          await act(async () => {
+            mockLive.props?.onSignOut?.();
+          });
         },
       ],
     ])(
