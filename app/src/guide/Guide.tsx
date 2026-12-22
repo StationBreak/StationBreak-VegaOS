@@ -36,7 +36,7 @@ import {
 } from "@amazon-devices/react-native-svg";
 import { Text } from "../layout/Text";
 import { KeyHintRow } from "../layout/KeyHintRow";
-import { backHint } from "../layout/keyHints";
+import { backHint, type KeyHintPair } from "../layout/keyHints";
 import { guideFigures, guideProse, guideText } from "../layout/typography";
 import type { ChannelDay } from "@stationbreak/core";
 import type { StarterCatalogView } from "@stationbreak/core";
@@ -126,6 +126,7 @@ import {
   GUIDE_BACK_LABEL,
   type BackLabel,
   menuHint,
+  channelHint,
   selectHint,
   carriedState,
   initialState,
@@ -349,9 +350,6 @@ function ChannelBox(props: {
           </Text>
         </View>
       )}
-      <Text style={{ fontSize: s(30), color: palette.dim, marginTop: s(16) }}>
-        OK Watch · Right Programmes
-      </Text>
     </>
   );
 }
@@ -844,8 +842,7 @@ export function Guide(props: GuideProps) {
   }, [press]);
 
   const { state } = current;
-  // What Back will do, said on the hint line (`GUIDE_BACK_LABEL`). "Back to programmes" (the channel column) is built by `backLabelOf` but not
-  // drawn: the column shows the channel box with its own line, not this hint. The `disabled` overlay (the sign-out question) is not folded
+  // What Back will do, said on the hint line (`GUIDE_BACK_LABEL`). The `disabled` overlay (the sign-out question) is not folded
   // in: the guide takes no keys then, and the hint is behind the overlay.
   const backLabels = props.backLabel ?? GUIDE_BACK_LABEL;
   const backLabel: BackLabel = backLabels
@@ -925,6 +922,17 @@ export function Guide(props: GuideProps) {
   const nowX = xOf(nowMs);
   const nowVisible = nowX >= 0 && nowX < layout.gridWidth;
 
+  // The hint row at the panel's foot; its height is part of what the panel's lines are fitted around.
+  const hintRow = (pairs: readonly KeyHintPair[]) => (
+    <View
+      testID="panel-hint"
+      style={{ marginTop: s(12), flexShrink: 0 }}
+      onLayout={(e) => setHintHeight(e.nativeEvent.layout.height)}
+    >
+      <KeyHintRow fit pairs={pairs} />
+    </View>
+  );
+
   return (
     <View style={styles.fill} accessible={false} onLayout={onRootLayout}>
       {/* The menu is a sheet on the left edge, over the guide dimmed (Fire: GuideMenu.kt, `LeftSheet`): its entries one under another, Up and
@@ -973,14 +981,19 @@ export function Guide(props: GuideProps) {
               </Text>
             </View>
           ) : state.onChannel && focusedRow !== undefined ? (
-            <ChannelBox
-              row={focusedRow}
-              identity={identities.get(focusedRow.channelId) ?? null}
-              nowMs={nowMs}
-              words={words}
-              initials={initials.get(focusedRow.channelId) ?? ""}
-              s={s}
-            />
+            <>
+              <View style={styles.detailsBody}>
+                <ChannelBox
+                  row={focusedRow}
+                  identity={identities.get(focusedRow.channelId) ?? null}
+                  nowMs={nowMs}
+                  words={words}
+                  initials={initials.get(focusedRow.channelId) ?? ""}
+                  s={s}
+                />
+              </View>
+              {hintRow(channelHint(backLabel))}
+            </>
           ) : details === null ? (
             <Text style={{ fontSize: s(44), color: palette.text }}>
               {/* The Fire's guide_empty text for a guide with no channel at all. */}
@@ -1116,25 +1129,16 @@ export function Guide(props: GuideProps) {
                   }
                 />
               </View>
-              <View
-                testID="panel-hint"
-                style={{ marginTop: s(12), flexShrink: 0 }}
-                onLayout={(e) => setHintHeight(e.nativeEvent.layout.height)}
-              >
-                <KeyHintRow
-                  fit
-                  pairs={
-                    (backLabels && state.menu !== null) ||
-                    state.infoOpen ||
-                    focusedCell === undefined
-                      ? [
-                          backHint(backLabel),
-                          ...(state.menu === null ? menuHint(backLabel) : []),
-                        ]
-                      : selectHint(focusedCell, nowMs, likeFire, backLabel)
-                  }
-                />
-              </View>
+              {hintRow(
+                (backLabels && state.menu !== null) ||
+                  state.infoOpen ||
+                  focusedCell === undefined
+                  ? [
+                      backHint(backLabel),
+                      ...(state.menu === null ? menuHint(backLabel) : []),
+                    ]
+                  : selectHint(focusedCell, nowMs, likeFire, backLabel),
+              )}
             </>
           )}
         </View>

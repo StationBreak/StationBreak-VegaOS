@@ -42,6 +42,7 @@ export function spokenHint(pairs: readonly KeyHintPair[]): string {
 export function hintRank(pair: KeyHintPair, index: number): number {
   switch (pair.key) {
     case "Back":
+    case "▸": // The channel column's way out, on its arrow cap.
       return 0;
     case "OK":
       return 1;
