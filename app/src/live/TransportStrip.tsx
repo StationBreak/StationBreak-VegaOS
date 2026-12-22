@@ -2,7 +2,7 @@
 
 import React from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
-import { scaleFor } from "../layout/designScale";
+import { dpFor, scaleFor } from "../layout/designScale";
 import { chromeSurface } from "./chromeSurface";
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import { useSafeInsets } from "../layout/ScreenFitContext";
@@ -27,8 +27,8 @@ export function TransportStrip({
   readonly seeking: boolean;
 }) {
   const insets = useSafeInsets();
-  const s = scaleFor(useWindowDimensions().width);
-  const dp = (n: number) => s(n * 2);
+  const { width } = useWindowDimensions();
+  const dp = dpFor(width);
   const colors = GUIDE_COLORS.dark;
   if (line === "" && !seeking) return null;
   return (
@@ -43,7 +43,7 @@ export function TransportStrip({
           gap: dp(12),
           paddingHorizontal: dp(12),
           paddingVertical: dp(8),
-          ...chromeSurface(s),
+          ...chromeSurface(scaleFor(width)),
         },
       ]}
     >
