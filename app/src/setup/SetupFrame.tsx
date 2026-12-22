@@ -380,6 +380,8 @@ const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
       paddingVertical: dp(13),
       paddingHorizontal: dp(29),
       backgroundColor: c.card,
+      // tv-material's `ButtonDefaults.ContainerShape` is `CircleShape`: a pill.
+      borderRadius: 999,
       borderWidth: dp(1),
       borderColor: c.line,
     },

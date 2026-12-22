@@ -48,4 +48,17 @@ describe("a setup button's focus (Fire's FocusStyle)", () => {
     expect(style(button).borderWidth).toBe(2);
     act(() => tree.unmount());
   });
+
+  it("is a pill, as tv-material's ButtonDefaults.ContainerShape, and never grows on focus", () => {
+    const tree = mount(<SetupButton label="Test" onPress={() => undefined} />);
+    const button = () =>
+      tree.root.find(
+        (n) =>
+          n.props.role === "button" && typeof n.props.onFocus === "function",
+      );
+    act(() => (button().props.onFocus as () => void)());
+    expect(style(button()).borderRadius).toBe(999);
+    expect(style(button()).transform).toBeUndefined();
+    act(() => tree.unmount());
+  });
 });

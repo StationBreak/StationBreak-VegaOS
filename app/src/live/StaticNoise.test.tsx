@@ -130,6 +130,44 @@ describe("the static", () => {
     act(() => tree.unmount());
   });
 
+  it("with reduce motion on from the first read, never leaves the first tile", async () => {
+    jest
+      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+      .mockResolvedValueOnce(true);
+    const { tree } = mount();
+    await act(async () => undefined);
+    // Lets a one-shot timer from mounting run out; an interval would still be counted.
+    act(() => {
+      jest.advanceTimersByTime(80);
+    });
+    expect(jest.getTimerCount()).toBe(0);
+    expect(visible(tree)).toEqual([tileUris()[0]]);
+    act(() => tree.unmount());
+  });
+
+  it("swaps again when reduce motion is switched off", async () => {
+    let change: (on: boolean) => void = () => undefined;
+    jest
+      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+      .mockResolvedValueOnce(true);
+    jest
+      .spyOn(AccessibilityInfo, "addEventListener")
+      .mockImplementationOnce((_, handler) => {
+        change = handler as unknown as (on: boolean) => void;
+        return { remove: () => undefined } as ReturnType<
+          typeof AccessibilityInfo.addEventListener
+        >;
+      });
+    const { tree } = mount();
+    await act(async () => undefined);
+    act(() => change(false));
+    act(() => {
+      jest.advanceTimersByTime(80);
+    });
+    expect(visible(tree)).toEqual([tileUris()[1]]);
+    act(() => tree.unmount());
+  });
+
   it("tells its caller when a tile cannot be decoded", () => {
     const { tree, onError } = mount();
     act(() => tree.root.findAllByType(Image)[3].props.onError());
