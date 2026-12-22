@@ -1,6 +1,6 @@
 name: PR title
 
-# The title becomes the squash commit, and the version bump on main reads its type (docs/release.md). A separate
+# The title becomes the squash commit, and semantic-release reads its type on main (docs/release.md). A separate
 # workflow so editing a title re-runs only this check, not CI. Never pull_request_target: nothing here needs a secret.
 on:
   pull_request:

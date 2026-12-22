@@ -1,0 +1,73 @@
+name: Semantic release
+
+# Every merge to main is a release: semantic-release reads the Conventional Commits since the last vX.Y.Z tag
+# (.github/release/release.config.cjs: breaking is MAJOR (MINOR while 0.x), `feat` MINOR, anything else PATCH), tags the commit and publishes a GitHub
+# release with the notes. The App's tag starts release.yml, which builds the
+# packages and adds them to that release.
+# The tag ruleset for `v*` limits who makes tags, so this uses a GitHub App that is a bypass actor of it. The App must
+# not bypass the `main` ruleset. Until its id (variable VERSION_BOT_APP_ID) and private key (secret
+# VERSION_BOT_PRIVATE_KEY of the `semantic-release` environment) are set, it does nothing.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+# One at a time. A run that finds main has moved on does nothing, and the newer run releases both merges.
+concurrency:
+  group: semantic-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Holds the App's key. The owner limits it to main, so a workflow on another branch cannot read the key.
+    environment: semantic-release
+    permissions:
+      contents: read
+    env:
+      APP_ID: ${{ vars.VERSION_BOT_APP_ID }}
+    steps:
+      - name: Make a token for the App
+        if: ${{ env.APP_ID != '' }}
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.VERSION_BOT_APP_ID }}
+          private-key: ${{ secrets.VERSION_BOT_PRIVATE_KEY }}
+          # Tags and releases only need Contents: write.
+          permission-contents: write
+
+      - name: Check out main
+        if: ${{ env.APP_ID != '' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: ${{ env.APP_ID != '' }}
+        with:
+          node-version: "24"
+
+      # The lockfile pins every package, and no install script runs.
+      - name: Install semantic-release
+        if: ${{ env.APP_ID != '' }}
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix .github/release
+
+      - name: Release
+        if: ${{ env.APP_ID != '' }}
+        env:
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+        # With no final tag to count from, semantic-release would call the first release 1.0.0.
+        run: |
+          if ! git tag --list | grep -qxE 'v[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "::warning::no vX.Y.Z tag yet, so no release is made: the owner tags v0.1.0 by hand first"
+            exit 0
+          fi
+          .github/release/node_modules/.bin/semantic-release --extends ./.github/release/release.config.cjs
+
+      - name: Say releases are off
+        if: ${{ env.APP_ID == '' }}
+        run: echo "::notice::VERSION_BOT_APP_ID is not set, so no release is made."
