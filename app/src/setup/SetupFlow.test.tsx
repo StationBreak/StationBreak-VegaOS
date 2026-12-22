@@ -20,6 +20,12 @@ import {
   valueOf,
 } from "./testing";
 
+// The package is interface-only under Jest.
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  TVFocusGuideView: "TVFocusGuideView",
+  useTVEventHandler: () => undefined,
+}));
+
 const FOUND: ProbeOutcome = {
   ok: true,
   name: "Synthetic",

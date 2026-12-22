@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { addBackListener } from "../stan/openingGate";
+import { TVFocusGuideView } from "@amazon-devices/react-native-kepler";
 import React, { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import { DIALOG_SCRIM, type GuideColors } from "../layout/guideTheme";
@@ -35,27 +36,38 @@ export const CleartextDialog = ({
   }, [onCancel]);
   return (
     <View style={styles.scrim} testID="cleartext-dialog">
-      <View style={styles.card}>
-        <Text style={[styles.title, type.subhead]} role="heading">
-          {CLEARTEXT_TEXT.title}
-        </Text>
-        <BodyText>
-          {byFallback ? CLEARTEXT_TEXT.bodyFallback : CLEARTEXT_TEXT.bodyPublic}
-        </BodyText>
-        <View style={styles.buttons}>
-          <SetupButton
-            label={CLEARTEXT_TEXT.cancel}
-            onPress={onCancel}
-            preferred
-            testID="cleartext-cancel"
-          />
-          <SetupButton
-            label={CLEARTEXT_TEXT.confirm}
-            onPress={onConfirm}
-            testID="cleartext-confirm"
-          />
+      {/* The platform's trap: focus stays on the card whatever Vega makes of `focusable={false}` behind it. */}
+      <TVFocusGuideView
+        style={styles.trap}
+        trapFocusUp
+        trapFocusDown
+        trapFocusLeft
+        trapFocusRight
+      >
+        <View style={styles.card}>
+          <Text style={[styles.title, type.subhead]} role="heading">
+            {CLEARTEXT_TEXT.title}
+          </Text>
+          <BodyText>
+            {byFallback
+              ? CLEARTEXT_TEXT.bodyFallback
+              : CLEARTEXT_TEXT.bodyPublic}
+          </BodyText>
+          <View style={styles.buttons}>
+            <SetupButton
+              label={CLEARTEXT_TEXT.cancel}
+              onPress={onCancel}
+              preferred
+              testID="cleartext-cancel"
+            />
+            <SetupButton
+              label={CLEARTEXT_TEXT.confirm}
+              onPress={onConfirm}
+              testID="cleartext-confirm"
+            />
+          </View>
         </View>
-      </View>
+      </TVFocusGuideView>
     </View>
   );
 };
@@ -68,6 +80,7 @@ const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
       alignItems: "center",
       justifyContent: "center",
     },
+    trap: { width: "100%", alignItems: "center" },
     // Fire's card: tv-material's `surface` (ink, the page colour) inside a `surfaceVariant` (panel) edge, 16 dp corners.
     card: {
       width: "100%",

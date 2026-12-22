@@ -21,6 +21,12 @@ import {
   valueOf,
 } from "./testing";
 
+// The package is interface-only under Jest.
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  TVFocusGuideView: "TVFocusGuideView",
+  useTVEventHandler: () => undefined,
+}));
+
 const FOUND: ProbeOutcome = {
   ok: true,
   name: "Synthetic",
@@ -206,12 +212,19 @@ describe("the server step", () => {
       expect(valueOf(tree, "Server address")).toBe("http://media.example:8096");
       expect(buttons(tree)).toEqual(["Test", "Cancel", "Connect anyway"]);
       expect(reachable(tree)).toEqual(["Cancel", "Connect anyway"]);
+      // And out of a screen reader's.
+      const hidden = () => {
+        const { props } = tree.root.findByProps({ testID: "server-behind" });
+        return [props["aria-hidden"], props.importantForAccessibility];
+      };
+      expect(hidden()).toEqual([true, "no-hide-descendants"]);
       const dialog = tree.root.findByProps({ testID: "cleartext-dialog" });
       expect(StyleSheet.flatten(dialog.props.style)).toMatchObject({
         position: "absolute",
         backgroundColor: "rgba(0, 0, 0, 0.6)",
       });
       press(tree, "Cancel");
+      expect(hidden()).toEqual([false, "auto"]);
       expect(reachable(tree)).toEqual(["Server address", "Test"]);
       act(() => tree.unmount());
     });
@@ -364,6 +377,8 @@ describe("the server step", () => {
     );
     expect(reachable(tree)).toEqual(["Cancel", "Connect anyway"]);
     expect(preferred(tree)).toEqual(["Cancel"]);
+    press(tree, "Connect anyway");
+    expect(preferred(tree)).toEqual(["Continue"]);
     act(() => tree.unmount());
   });
 });

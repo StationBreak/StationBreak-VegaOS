@@ -141,6 +141,7 @@ export const ServerScreen = ({
   return (
     <View style={styles.screen}>
       <View
+        testID="server-behind"
         style={styles.screen}
         aria-hidden={covered}
         importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
@@ -237,13 +238,15 @@ export const ServerScreen = ({
       {phase.kind === "ConfirmCleartext" && (
         <CleartextDialog
           byFallback={phase.found.byFallback}
-          onConfirm={() =>
+          onConfirm={() => {
+            // Continue takes the focus: a launch re-ask still has the field as the target.
+            setTarget(null);
             setPhase({
               kind: "Connected",
               found: phase.found,
               acknowledged: true,
-            })
-          }
+            });
+          }}
           onCancel={() => {
             // Cancelling is Edit address (Fire `onDismissCleartext`): the typed text stays, focus is on Test.
             testId.current++;
