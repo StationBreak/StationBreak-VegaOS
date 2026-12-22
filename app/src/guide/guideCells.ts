@@ -15,6 +15,16 @@ export interface CellBox {
   readonly compact: boolean;
 }
 
+/** How far into the grid `ms` is: the one time-to-x rule of the cells, the clock strip's ticks and the now line. */
+export function timeX(
+  ms: number,
+  viewportStartMs: number,
+  spanMs: number,
+  gridWidth: number,
+): number {
+  return ((ms - viewportStartMs) / spanMs) * gridWidth;
+}
+
 /** Where a cell from `startMs` to `endMs` stands in a viewport of `spanMs` from `viewportStartMs`, `gridWidth` wide; `s` scales design pixels. */
 export function cellBox(
   startMs: number,
@@ -26,9 +36,9 @@ export function cellBox(
 ): CellBox {
   const from = Math.max(startMs, viewportStartMs);
   const to = Math.min(endMs, viewportStartMs + spanMs);
-  const inView = ((to - from) / spanMs) * gridWidth - s(CELL_GAP);
+  const inView = timeX(to, from, spanMs, gridWidth) - s(CELL_GAP);
   return {
-    left: ((from - viewportStartMs) / spanMs) * gridWidth,
+    left: timeX(from, viewportStartMs, spanMs, gridWidth),
     width: Math.max(inView, s(MIN_CELL_WIDTH)),
     compact: inView < s(COMPACT_BELOW),
   };
