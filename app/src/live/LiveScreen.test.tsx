@@ -3184,6 +3184,18 @@ describe("LiveScreen", () => {
       return { pending };
     };
 
+    it("a seek turns the strip's arc until its picture is up", async () => {
+      const { pending } = await playing();
+      expect(shown()).not.toContain("Seeking");
+      press("rewind");
+      settle();
+      expect(shown()).toContain("Seeking");
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      settle();
+      expect(shown()).not.toContain("Seeking");
+    });
+
     it("OK plays a paused picture, and shows no banner of its own", async () => {
       await playing();
       press("playpause");
@@ -3196,12 +3208,13 @@ describe("LiveScreen", () => {
     it("the Paused line sits at the top left, inside the safe area (Fire's transport strip), never along the bottom with the overlay and captions", async () => {
       await playing();
       press("playpause");
-      const line = mounted?.root.find(
+      const strip = mounted?.root.find(
         (n) =>
-          (n.type as unknown) === "Text" &&
-          [n.props.children].flat(Infinity).join("") === "Paused",
+          (n.type as unknown) === "View" &&
+          n.props.testID === "transport-strip",
       );
-      const style = flatStyle(line?.props.style);
+      expect(shown()).toContain("Paused");
+      const style = flatStyle(strip?.props.style);
       expect(style.position).toBe("absolute");
       expect(style.top).toBeGreaterThanOrEqual(0);
       expect(style.left).toBeGreaterThanOrEqual(0);
@@ -8165,6 +8178,13 @@ describe("LiveScreen", () => {
         expect(chosen.revert).not.toHaveBeenCalled();
       });
 
+      it("a track switch is no seek: the strip shows no arc", async () => {
+        await open();
+        choose(0, 1);
+        expect(labelNow()).toBe("SWITCHING AUDIO");
+        expect(shown()).not.toContain("Seeking");
+      });
+
       it("the Switching banner says how far in the switch was made, as well as the minutes left (Fire retuneAt: joined at the place)", async () => {
         await open();
         choose(0, 1);
@@ -8205,6 +8225,7 @@ describe("LiveScreen", () => {
         expect(pending.map((p) => p.id)).toEqual(["a", "a", "a"]);
         expect(pending[2].offsetMs).toBe(place);
         expect(labelNow()).toBe("SWITCHING AUDIO");
+        expect(shown()).not.toContain("Seeking");
         await picture(pending, 2);
         expect(labelNow()).toBe("NOW");
         expect(chips()[0]).toEqual({
