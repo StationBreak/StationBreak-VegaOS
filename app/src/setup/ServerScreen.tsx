@@ -25,7 +25,7 @@ import {
   type FoundServer,
   type ServerPhase,
 } from "./serverPhase";
-import { SERVER_TEXT } from "./setupText";
+import { REMOTE_APP_TIP, SERVER_TEXT } from "./setupText";
 
 // The server step (the Fire app's `ServerScreen`): the address, Test, "Found <name>" and Continue. Plain http that needs a yes asks
 // first, in the cleartext dialog. The screen opens with the field focused; after that focus follows the phase: Cancel while testing,
@@ -161,6 +161,7 @@ export const ServerScreen = ({
         step={showStep ? 1 : null}
       />
       <BodyText muted>{SERVER_TEXT.help}</BodyText>
+      <BodyText muted>{REMOTE_APP_TIP}</BodyText>
       <SetupField
         key={`field-${epoch}`}
         label={SERVER_TEXT.addressLabel}
