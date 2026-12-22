@@ -417,29 +417,16 @@ describe("the menu row's items", () => {
 });
 
 describe("the About entry and its sheet (Fire: About <channel>, first in the menu)", () => {
-  it("is the first entry, named for the focused channel, and Select opens a sheet that Back closes", () => {
-    let backPress: () => boolean = () => false;
-    jest
-      .spyOn(ReactNative.BackHandler, "addEventListener")
-      .mockImplementation((_event, handler) => {
-        backPress = handler as () => boolean;
-        return { remove: jest.fn() } as unknown as ReturnType<
-          typeof ReactNative.BackHandler.addEventListener
-        >;
-      });
+  it("is the first entry, named for the focused channel, and Select asks for its properties", () => {
     const onMenu = jest.fn();
-    const { tree } = mount({ onMenu });
+    const onAbout = jest.fn();
+    const { tree } = mount({ onMenu, onAbout });
     key("menu");
     const row = lines(tree).join("|");
     expect(row).toMatch(/About \S/);
     expect(row.indexOf("About")).toBeLessThan(row.indexOf("Channels"));
     key("select");
-    expect(lines(tree).join("|")).toContain("Return to the guide");
+    expect(onAbout).toHaveBeenCalledWith(expect.any(String));
     expect(onMenu).not.toHaveBeenCalled();
-    act(() => {
-      backPress();
-    });
-    expect(lines(tree).join("|")).not.toContain("Return to the guide");
-    expect(lines(tree).join("|")).toContain("Channels");
   });
 });

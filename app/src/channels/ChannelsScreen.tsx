@@ -85,6 +85,8 @@ export interface ChannelsScreenProps {
   readonly choosing?: boolean;
   /** A row's actions were opened, which takes the last save warning down (Fire's `select`). */
   readonly onSelectRow?: () => void;
+  /** Open on this channel's properties sheet alone, over what is behind (the guide's About). */
+  readonly about?: string | null;
 }
 
 const DESIGN_WIDTH = 1920;
@@ -584,7 +586,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const insets = useSafeInsets();
 
   const [screen, setScreen] = useState<ChannelsScreenState>(() =>
-    openChannels(ctx, props.choices, readOnly !== null),
+    openChannels(ctx, props.choices, readOnly !== null, props.about),
   );
   // The handler always reads the screen of the last press, never one from a render it has not seen yet.
   const latest = useRef(screen);
@@ -700,6 +702,35 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     maxHeight: Math.max(0, height - underTop - gap - insets.bottom),
   };
 
+  const overlays = (
+    <>
+      {screen.about !== null && (
+        <ChannelPropertiesSheet
+          screen={screen}
+          planned={ctx.lineup}
+          notes={[readOnly, props.notice, screen.message]}
+          s={s}
+          choiceStyle={(focused) => focusStyle(palette, s, focused, 6)}
+        />
+      )}
+      {(screen.panel !== null || screen.confirmingReset) && (
+        <PanelView
+          key={screen.panel?.kind ?? "reset"}
+          screen={screen}
+          s={s}
+          place={panelPlace}
+        />
+      )}
+    </>
+  );
+  if (screen.toGuide) {
+    return (
+      <View style={styles.fill} accessible={false} pointerEvents="box-none">
+        {overlays}
+      </View>
+    );
+  }
+
   return (
     <View style={styles.fill} accessible={false} pointerEvents="box-none">
       {/* The page colour round the hole: the strips above, right of and under the picture. */}
@@ -794,23 +825,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
           contentContainerStyle={{ paddingLeft: insets.left }}
         />
       </View>
-      {screen.about !== null && (
-        <ChannelPropertiesSheet
-          screen={screen}
-          planned={ctx.lineup}
-          notes={[readOnly, props.notice, screen.message]}
-          s={s}
-          choiceStyle={(focused) => focusStyle(palette, s, focused, 6)}
-        />
-      )}
-      {(screen.panel !== null || screen.confirmingReset) && (
-        <PanelView
-          key={screen.panel?.kind ?? "reset"}
-          screen={screen}
-          s={s}
-          place={panelPlace}
-        />
-      )}
+      {overlays}
     </View>
   );
 }

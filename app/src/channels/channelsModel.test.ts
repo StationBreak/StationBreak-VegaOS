@@ -908,6 +908,14 @@ describe("the properties sheet (Fire `ChannelPropertiesSheet`)", () => {
     expect(screen.about).toBe(starterId(optIn));
   });
 
+  it("opened from the guide, leaves the screen when the sheet is left", () => {
+    const screen = openChannels(ctx, [], false, "leftovers:one");
+    expect(screen.about).toBe("leftovers:one");
+    expect(channelsKey(screen, "back", ctx).effects).toEqual([
+      { kind: "close" },
+    ]);
+  });
+
   it("watches and closes from the sheet", () => {
     const out = channelsKey(about("leftovers:one"), "OK", ctx);
     expect(out.effects).toEqual([

@@ -72,11 +72,6 @@ const press = (eventType: string) => {
   act(() => mockKeys?.({ eventType, eventKeyAction: 1 }));
 };
 
-const texts = (tree: ReactTestRenderer) =>
-  tree.root
-    .findAll((n) => (n.type as unknown) === "Text")
-    .map((n) => n.children.join(""));
-
 /** Family Mode as LiveScreen tells the guide (`guideLocked`). */
 const FAMILY_MODE = { lockedMenu: ["about", "channels", "signOut"] as const };
 
@@ -199,99 +194,59 @@ describe("Guide channel column hint", () => {
 
 describe("Guide channel column OK", () => {
   const source = { kind: "starter", recipeKey: "little-farm" };
-  const BACK = "BACK  Return to the guide";
 
-  it("opens the About sheet, not the channel; Back returns to the column", () => {
+  it("asks for the channel's properties, not the channel", () => {
     const onTune = jest.fn();
-    let backPress: () => boolean = () => false;
-    jest
-      .spyOn(ReactNative.BackHandler, "addEventListener")
-      .mockImplementation((_event, handler) => {
-        backPress = handler as () => boolean;
-        return { remove: jest.fn() } as unknown as ReturnType<
-          typeof ReactNative.BackHandler.addEventListener
-        >;
-      });
-    const tree = onChannel(source, { onTune });
+    const onAbout = jest.fn();
+    onChannel(source, { onTune, onAbout });
     press("select");
+    expect(onAbout).toHaveBeenCalledWith(expect.any(String));
     expect(onTune).not.toHaveBeenCalled();
-    expect(texts(tree)).toEqual(expect.arrayContaining(["Watch", BACK]));
-    act(() => {
-      backPress();
-    });
-    expect(texts(tree)).not.toContain(BACK);
-    expect(hintLine(tree)).toContain("About this channel");
-  });
-
-  it("watches the channel from the sheet (Fire's Watch action)", () => {
-    const onTune = jest.fn();
-    const tree = onChannel(source, { onTune });
-    press("select");
-    expect(textStyle(tree, "Watch").borderColor).toBe(
-      GUIDE_COLORS.dark.focusFill,
-    );
-    press("select");
-    expect(onTune).toHaveBeenCalledWith(40);
-    expect(texts(tree)).not.toContain(BACK);
   });
 
   it.each([
     ["on the column", []],
     ["on the menu's About", ["menu"]],
-  ])("a held OK %s opens the sheet and does not Watch", (_where, before) => {
-    const onTune = jest.fn();
-    const tree = onChannel(source, { onTune });
-    before.forEach(press);
-    down("select");
-    down("select");
-    down("select");
-    expect(onTune).not.toHaveBeenCalled();
-    expect(texts(tree)).toContain(BACK);
-    // Released and pressed again, it watches.
-    act(() => mockKeys?.({ eventType: "select", eventKeyAction: 1 }));
-    press("select");
-    expect(onTune).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps a held OK a repeat for as long as its repeats keep coming", () => {
+  ])("a held OK %s asks once", (_where, before) => {
     let at = 0;
     jest.spyOn(quietGate, "monotonicMs").mockImplementation(() => at);
-    const onTune = jest.fn();
-    onChannel(source, { onTune });
+    const onAbout = jest.fn();
+    onChannel(source, { onAbout });
+    before.forEach(press);
     for (; at <= 2000; at += 500) down("select");
-    expect(onTune).not.toHaveBeenCalled();
+    expect(onAbout).toHaveBeenCalledTimes(1);
   });
 
   it("takes OK again after the window when its release never came", () => {
     let at = 0;
     jest.spyOn(quietGate, "monotonicMs").mockImplementation(() => at);
-    const onTune = jest.fn();
-    onChannel(source, { onTune });
+    const onAbout = jest.fn();
+    onChannel(source, { onAbout });
     down("select");
     at = 701;
     down("select");
-    expect(onTune).toHaveBeenCalledWith(40);
+    expect(onAbout).toHaveBeenCalledTimes(2);
   });
 
   it("takes OK again after another key when its release never came", () => {
     jest.spyOn(quietGate, "monotonicMs").mockReturnValue(0);
-    const onTune = jest.fn();
-    onChannel(source, { onTune });
+    const onAbout = jest.fn();
+    onChannel(source, { onAbout });
     down("select");
     down("up");
+    down("down");
     down("select");
-    expect(onTune).toHaveBeenCalledWith(40);
+    expect(onAbout).toHaveBeenCalledTimes(2);
   });
 
   it("does nothing with Family Mode on, and offers no OK", () => {
-    const onTune = jest.fn();
-    const tree = onChannel(source, { ...FAMILY_MODE, onTune });
+    const onAbout = jest.fn();
+    const tree = onChannel(source, { ...FAMILY_MODE, onAbout });
     expect(hintLine(tree)).toBe(
       "\u25B8 Back to programmes   Menu Open the menu",
     );
     press("select");
-    expect(onTune).not.toHaveBeenCalled();
-    expect(texts(tree)).not.toContain(BACK);
+    expect(onAbout).not.toHaveBeenCalled();
   });
 });
 

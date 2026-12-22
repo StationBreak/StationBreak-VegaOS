@@ -198,7 +198,11 @@ export function ChannelPropertiesSheet(props: {
           ))}
         </View>
         {/* Fire draws this one as a plain line, not a key cap. */}
-        <Text style={small}>{"BACK  Return to Channels"}</Text>
+        <Text style={small}>
+          {screen.toGuide
+            ? "BACK  Return to the guide"
+            : "BACK  Return to Channels"}
+        </Text>
       </View>
     </View>
   );

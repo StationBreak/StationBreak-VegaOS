@@ -708,30 +708,5 @@ describe("the guide sheets' edge line (Fire `Sheet.kt`: 1 dp `sheet.line`, on th
       act(() => mockKeys?.({ eventType, eventKeyAction: 0 }));
     press("menu");
     expect(edges("Right")).toEqual(line);
-    // The first entry is About: its sheet is on the right, the line on its left.
-    press("select");
-    expect(edges("Left")).toEqual(line);
-  });
-});
-
-// Fire `sheetGround` (Sheet.kt): a right sheet's outer padding is the safe inset but never under its 16 dp gutter, and its ground is that
-// plus 380 - 16 = 364 dp. (With no inset at all the old sizes were the same, so Edge, under the gutter, is the low case.)
-describe("the About sheet's width", () => {
-  it.each([
-    ["safe", 96],
-    ["edge", 32],
-  ] as const)("%s", (fit, outer) => {
-    const tree = mount([[0, 60, "film"]], 0, "dark", 1, fit);
-    const press = (eventType: string) =>
-      act(() => mockKeys?.({ eventType, eventKeyAction: 0 }));
-    press("menu");
-    press("select");
-    const sheet = tree.root
-      .findAll((n) => (n.type as unknown) === "View")
-      .map(styleOf)
-      .find((st) => st?.borderLeftWidth !== undefined)!;
-    expect(sheet.width).toBe(728 + outer);
-    expect(sheet.paddingRight).toBe(outer);
-    expect(sheet.paddingLeft).toBe(32);
   });
 });
