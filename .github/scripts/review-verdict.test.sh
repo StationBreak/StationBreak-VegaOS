@@ -46,7 +46,7 @@ diff_of() { # sha line-number added-text
 expect() { # name state
   local got
   got="$(PATH="$tmp/bin:$PATH" REPO=o/r PR=7 REVIEWER=owner bash "$script" 2>&1)" || got="exit: $got"
-  if [ "${got%%:*}" = "$2" ] && grep -q "statuses/$head .*context=review-verdict -f state=$2 " "$FAKE/posted"; then
+  if [ "${got%%:*}" = "$2" ] && tail -1 "$FAKE/posted" | grep -q "statuses/$head .*context=review-verdict -f state=$2 "; then
     echo "ok: $1"
   else
     echo "FAIL: $1: wanted $2, got: $got"
@@ -75,12 +75,19 @@ reset; review "$old" OK; diff_of "$old" 1 x; diff_of "$head" 1 ' x'; expect "a w
 reset; review "$old" BLOCK; diff_of "$old" 1 x; diff_of "$head" 1 y; review "$head" OK; expect "a fixed BLOCK, reviewed again" success
 reset; review "$old" OK; expect "diffs that cannot be fetched" pending
 reset; review "$old" OK
-for s in "$old" "$head"; do printf 'diff --git a/p b/p\nBinary files a/p and b/p differ\n' >"$FAKE/diff-$s"; done
-expect "a binary change is reviewed again" pending
-reset; pull "renovate[bot]"; echo '[{"author":{"login":"renovate[bot]"}}]' >"$FAKE/commits"; expect "Renovate" success
-reset; pull "renovate[bot]"; echo '[{"author":{"login":"renovate[bot]"}},{"author":{"login":"other"}}]' >"$FAKE/commits"
+binary() { printf 'diff --git a/p b/p\nindex 1111111..%s 100644\nBinary files a/p and b/p differ\n' "$2" >"$FAKE/diff-$1"; }
+binary "$old" 2222222; binary "$head" 2222222; expect "the same binary change keeps its review" success
+binary "$head" 3333333; expect "a different binary change is reviewed again" pending
+reset; review "$old" BLOCK; review "$head" OK; expect "an earlier BLOCK that cannot be compared still counts" failure
+diff_of "$head" 1 x; expect "the same when only the earlier diff is missing" failure
+reset; comment owner "Reviewed sha: $head"$'\nVERDICT: BLOCK  \n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)'
+expect "trailing spaces and the other footer" failure
+reset; pull "renovate[bot]"; echo '[{"author":{"login":"renovate[bot]"},"commit":{"verification":{"verified":true}}}]' >"$FAKE/commits"; expect "Renovate" success
+reset; pull "renovate[bot]"; echo '[{"author":{"login":"renovate[bot]"},"commit":{"verification":{"verified":true}}},{"author":{"login":"other"}}]' >"$FAKE/commits"
 expect "Renovate with someone else's commit" pending
 reset; pull "renovate[bot]"; echo '[{"author":null}]' >"$FAKE/commits"; expect "Renovate with an unknown author" pending
+reset; pull "renovate[bot]"; echo '[{"author":{"login":"renovate[bot]"},"commit":{"verification":{"verified":false}}}]' >"$FAKE/commits"
+expect "Renovate with an unsigned commit" pending
 reset; pull "renovate[bot]"; review "$head" BLOCK; expect "Renovate with a BLOCK" failure
 
 [ "$failures" = 0 ] || { echo "$failures failed"; exit 1; }

@@ -1,13 +1,17 @@
 name: review-verdict
 
 # Sets the `review-verdict` status on a pull request's head (.github/scripts/review-verdict.sh), so a merge can wait for the
-# independent review that CLAUDE.md asks for. It runs only that script, never the PR's app code, and holds no secret.
-#   - pull_request: a new head starts as pending, or keeps its review after a plain rebase. Forks are left out: their token
-#     cannot write a status, so theirs is set when the review is posted.
-#   - issue_comment: runs from main when the reviewing account posts, edits or deletes a comment.
+# independent review that CLAUDE.md asks for.
+#   - pull_request_target: a new head starts as pending, or keeps its review after a plain rebase.
+#   - issue_comment: the reviewing account posted, edited or deleted a comment.
 #   - workflow_dispatch: sets it again by hand, for a pull request that was open before this workflow.
-on:
-  pull_request:
+#
+# zizmor flags the first two triggers because they run with a write token on outsiders' events. They are safe here, and must
+# stay so: the workflow and script come from main, nothing from the pull request is checked out or run, its text and diff
+# are only compared, and the token can write commit statuses and nothing else. A plain `pull_request` run would be worse:
+# it takes the script from the pull request, which could then pass itself.
+on: # zizmor: ignore[dangerous-triggers]
+  pull_request_target:
     types: [opened, synchronize, reopened]
   issue_comment:
     types: [created, edited, deleted]
@@ -17,23 +21,16 @@ on:
         description: Pull request number
         required: true
 
-concurrency:
-  group: review-verdict-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
-  cancel-in-progress: false
-
 permissions: {}
-
-env:
-  # The account that review comments are posted from.
-  REVIEWER: PCritchfield
 
 jobs:
   # Not named after the status, so the two are not mixed up in the ruleset.
   set-status:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.comment.user.login == 'PCritchfield')
+    if: github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.comment.user.login == 'PCritchfield')
+    # On the job, not the workflow: a run this `if` skips must not replace one that is waiting.
+    concurrency:
+      group: review-verdict-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -41,9 +38,10 @@ jobs:
       pull-requests: read
       statuses: write
     steps:
-      - name: Checkout
+      - name: Checkout main
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: .github/scripts
 
@@ -52,4 +50,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+          # The account that review comments are posted from (also in the job's `if`).
+          REVIEWER: PCritchfield
         run: bash .github/scripts/review-verdict.sh
