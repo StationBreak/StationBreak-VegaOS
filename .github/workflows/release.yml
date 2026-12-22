@@ -143,7 +143,7 @@ jobs:
           vega -v
 
       # build-vega on 2.0.13986 has no --build-number flag, so the tag's build number goes into the manifest in this
-      # checkout only. The manifest version stays MAJOR.MINOR.PATCH (checked above); the build number carries the stage. prebuild:release empties the debug sign-in preset. No cache: a release build starts clean.
+      # checkout only. The manifest version stays MAJOR.MINOR.PATCH (set above); the build number carries the stage. prebuild:release empties the debug sign-in preset. No cache: a release build starts clean.
       - name: Build the release packages
         env:
           BUILD_NUMBER: ${{ steps.tag.outputs.build-number }}
@@ -200,7 +200,7 @@ jobs:
           if-no-files-found: error
 
   # No checkout, no repository code. The only job with write permissions: it checks what `build` made, attests it and
-  # drafts the release.
+  # adds it to the release.
   publish:
     needs: build
     runs-on: ubuntu-24.04

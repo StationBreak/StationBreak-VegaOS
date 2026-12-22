@@ -2,8 +2,7 @@
 //
 // semantic-release's settings (semantic-release.yml). Kept under .github, so a change to it needs the owner.
 
-// While MAJOR is 0 a breaking change raises MINOR (SemVer 0.x): 1.0.0 is a tag the owner makes by hand.
-const zero = !require('node:child_process').execSync('git tag', { encoding: 'utf8' }).split('\n').some((tag) => /^v[1-9]\d*\.\d+\.\d+$/.test(tag));
+const tags = require('node:child_process').execSync('git tag', { encoding: 'utf8' }).split('\n');
 
 const preset = 'conventionalcommits';
 // The footer as scripts/release-common.sh reads it: upper case, with a colon. The parser's default also takes prose
@@ -19,8 +18,7 @@ module.exports = {
       {
         preset,
         parserOpts,
-        // The last rule matches every commit, so each merge releases at least a patch.
-        releaseRules: [{ breaking: true, release: zero ? 'minor' : 'major' }, { type: 'feat', release: 'minor' }, { release: 'patch' }],
+        releaseRules: require('./rules.cjs')(tags),
       },
     ],
     ['@semantic-release/release-notes-generator', { preset, parserOpts }],

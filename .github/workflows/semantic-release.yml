@@ -58,7 +58,13 @@ jobs:
         if: ${{ env.APP_ID != '' }}
         env:
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
-        run: .github/release/node_modules/.bin/semantic-release --extends ./.github/release/release.config.cjs
+        # With no final tag to count from, semantic-release would call the first release 1.0.0.
+        run: |
+          if ! git tag --list | grep -qxE 'v[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "::warning::no vX.Y.Z tag yet, so no release is made: the owner tags v0.1.0 by hand first"
+            exit 0
+          fi
+          .github/release/node_modules/.bin/semantic-release --extends ./.github/release/release.config.cjs
 
       - name: Say releases are off
         if: ${{ env.APP_ID == '' }}

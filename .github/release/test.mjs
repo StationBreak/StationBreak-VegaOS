@@ -4,18 +4,19 @@
 import assert from 'node:assert/strict';
 import { analyzeCommits } from '@semantic-release/commit-analyzer';
 
-import { execSync } from 'node:child_process';
 import settings from './release.config.cjs';
+import rules from './rules.cjs';
 
-const breaking = execSync('git tag', { encoding: 'utf8' }).split('\n').some((tag) => /^v[1-9]\d*\.\d+\.\d+$/.test(tag)) ? 'major' : 'minor';
 const { plugins } = settings;
 const [, config] = plugins.find(([name]) => name === '@semantic-release/commit-analyzer');
-const release = (...messages) =>
-  analyzeCommits(config, {
+const releaseWith = (tags, ...messages) =>
+  analyzeCommits({ ...config, releaseRules: rules(tags) }, {
     commits: messages.map((message, i) => ({ hash: String(i), message })),
     cwd: import.meta.dirname,
     logger: { log() {} },
   });
+
+const release = (...messages) => releaseWith(['v0.1.0'], ...messages);
 
 assert.equal(await release('fix: a'), 'patch');
 assert.equal(await release('docs: a/b.md (#1)'), 'patch');
@@ -23,9 +24,12 @@ assert.equal(await release('chore(deps): update x/y to v2'), 'patch');
 assert.equal(await release('not a conventional subject'), 'patch');
 assert.equal(await release('chore: tidy scripts/.env.example'), 'patch');
 assert.equal(await release('fix: a', 'feat(ui): b', 'docs: c'), 'minor');
-assert.equal(await release('feat!: a'), breaking);
-assert.equal(await release('refactor(core)!: a'), breaking);
-assert.equal(await release('fix: a\n\nBREAKING CHANGE: b'), breaking);
+assert.equal(await release('feat!: a'), 'minor');
+assert.equal(await release('refactor(core)!: a'), 'minor');
+assert.equal(await release('fix: a\n\nBREAKING CHANGE: b'), 'minor');
 assert.equal(await release('fix: a\n\nbreaking change in prose'), 'patch');
 assert.equal(await release(), null);
+// From 1.0.0 on, breaking is MAJOR. A pre-release tag does not count.
+assert.equal(await releaseWith(['v1.0.0'], 'feat!: a'), 'major');
+assert.equal(await releaseWith(['v1.0.0-rc.1'], 'feat!: a'), 'minor');
 console.log('release rules: ok');
