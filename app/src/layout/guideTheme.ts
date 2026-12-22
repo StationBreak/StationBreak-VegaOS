@@ -27,6 +27,11 @@ export function nextTheme(theme: GuideTheme): GuideTheme {
 export interface GuideColors {
   /** The page behind a screen. */
   readonly page: string;
+  /**
+   * The soft radial lift of a setup screen's ground and Stan's stage: `lift` in the middle, `edge` outward (Fire `StanPalette` `groundLift` and
+   * `groundEdge`, drawn by `screenLift`). Fire's setup is always Dark; Light takes its Paper ground.
+   */
+  readonly screenLift: Readonly<Record<"lift" | "edge", string>>;
   /** A card or a row on the page. */
   readonly card: string;
   readonly textPrimary: string;
@@ -70,6 +75,7 @@ export interface GuideColors {
 export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
   dark: {
     page: "#1C1B19",
+    screenLift: { lift: "#2E2A25", edge: "#151412" },
     card: "#262320",
     textPrimary: "#F3EEE3",
     textSecondary: "#B3AB9D",
@@ -96,6 +102,7 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
   },
   light: {
     page: "#F5F1E7",
+    screenLift: { lift: "#F5F1E7", edge: "#E6DFD0" },
     card: "#E6DFD0",
     textPrimary: "#1C1B19",
     textSecondary: "#5E5850",

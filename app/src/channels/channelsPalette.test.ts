@@ -32,7 +32,7 @@ describe("the Channels screen's palette", () => {
       noRing: "transparent",
       text: "#1C1B19",
       dim: "#5E5850",
-      line: "#D2CFC6",
+      line: "rgba(28, 27, 25, 0.2)",
       band: {
         tots: "#2E8B57",
         kids: "#1F6FB5",

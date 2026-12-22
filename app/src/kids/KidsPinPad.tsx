@@ -298,15 +298,21 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       ...leftPanelStyle(s, insets, colors),
       backgroundColor: colors.sheet,
     },
-    title: { color: colors.textPrimary, fontSize: s(44), ...guideText("700") },
+    // Fire's `SheetMeasures`: title 24 sp, body 16, caption 14.
+    title: {
+      color: colors.textPrimary,
+      fontSize: s(48),
+      lineHeight: s(48),
+      ...guideText("600"),
+    },
     cap: {
       color: colors.textSecondary,
-      ...guideProse(s(24)),
+      ...guideProse(s(28)),
       marginTop: s(12),
     },
     prompt: {
       color: colors.textPrimary,
-      ...guideProse(s(28), "500"),
+      ...guideProse(s(32), "500"),
       marginTop: s(24),
       textAlign: "center",
     },
@@ -335,7 +341,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     },
     notice: {
       color: colors.textPrimary,
-      ...guideProse(s(24)),
+      ...guideProse(s(28)),
       textAlign: "center",
     },
     pad: { alignItems: "center" },
@@ -353,7 +359,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     keyText: {
       color: colors.textPrimary,
       fontSize: s(32),
-      ...guideText("600"),
+      ...guideText("500"),
     },
     // A ring marks the focus, not only a colour.
     focused: { borderColor: colors.focusFill, backgroundColor: colors.page },

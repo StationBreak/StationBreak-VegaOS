@@ -1,6 +1,7 @@
 import { COLLECTIONS_DEFAULT } from "../libraries/collectionsSetup";
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { Stop } from "@amazon-devices/react-native-svg";
 import type { Library } from "@stationbreak/core";
 import { LibrariesScreen } from "../libraries/LibrariesScreen";
 import { SettingsSheet } from "../live/SettingsSheet";
@@ -25,10 +26,12 @@ jest.mock("./guideTheme", () => {
     "highlight",
     "error",
   ];
-  const palette = (prefix: string) =>
-    Object.fromEntries(
+  const palette = (prefix: string) => ({
+    ...Object.fromEntries(
       roles.map((role, i) => [role, `#${prefix}0${i + 1}0${i + 1}0${i + 1}`]),
-    );
+    ),
+    screenLift: { lift: `#${prefix}00001`, edge: `#${prefix}00002` },
+  });
   return {
     ...actual,
     GUIDE_COLORS: { dark: palette("A"), light: palette("B") },
@@ -84,6 +87,9 @@ const withRole = (tree: ReactTestRenderer, role: string, label: string) =>
     ).props.style,
   );
 
+const groundStops = (tree: ReactTestRenderer) =>
+  tree.root.findAllByType(Stop).map((s) => s.props.stopColor);
+
 const librariesElement = (list: () => Promise<never>) => (
   <LibrariesScreen
     list={list}
@@ -103,10 +109,7 @@ describe("each screen takes each colour from its role in the palette", () => {
     for (const [stored, theme] of THEMES) {
       const c = GUIDE_COLORS[theme];
       const tree = await draw(librariesElement(OK), stored);
-      expect(
-        tree.root.find((n) => (n.type as unknown) === "RCTScrollView").props
-          .style,
-      ).toMatchObject({ backgroundColor: c.page });
+      expect(groundStops(tree)).toEqual([c.screenLift.lift, c.screenLift.edge]);
       expect(textStyle(tree, "Choose your libraries").color).toBe(
         c.textPrimary,
       );
@@ -160,10 +163,7 @@ describe("each screen takes each colour from its role in the palette", () => {
         />,
         stored,
       );
-      expect(
-        tree.root.find((n) => (n.type as unknown) === "RCTScrollView").props
-          .style,
-      ).toMatchObject({ backgroundColor: c.page });
+      expect(groundStops(tree)).toEqual([c.screenLift.lift, c.screenLift.edge]);
       expect(textStyle(tree, "Sign in to Synthetic").color).toBe(c.textPrimary);
       const input = host(
         tree,

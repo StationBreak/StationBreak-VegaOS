@@ -73,10 +73,15 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       ...leftPanelStyle(s, insets, colors),
       backgroundColor: colors.sheet,
     },
-    title: { color: colors.textPrimary, fontSize: s(44), ...guideText("700") },
+    title: {
+      color: colors.textPrimary,
+      fontSize: s(48),
+      lineHeight: s(48),
+      ...guideText("600"),
+    },
     steps: {
       color: colors.textPrimary,
-      ...guideProse(s(28)),
+      ...guideProse(s(32)),
       marginTop: s(24),
     },
     // A room of its own, so the status does not move when the code arrives.
@@ -95,7 +100,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     statusRoom: { minHeight: s(144), marginTop: s(24) },
     status: {
       color: colors.textPrimary,
-      ...guideProse(s(28), "500"),
+      ...guideProse(s(32), "500"),
       textAlign: "center",
     },
     hints: { marginTop: "auto" },

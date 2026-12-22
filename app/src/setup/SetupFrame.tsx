@@ -9,7 +9,15 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { Circle, Path, Svg } from "@amazon-devices/react-native-svg";
+import {
+  Circle,
+  Defs,
+  Path,
+  RadialGradient,
+  Rect,
+  Stop,
+  Svg,
+} from "@amazon-devices/react-native-svg";
 import { trace } from "../debugTrace";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import { useSafeInsets } from "../layout/ScreenFitContext";
@@ -45,6 +53,31 @@ const GAP = 24;
 /** True under a dialog: the screen is still drawn, but the remote and a screen reader reach none of it. */
 export const CoveredContext = React.createContext(false);
 
+/** Fire's `screenLift` (`LIFT_RADIUS` 0.8): a circle from the middle, 0.8 of the longer side. */
+const ScreenLift = () => {
+  const { width, height } = useWindowDimensions();
+  const { lift, edge } = useGuideColors().screenLift;
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none" aria-hidden>
+      <Svg width={width} height={height}>
+        <Defs>
+          <RadialGradient
+            id="screenLift"
+            gradientUnits="userSpaceOnUse"
+            cx={width / 2}
+            cy={height / 2}
+            r={Math.max(width, height) * 0.8}
+          >
+            <Stop offset={0} stopColor={lift} />
+            <Stop offset={1} stopColor={edge} />
+          </RadialGradient>
+        </Defs>
+        <Rect width={width} height={height} fill="url(#screenLift)" />
+      </Svg>
+    </View>
+  );
+};
+
 export interface SetupScaffoldProps {
   /** Stan's step; null leaves his column empty. */
   readonly cue: StanCue | null;
@@ -77,16 +110,17 @@ export const SetupScaffold = ({
   const column = <View style={styles.column}>{children}</View>;
   return (
     <View style={styles.root}>
+      <ScreenLift />
       {scrollable ? (
         <ScrollView
-          style={styles.root}
+          style={styles.fill}
           contentContainerStyle={padding}
           testID="setup-content"
         >
           {column}
         </ScrollView>
       ) : (
-        <View style={[styles.root, padding]} testID="setup-content">
+        <View style={[styles.fill, padding]} testID="setup-content">
           {column}
         </View>
       )}
@@ -352,6 +386,7 @@ export const NotEncryptedNotice = ({ text }: { readonly text: string }) => {
 const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: c.page },
+    fill: { flex: 1 },
     column: {
       width: "100%",
       maxWidth: dp(CONTENT_WIDTH),
