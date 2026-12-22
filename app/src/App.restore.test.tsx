@@ -258,6 +258,7 @@ const mockSignInRenders: {
     initialAddress?: string | null;
     notice?: string | null;
     onDemo?: () => void;
+    onLeave?: () => void;
     start?: string;
     onFirstRun?: (firstRun: boolean) => void;
   };
@@ -270,6 +271,7 @@ jest.mock("./setup", () => {
       initialAddress?: string | null;
       notice?: string | null;
       onDemo?: () => void;
+      onLeave?: () => void;
       start?: string;
       onFirstRun?: (firstRun: boolean) => void;
     }) => {
@@ -1037,6 +1039,15 @@ describe("App launch", () => {
       "https://media.example",
     );
     expect(mockSignInRenders.props.notice ?? null).toBeNull();
+    act(() => tree.unmount());
+  });
+
+  it("leaving sign-in abandons the service's attempts", async () => {
+    mockRestore.mockResolvedValue({ kind: "signedOut", address: null });
+    const tree = await mount(<App />);
+    mockService.abandonAttempts.mockClear();
+    act(() => mockSignInRenders.props.onLeave?.());
+    expect(mockService.abandonAttempts).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });
 
