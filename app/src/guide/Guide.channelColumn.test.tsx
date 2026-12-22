@@ -122,8 +122,8 @@ describe("the guide's channel column", () => {
       C.band.adults,
     ]);
     expect(dividers[0]).toMatchObject({ height: s(4), width: s(180) });
-    // Centred on the rows' boundary: the tile sits s(4) under it, half the divider is s(2).
-    expect(dividers[0].top).toBe(-s(6));
+    // Centred on the rows' boundary: the tile sits s(1) under it, half the divider is s(2).
+    expect(dividers[0].top).toBe(-s(3));
   });
 
   it("marks only the channel that is playing, by a bar, the number and the label", () => {

@@ -153,9 +153,7 @@ describe("a cell's title", () => {
     const tree = mount(ROW);
     for (const title of ["Series A", "Series B"]) {
       const cell = cellOf(tree, title);
-      for (const side of [cell.paddingLeft, cell.paddingRight]) {
-        expect((side as number) + (cell.borderWidth as number)).toBe(24);
-      }
+      expect([cell.paddingLeft, cell.paddingRight]).toEqual([24, 24]);
     }
   });
 });
@@ -196,7 +194,7 @@ describe("an episode cell's second line", () => {
     expect(cellText(tree, "S4 E5")).toBeDefined();
   });
 
-  it.each([1, 1.1, 1.3])(
+  it.each([1, 1.1, 1.3, 1.4])(
     "fits both lines, each as tall as its size, in the cell at font scale %s",
     (scale) => {
       mockFontScale = scale;
@@ -206,16 +204,13 @@ describe("an episode cell's second line", () => {
       );
       for (const line of lines) expect(line.lineHeight).toBe(line.fontSize);
       const cell = cellOf(tree, "Series A");
-      expect(cell.borderWidth).toBe(1);
       expect(
         lines.reduce((sum, l) => sum + (l.lineHeight as number) * scale, 0),
-      ).toBeLessThanOrEqual(
-        (cell.height as number) - 2 * (cell.borderWidth as number),
-      );
+      ).toBeLessThanOrEqual(cell.height as number);
     },
   );
 
-  it.each([1.4, 1.6])("is dropped at font scale %s", (scale) => {
+  it.each([1.5, 1.6])("is dropped at font scale %s", (scale) => {
     mockFontScale = scale;
     const tree = mount(ROW);
     expect(cellText(tree, "Series A")).toBeDefined();
@@ -247,27 +242,30 @@ describe("the progress line of a cell on now", () => {
       const cell = cellOf(tree, "Series A");
       expect(styleOf(clip!)).toEqual({
         position: "absolute",
-        left: -1,
-        top: -1,
+        left: 0,
+        top: 0,
         width: cell.width,
         height: cell.height,
         borderRadius: cell.borderRadius,
         overflow: "hidden",
       });
-      expect(cell.borderRadius).toBe(8);
+      expect(cell.borderRadius).toBe(4);
       expect(
         clip!.findAll((n) => n.props.testID === "guide-cell-progress"),
       ).not.toHaveLength(0);
-      // The grid is 90 minutes wide and the cell 30, less the 6 px gap.
-      const perMinute = ((style.width as number) + 6) / 30;
+      // The grid is 90 minutes wide and the cell 30, less the 2 px gap.
+      const perMinute = ((style.width as number) + 2) / 30;
       const [done] = hosts(tree, "guide-cell-progress-done");
-      expect(styleOf(done!).width).toBeCloseTo(now * perMinute);
+      expect(styleOf(done!).width).toBeCloseTo(
+        Math.max(0, now * perMinute - 1),
+      );
       // The now line's tip is its 12 px triangle's middle; the first cell starts where the column ends.
       const nowLine = styleOf(hosts(tree, "guide-now")[0]!);
       expect(styleOf(done!).width).toBeCloseTo(
-        (nowLine.left as number) + 6 - CHANNEL_COLUMN_WIDTH,
+        // The card starts 1 px after its time.
+        Math.max(0, (nowLine.left as number) + 6 - CHANNEL_COLUMN_WIDTH - 1),
       );
-      // Nothing clips the line where it lies over the cell's border.
+      // The wrapper clips, not the cell.
       expect(cellOf(tree, "Series A").overflow).toBeUndefined();
     },
   );
@@ -278,7 +276,7 @@ describe("the progress line of a cell on now", () => {
     );
 
   it("stops at the drawn cell's end when now is in the gap after it", () => {
-    const [track, done] = widths(mount(ROW, 29.9));
+    const [track, done] = widths(mount(ROW, 29.99));
     expect(done).toBe(track);
   });
 
@@ -300,7 +298,7 @@ describe("the progress line of a cell on now", () => {
     const [track] = hosts(later, "guide-cell-progress");
     expect(hosts(later, "guide-cell-progress")).toHaveLength(1);
     expect(styleOf(done!).width).toBeCloseTo(
-      ((styleOf(track!).width as number) + 6) / 2,
+      ((styleOf(track!).width as number) + 2) / 2 - 1,
     );
     expect(
       hosts(
@@ -334,15 +332,31 @@ describe("the progress line of a cell on now", () => {
   });
 });
 
-describe("the focused cell", () => {
-  it("is a solid fill with no ring, the other cells keeping their outline", () => {
+describe("a cell at rest", () => {
+  it("is a fill alone, as is the focus: no outline on either", () => {
     const tree = mount(ROW);
-    expect(cellOf(tree, "Series A")).toMatchObject({
-      backgroundColor: C.focusFill,
-      borderColor: C.focusFill,
-      borderWidth: 1,
-    });
-    expect(cellOf(tree, "Series B").borderColor).toBe(C.line);
+    expect(cellOf(tree, "Series A").backgroundColor).toBe(C.focusFill);
+    for (const title of ["Series A", "Series B"]) {
+      const cell = cellOf(tree, title);
+      expect(cell.borderWidth).toBeUndefined();
+      expect(cell.borderColor).toBeUndefined();
+    }
+  });
+
+  it("has a slate and a break in the programme's card fill", () => {
+    const tree = mount(ROW);
+    expect(cellOf(tree, "OFF THE AIR").backgroundColor).toBe(C.card);
+    expect(cellOf(tree, "Series B").backgroundColor).toBe(C.card);
+  });
+
+  it("has 2 dp corners and is inset 0.5 dp on every side, so 1 dp parts two", () => {
+    const tree = mount(ROW);
+    const a = cellOf(tree, "Series A");
+    const b = cellOf(tree, "Series B");
+    expect(a).toMatchObject({ borderRadius: 4, top: 1, height: 86 });
+    expect((b.left as number) - (a.left as number) - (a.width as number)).toBe(
+      2,
+    );
   });
 });
 
@@ -355,9 +369,7 @@ describe("the chevrons of a cell running past the page", () => {
     hosts(tree, id)[0]!.findByType("Path" as never).props;
   const pads = (tree: ReactTestRenderer) => {
     const cell = cellOf(tree, "Film D");
-    return [cell.paddingLeft, cell.paddingRight].map(
-      (p) => (p as number) + (cell.borderWidth as number),
-    );
+    return [cell.paddingLeft, cell.paddingRight];
   };
 
   it("is a 5 by 10 dp, 1.5 dp chevron 6 dp in from the edge, with 14 dp of room for it", () => {
@@ -368,12 +380,12 @@ describe("the chevrons of a cell running past the page", () => {
       strokeWidth: 3,
       fill: "none",
     });
-    // 80 px tall, the tip 12 px short of the 34 px wide drawing's right edge.
-    expect(path(tree, "guide-cell-later").d).toBe("M12 30L22 40L12 50");
+    // 86 px tall, the tip 12 px from the viewport's edge: 11 from the card's, at the 34 px wide drawing's right.
+    expect(path(tree, "guide-cell-later").d).toBe("M13 33L23 43L13 53");
     expect(styleOf(hosts(tree, "guide-cell-later")[0]!)).toMatchObject({
       position: "absolute",
-      right: -1,
-      top: -1,
+      right: 0,
+      top: 0,
     });
     expect(pads(tree)).toEqual([24, 28]);
     expect(JSON.stringify(tree.toJSON())).not.toMatch(/[\u25c0\u25b6]/);
@@ -395,7 +407,7 @@ describe("the chevrons of a cell running past the page", () => {
     expect(hosts(tree, "guide-cell-earlier")).toHaveLength(0);
     press("right");
     press("right");
-    expect(path(tree, "guide-cell-earlier").d).toBe("M22 30L12 40L22 50");
+    expect(path(tree, "guide-cell-earlier").d).toBe("M21 33L11 43L21 53");
     expect(pads(tree)[0]).toBe(52);
   });
 });

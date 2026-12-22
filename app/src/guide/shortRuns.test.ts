@@ -97,9 +97,9 @@ describe("runCut", () => {
       width,
     );
   test.each([
-    // 10 minutes: 130 px, drawn 124, less 24 px each side leaves 76.
-    ["a title that fits", cell(0, 10), 76, true, false],
-    ["a title a pixel too wide", cell(0, 10), 77, true, true],
+    // 10 minutes: 130 px, drawn 128, less 24 px each side leaves 80.
+    ["a title that fits", cell(0, 10), 80, true, false],
+    ["a title a pixel too wide", cell(0, 10), 81, true, true],
     ["a compact cell, unmeasured", cell(0, 7), null, true, true],
     ["a title not measured yet", cell(0, 10), null, true, false],
     [
@@ -134,32 +134,32 @@ describe("runLabelBox", () => {
       gridWidth: WIDTH,
       s,
     });
-  // The last drawn cell ends 6 px (the gap) short of its time.
-  const END = WIDTH - 6;
+  // A drawn cell is inset 1 px from its time at each side.
+  const END = WIDTH - 1;
 
   it("counts the whole run, not the part in view", () => {
     expect(run.last - run.first + 1).toBe(12);
   });
 
   test.each([
-    ["spans the run in view", 60, null, 24, END - 24],
-    ["is pinned to the viewport's left", 120, null, 24, 780 - 6 - 24],
-    ["keeps clear of the left chevron", 122, null, 24 + 28, 754 - 6 - 24],
+    ["spans the run in view", 60, null, 1 + 24, END - 24],
+    ["is pinned to the viewport's left", 120, null, 1 + 24, 780 - 1 - 24],
+    ["keeps clear of the left chevron", 122, null, 1 + 24 + 28, 754 - 1 - 24],
     [
       "steps past the focused cell to the wider side",
       60,
       2,
-      390 - 6 + 24,
+      390 - 1 + 24,
       END - 24,
     ],
-    ["or stays before it", 60, 9, 24, 1170 - 24],
+    ["or stays before it", 60, 9, 1 + 24, 1170 + 1 - 24],
   ])("%s", (_name, view, focused, from, to) => {
     const b = box(view, focused);
     expect(b && [b.left, b.left + b.width]).toEqual([from, to]);
   });
 
   it("takes the side after the focused cell on a tie", () => {
-    expect(box(60, 1, shorts(60, 3))?.left).toBe(260 - 6 + 24);
+    expect(box(60, 1, shorts(60, 3))?.left).toBe(260 - 1 + 24);
   });
 
   it("keeps room for a chevron the edge cell draws, not for a sliver", () => {

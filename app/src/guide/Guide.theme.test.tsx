@@ -133,15 +133,14 @@ describe("the guide takes each colour from its role in the palette", () => {
       expect(textsOf(tree).some((t) => t.style.color === c.textSecondary)).toBe(
         true,
       );
-      // The focused cell: the focus fill, the ring in the same fill (Fire), and the text on the fill.
+      // The focused cell: the focus fill and the text on the fill.
       const focused = v.filter((s) => s.backgroundColor === c.focusFill);
       expect(focused.length).toBeGreaterThan(0);
-      expect(focused.some((s) => s.borderColor === c.focusFill)).toBe(true);
       expect(textsOf(tree).some((t) => t.style.color === c.focusText)).toBe(
         true,
       );
-      // A cell that is not focused has the line as its outline.
-      expect(v.some((s) => s.borderColor === c.line)).toBe(true);
+      // A cell that is not focused is the card fill.
+      expect(v.some((s) => s.backgroundColor === c.card)).toBe(true);
       act(() => tree.unmount());
     }
   });

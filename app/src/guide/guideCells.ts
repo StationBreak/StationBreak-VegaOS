@@ -6,12 +6,18 @@ import type { ProgramInfo } from "./guideModel";
 export const MIN_CELL_WIDTH = 40;
 /** Fire's `CompactBelow` (48 dp, 96 design pixels): a cell narrower than this shows no label and is not a focus stop for a break. */
 export const COMPACT_BELOW = 96;
-/** The gap left between neighbouring cells, which is their divider. */
-const CELL_GAP = 6;
+/** Fire's `CellInset` (0.5 dp), on every side of a cell. */
+export const CELL_INSET = 1;
+/** What parts two cells, across and down: their divider (Fire's 1 dp). */
+export const CELL_GAP = 2 * CELL_INSET;
+/** Fire's `GuideCardRadius` (2 dp). */
+export const CELL_RADIUS = 4;
+/** Fire's `ChevronInset` (6 dp): from the viewport's edge to a chevron's tip. */
+export const CHEVRON_INSET = 12;
 
 export interface CellBox {
   readonly left: number;
-  /** The drawn width: the cell's width in view less the gap, never under `MIN_CELL_WIDTH`. */
+  /** The drawn width: the cell's width in view, never under `MIN_CELL_WIDTH`, less the inset at each side. */
   readonly width: number;
   /** Too narrow for a label (the cell is its fill and nothing else). */
   readonly compact: boolean;
@@ -28,14 +34,12 @@ export const TEXT_INSET = 24;
 /** Fire's `ChevronRoom` (14 dp): what a title keeps clear at an edge with a chevron. */
 export const CHEVRON_ROOM = 28;
 
-/** A grid row, the space a cell leaves of it, and a cell's border, focused or not. */
+/** A grid row. */
 export const ROW_HEIGHT = 88;
-export const ROW_GAP = 8;
-export const CELL_BORDER = 1;
 
 /** Whether both lines, budgeted at 1.2 times their size at `fontScale` (Fire's `twoLinesFit`), fit inside a cell. */
 export function twoLinesFit(fontScale: number): boolean {
-  const inner = ROW_HEIGHT - ROW_GAP - 2 * CELL_BORDER;
+  const inner = ROW_HEIGHT - CELL_GAP;
   return (TITLE_FONT + SECOND_LINE_FONT) * fontScale * 1.2 <= inner;
 }
 
@@ -75,10 +79,10 @@ export function cellBox(
 ): CellBox {
   const from = Math.max(startMs, viewportStartMs);
   const to = Math.min(endMs, viewportStartMs + spanMs);
-  const inView = timeX(to, from, spanMs, gridWidth) - s(CELL_GAP);
+  const inView = timeX(to, from, spanMs, gridWidth);
   return {
-    left: timeX(from, viewportStartMs, spanMs, gridWidth),
-    width: Math.max(inView, s(MIN_CELL_WIDTH)),
+    left: timeX(from, viewportStartMs, spanMs, gridWidth) + s(CELL_INSET),
+    width: Math.max(inView, s(MIN_CELL_WIDTH)) - s(CELL_GAP),
     compact: inView < s(COMPACT_BELOW),
   };
 }

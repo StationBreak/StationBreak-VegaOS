@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { View } from "react-native";
 import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
-import { COMPACT_BELOW, TEXT_INSET, TITLE_FONT } from "./guideCells";
+import { CELL_GAP, COMPACT_BELOW, TEXT_INSET, TITLE_FONT } from "./guideCells";
 import type { GuideRow } from "./guideModel";
 import { runCut, shortRuns, type CellRun, type GridView } from "./shortRuns";
 
@@ -34,7 +34,9 @@ export function useRowRuns(
     if (width === undefined) missing.add(text);
     return width ?? null;
   };
-  const least = view.s(COMPACT_BELOW) - 2 * view.s(TEXT_INSET);
+  // Fire's `MinLabelTitle`: the title room of the narrowest titled cell.
+  const least =
+    view.s(COMPACT_BELOW) - view.s(CELL_GAP) - 2 * view.s(TEXT_INSET);
   // Every count a row's stretches of one title could need is asked for beside the titles, so one measuring pass is enough.
   for (const row of rows) {
     for (const run of shortRuns(row.cells, () => true)) {
