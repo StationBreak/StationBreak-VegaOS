@@ -77,6 +77,10 @@ export interface ChannelsScreenProps {
   readonly onClose: () => void;
   /** A line under the title (Fire's note line: the could-not-be-saved warning), in the secondary text colour; none when null. */
   readonly notice?: string | null;
+  /** Why nothing may be changed, said under the title (Fire's read-only lineup); null or omitted when it may. */
+  readonly readOnly?: string | null;
+  /** A row's actions were opened, which takes the last save warning down (Fire's `select`). */
+  readonly onSelectRow?: () => void;
 }
 
 const DESIGN_WIDTH = 1920;
@@ -551,13 +555,14 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const palette = useChannelsPalette();
   const styles = useThemedStyles(stylesFor);
   const { ctx, onSave, onReset, onHousehold, onWatch, onClose } = props;
+  const { readOnly = null, onSelectRow } = props;
   const { width, height } = useWindowDimensions();
   const s = useMemo(() => scaleFor(width), [width]);
   // The title, its note lines and the list keep to the safe area of the viewer's screen fit.
   const insets = useSafeInsets();
 
   const [screen, setScreen] = useState<ChannelsScreenState>(() =>
-    openChannels(ctx, props.choices),
+    openChannels(ctx, props.choices, readOnly !== null),
   );
   // The handler always reads the screen of the last press, never one from a render it has not seen yet.
   const latest = useRef(screen);
@@ -566,6 +571,8 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const press = useCallback(
     (key: ChannelKey) => {
       const out = channelsKey(latest.current, key, ctx);
+      if (latest.current.panel === null && out.screen.panel?.kind === "actions")
+        onSelectRow?.();
       latest.current = out.screen;
       setScreen(out.screen);
       for (const effect of out.effects) {
@@ -576,7 +583,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         else onClose();
       }
     },
-    [ctx, onSave, onReset, onHousehold, onWatch, onClose],
+    [ctx, onSave, onReset, onHousehold, onWatch, onClose, onSelectRow],
   );
 
   // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1).
@@ -709,9 +716,9 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
           >
             Channels
           </Text>
-          {/* Under the title, outside the list, so they never land on a row (Fire's header note lines: the could-not-be-saved
-              warning, then why the last edit was refused). */}
-          {[props.notice, screen.message].map((note, at) =>
+          {/* Under the title, outside the list, so they never land on a row (Fire's `Header` note lines, in its order: why
+              nothing can be changed, the save warning, why the last edit was refused). */}
+          {[readOnly, props.notice, screen.message].map((note, at) =>
             note ? (
               <Text
                 key={at}

@@ -134,6 +134,8 @@ export interface ChannelsScreen {
   readonly confirmingReset: boolean;
   /** True once an edit has applied on this screen, so the caller knows to store the choices. */
   readonly changed: boolean;
+  /** Nothing may be changed (Fire's `LineupAccess.ReadOnly`): the actions that reshape are not offered. */
+  readonly readOnly: boolean;
 }
 
 /** Everything the screen is given. Every time comes from here; the model holds no clock. */
@@ -630,6 +632,7 @@ function focusIndex(screen: ChannelsScreen): number {
 export function openChannels(
   ctx: ChannelsContext,
   choices: ViewerChoices,
+  readOnly = false,
 ): ChannelsScreen {
   const rows = rowsOf(ctx.lineup, ctx);
   const first = rows[0];
@@ -646,6 +649,7 @@ export function openChannels(
     message: "",
     confirmingReset: false,
     changed: false,
+    readOnly,
   };
 }
 
@@ -656,7 +660,8 @@ export function panelChoices(screen: ChannelsScreen): readonly PanelChoice[] {
   if (panel.kind === "number") return [];
   if (panel.kind === "actions") {
     const row = rowById(screen.rows, panel.id);
-    const actions = row === null ? [] : actionsOf(row);
+    const all = row === null ? [] : actionsOf(row);
+    const actions = screen.readOnly ? all.filter((a) => a === "watch") : all;
     return actions.length === 0 ? ["cancel"] : actions;
   }
   return ["confirm", "cancel"];
@@ -722,6 +727,13 @@ function listKey(screen: ChannelsScreen, key: ChannelKey): KeyOutcome {
     return unchanged({ ...screen, focus: focusMoved(screen, key) });
   }
   if (key === "OK") {
+    // Fire refuses both and says why; here the not-editable line under the title is already saying it.
+    if (
+      screen.readOnly &&
+      (screen.focus === HOUSEHOLD_FOCUS || screen.focus === "reset")
+    ) {
+      return unchanged(screen);
+    }
     if (screen.focus === HOUSEHOLD_FOCUS) {
       const on = !screen.household;
       return unchanged({ ...screen, household: on }, [

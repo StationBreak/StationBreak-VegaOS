@@ -10,7 +10,9 @@ import type { ViewerChoices } from "./viewerChoices";
 let mockScreen: {
   choices: ViewerChoices;
   onSave: (choices: ViewerChoices) => void;
+  onSelectRow: () => void;
   notice?: string | null;
+  readOnly?: string | null;
 } | null = null;
 jest.mock("./ChannelsScreen", () => ({
   ChannelsScreen: (props: typeof mockScreen) => {
@@ -57,7 +59,7 @@ function open(keeper: ChoicesKeeper): void {
 }
 
 describe("ChannelsRoute opening read", () => {
-  it("a read that takes too long opens on no choices, says so, and stores nothing", async () => {
+  it("a read that takes too long says still getting ready, not that the app needs an update, and stores nothing", async () => {
     const write = jest.fn(() => Promise.resolve(true));
     open({
       read: () => new Promise<ViewerChoices>(() => undefined),
@@ -68,7 +70,10 @@ describe("ChannelsRoute opening read", () => {
       await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
     });
     expect(mockScreen?.choices).toEqual([]);
-    expect(screen()?.notice ?? "").toContain("could not be saved");
+    expect(screen()?.readOnly).toBe(
+      "Channels are still getting ready. Try again in a moment.",
+    );
+    expect(screen()?.notice).toBeNull();
     await act(async () => {
       mockScreen?.onSave(ON);
       await jest.advanceTimersByTimeAsync(0);
@@ -76,7 +81,7 @@ describe("ChannelsRoute opening read", () => {
     expect(write).not.toHaveBeenCalled();
   });
 
-  it("a read that fails is the same as one that takes too long: nothing is stored, and the banner says the old choices still apply", async () => {
+  it("a read that fails is the same as one that takes too long: read-only, and nothing is stored", async () => {
     const write = jest.fn(() => Promise.resolve(true));
     open({
       read: () => Promise.reject(new Error("synthetic")),
@@ -91,11 +96,14 @@ describe("ChannelsRoute opening read", () => {
       await jest.advanceTimersByTimeAsync(0);
     });
     expect(write).not.toHaveBeenCalled();
-    // The refused change is told as not stored, and the banner keeps saying why (it is not replaced by the plain one).
-    expect(screen()?.notice ?? "").toContain("still apply");
+    // Still read-only: the refused write adds no save warning under the not-editable line.
+    expect(screen()?.readOnly).toBe(
+      "Channels can't be changed on this TV until the app is updated.",
+    );
+    expect(screen()?.notice).toBeNull();
   });
 
-  it("on a device with no store at all the banner says the change is lost when the app closes, once a change is made", async () => {
+  it("a write that fails says Fire's words, until a row is opened or the next change stores", async () => {
     const write = jest.fn(() => Promise.resolve(false));
     open({
       storeMissing: () => true,
@@ -106,17 +114,21 @@ describe("ChannelsRoute opening read", () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(0);
     });
-    await act(async () => {
-      mockScreen?.onSave(ON);
-      await jest.advanceTimersByTimeAsync(0);
-    });
-    const shown = screen()?.notice ?? "";
-    // A store-less TV keeps the change while the app runs and loses it when it closes (the Fire always saves).
-    expect(shown).toContain("will be lost when the app closes");
-    expect(shown).not.toContain("could not be saved");
-    expect(shown).not.toContain("still apply");
-    // The change is tried (nothing is overwritten on a device with no store), and fails there.
-    expect(write).toHaveBeenCalledTimes(1);
+    const save = async () => {
+      await act(async () => {
+        mockScreen?.onSave(ON);
+        await jest.advanceTimersByTimeAsync(0);
+      });
+    };
+    await save();
+    expect(screen()?.notice).toBe("Couldn't save that change. Try again.");
+    expect(screen()?.readOnly).toBeNull();
+    act(() => mockScreen?.onSelectRow());
+    expect(screen()?.notice).toBeNull();
+    await save();
+    write.mockResolvedValue(true);
+    await save();
+    expect(screen()?.notice).toBeNull();
   });
 
   it("with no store on the device the screen opens on none, is not refused, and a change lasts until the app ends: a reopened screen has it", async () => {
@@ -137,9 +149,7 @@ describe("ChannelsRoute opening read", () => {
       mockScreen?.onSave(ON);
       await jest.advanceTimersByTimeAsync(0);
     });
-    expect(screen()?.notice ?? "").toContain(
-      "Your channel changes will be lost when the app closes.",
-    );
+    expect(screen()?.notice).toBe("Couldn't save that change. Try again.");
     act(() => tree?.unmount());
     mockScreen = null;
     open(keeper());
