@@ -235,8 +235,8 @@ export interface LiveScreenProps {
   readonly onUpdate?: () => void;
   /** The line under that row: updating, when it updated, or why it did not. */
   readonly updateLine?: string | null;
-  /** The guide's menu row, Channels: opens channel management (#89). */
-  readonly onChannels?: () => void;
+  /** The guide's menu row, Channels: opens channel management (#89). With `about`, the guide's About entry: on that channel only (#504). */
+  readonly onChannels?: (about?: string) => void;
   /**
    * The Channels screen, drawn over the guide while it is open (Fire keeps the live picture in the guide's hole under it). The picture stays
    * where it is in the hole and the guide takes no keys; the slot is the screen, which reads its own.
@@ -3059,11 +3059,14 @@ export function LiveScreen(props: LiveScreenProps) {
     armDoor("question");
     setAskSignOut(true);
   }, [onSignOut, armDoor]);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const onGuideMenu = useCallback(
     (item: "channels" | "settings" | "signOut") => {
       // Family Mode switches off what could undo or sidestep it (Fire `KIDS_LOCKED_ROWS`): the Channels screen lists every channel, and
       // Sign out ends the session the lock protects. Settings stays: it is where Family Mode is turned off.
       if (item !== "settings" && kidsLockActive(kidsLockRef.current)) return;
+      // Whatever the menu opens next covers the guide as usual, not as About's sheet does.
+      setAboutOpen(false);
       if (item === "signOut") askToSignOut();
       else if (item === "settings") {
         armDoor("sheet");
@@ -3072,6 +3075,16 @@ export function LiveScreen(props: LiveScreenProps) {
     },
     [askToSignOut, armDoor, onChannels],
   );
+  // The guide's About entry: the slot draws only a sheet at the side, so the guide stays in view under it.
+  const onGuideAbout = useCallback(
+    (channelId: string) => {
+      if (kidsLockActive(kidsLockRef.current)) return;
+      setAboutOpen(true);
+      onChannels?.(channelId);
+    },
+    [onChannels],
+  );
+  const channelsCoverGuide = channelsSlot != null && !aboutOpen;
 
   return (
     <View
@@ -3184,13 +3197,13 @@ export function LiveScreen(props: LiveScreenProps) {
         <Text style={styles.testLabel}>Test stream (debug build)</Text>
       )}
       {guideOpen && (
-        // Kept mounted (its place is kept) but not drawn while the Channels screen is over it.
+        // Kept mounted (its place is kept) but not drawn while the Channels screen is over it; About's sheet leaves it in view.
         <View
           style={[
             StyleSheet.absoluteFill,
-            channelsSlot != null && { opacity: 0 },
+            channelsCoverGuide && { opacity: 0 },
           ]}
-          pointerEvents={channelsSlot != null ? "none" : "auto"}
+          pointerEvents={channelsCoverGuide ? "none" : "auto"}
         >
           <Guide
             loadDetails={loadDetails}
@@ -3207,6 +3220,7 @@ export function LiveScreen(props: LiveScreenProps) {
             onTune={onGuideTune}
             onClose={onGuideClose}
             onMenu={onGuideMenu}
+            onAbout={onGuideAbout}
             disabled={askSignOut || settingsOpen || channelsSlot != null}
           />
           {settingsOpen && (
