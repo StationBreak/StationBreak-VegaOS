@@ -49,7 +49,7 @@ libraries…", "Signing out…" and Quick Connect's "Waiting for approval…". A
 
 | Item                       | Fire                                                | Vega                                                                                                                             |
 | -------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Trust screen (fingerprint) | self-signed or changed certificate: "Trust this..." | **None.** See below. Every certificate error is the error panel with Edit address only (Fire's own panel for a non-pinnable one) |
+| Trust screen (fingerprint) | self-signed or changed certificate: "Trust this..." | **None.** See below. With `https://`, a certificate failure is the error panel with Edit address only; a bare address may offer unencrypted http (see below) |
 | Test                       | `discover`                                          | `SessionService.probe` (`discover`, nothing stored); sign-in probes the typed text again and checks the yes against it           |
 | Plain http                 | dialog, then the yes is carried to sign-in          | same: the dialog's yes is `CleartextPending`, sent with the sign-in and Quick Connect, and bound to that address                 |
 | "Sign in not kept" line    | none                                                | kept from #450: shown under "Not encrypted (http)" when the session store would refuse that address                              |
@@ -63,9 +63,10 @@ libraries…", "Signing out…" and Quick Connect's "Waiting for approval…". A
 
 Fire pins the server's SPKI after the viewer compares its SHA-256. Vega cannot: the client's `trust` needs a TLS layer to pin with
 (`JellyfinMediaServer.trust` returns `Unknown` without one), the stick's transport reports a certificate problem as a bare word with no
-certificate (`errorMapper.ts`: `certificate: null`; `known-limitations.md`), and so there is no fingerprint to show and nothing to store.
-A screen that offered "Trust this certificate" would trust nothing, so none is built; a certificate error is a dead end with Edit address,
-as it is on Fire for a certificate that cannot be pinned. Look again when the transport can pin and can hand the certificate over.
+certificate and no code (`errorMapper.ts`: `certificate: null`; `known-limitations.md`), and so there is no fingerprint to show and nothing to store.
+A screen that offered "Trust this certificate" would trust nothing, so none is built. With an `https://` address a certificate failure is a
+dead end with Edit address, as on Fire for a certificate that cannot be pinned. A bare address can't tell it from any other failure and
+may offer unencrypted http (`known-limitations.md`, #270); Fire does not fall back on a certificate failure. Look again when the transport can pin and can hand the certificate over.
 
 ## Together with persistent login (#273)
 
