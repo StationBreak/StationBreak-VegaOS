@@ -7,6 +7,7 @@ import {
   type Session,
 } from "@stationbreak/core";
 import { base64FromBytes } from "../keystore/blobCodec";
+import { imageSizeOf } from "./imageSize";
 
 // The logos of the guide's details panel (Fire `CachedGuideLogos` over `LogoCache`): fetched on demand with the session's own token through
 // `MediaServer.logo`, one request per logo at a time, and the last `LOGO_CACHE_CAP` kept as ready-to-draw picture sources, so a programme seen
@@ -19,11 +20,23 @@ export const LOGO_HEIGHT_PX = 192;
 /** How many logos are kept (Fire `DecodedLogos.CAPACITY`). */
 export const LOGO_CACHE_CAP = 24;
 
+/** The most a logo may claim to be (Fire `AndroidLogoDecoder`): it was asked for 192 pixels tall, and a few bytes can claim a huge picture. */
+const MAX_WIDTH = 2_048;
+const MAX_HEIGHT = 512;
+const MAX_PIXELS = 1_000_000;
+
+/** A logo ready to draw: its picture source and the size its own header states. */
+export interface LogoPicture {
+  readonly uri: string;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface GuideLogos {
-  /** The picture source of `logo` when it is already held for the signed-in account, else null. */
-  cached(logo: ItemLogo): string | null;
-  /** The picture source of `logo` (a `data:` URI), or null when none are signed in, the server has none or it could not say. Never rejects. */
-  load(logo: ItemLogo): Promise<string | null>;
+  /** The picture of `logo` when it is already held for the signed-in account, else null. */
+  cached(logo: ItemLogo): LogoPicture | null;
+  /** The picture of `logo` (a `data:` URI), or null when none are signed in, the server has none, it could not say, or it is no logo to draw. Never rejects. */
+  load(logo: ItemLogo): Promise<LogoPicture | null>;
 }
 
 const keyOf = (logo: ItemLogo): string => `${logo.owner.value}|${logo.tag}`;
@@ -35,8 +48,8 @@ export function createGuideLogos(
   held: { current(): Session | null },
 ): GuideLogos {
   let account: string | null = null;
-  const kept = new Map<string, string>();
-  const flights = new Map<string, Promise<string | null>>();
+  const kept = new Map<string, LogoPicture>();
+  const flights = new Map<string, Promise<LogoPicture | null>>();
 
   // The cache as it is for `session`: emptied first if it was another account's.
   const forSession = (session: Session | null): string | null => {
@@ -49,7 +62,7 @@ export function createGuideLogos(
     return now;
   };
 
-  const remember = (key: string, source: string): void => {
+  const remember = (key: string, source: LogoPicture): void => {
     kept.delete(key);
     kept.set(key, source);
     while (kept.size > LOGO_CACHE_CAP) {
@@ -64,13 +77,25 @@ export function createGuideLogos(
     logo: ItemLogo,
     key: string,
     owner: string,
-  ): Promise<string | null> => {
+  ): Promise<LogoPicture | null> => {
     try {
       const answer = await server.logo(session, logo, LOGO_HEIGHT_PX);
       if (answer.kind !== "ok") return null;
       const mime = imageMimeOf(answer.value);
-      if (mime === null) return null;
-      const source = `data:${mime};base64,${base64FromBytes(answer.value)}`;
+      const size = imageSizeOf(answer.value);
+      if (
+        mime === null ||
+        size === null ||
+        size.width > MAX_WIDTH ||
+        size.height > MAX_HEIGHT ||
+        size.width * size.height > MAX_PIXELS
+      ) {
+        return null;
+      }
+      const source = {
+        uri: `data:${mime};base64,${base64FromBytes(answer.value)}`,
+        ...size,
+      };
       // Kept only for the account that asked: one that left meanwhile has its own (emptied) cache.
       if (forSession(held.current()) === owner) remember(key, source);
       return source;

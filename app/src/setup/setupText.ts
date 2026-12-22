@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 // The words of the setup steps: the Fire app's `feature/onboarding/src/main/res/values/strings.xml` (welcome_*, step_marker,
-// server_*, cleartext_*, signin_*, quick_connect_*), as written there (`remote_app_tip` as `app/src/amazon` overrides it). Fire's `%1$s` for the product name is "Jellyfin".
+// server_*, cleartext_*, signin_*, quick_connect_*), as written there
+// (`remote_app_tip` as `app/src/amazon` overrides it). Fire's `%1$s` for the product name is "Jellyfin".
 
 export const PRODUCT_NAME = "Jellyfin";
 
