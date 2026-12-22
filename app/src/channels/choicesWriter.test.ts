@@ -232,6 +232,27 @@ describe("ChoicesWriter", () => {
       }
     });
 
+    it("a reset whose plan is rejected forgets nothing, and a stalled write is still repaired", async () => {
+      jest.useFakeTimers();
+      try {
+        const { keeper, store, release } = stalledStore();
+        const forgets = jest.spyOn(keeper, "forget");
+        const writer = new ChoicesWriter(keeper, true, () => undefined);
+        writer.save(ON);
+        writer.save(HIDDEN);
+        writer.reset(Promise.reject(new Error("synthetic")));
+        await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
+        await writer.settled();
+        release();
+        await jest.advanceTimersByTimeAsync(0);
+        await choicesSettled();
+        expect(store.value).toBe("userHidden");
+        expect(forgets).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it("needs no second write when the stalled call was the latest change", async () => {
       jest.useFakeTimers();
       try {

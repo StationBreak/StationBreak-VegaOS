@@ -59,8 +59,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const changed = useRef(false);
   // The "Use my collections" switch once the viewer has turned it on this screen; undefined while they have not.
   const household = useRef<boolean | undefined>(undefined);
-  // Reset channels was chosen and no change has been stored since: the plan starts from nothing, whatever the switch says.
-  const reset = useRef(false);
+  // A change was stored (the switch alone is not: only a replan keeps it).
+  const stored = useRef(false);
   const watchId = useRef<string | null>(null);
   // A reset plans at once, the screen staying up to say so (Fire "Choosing channels…"); it closes when that lands, or on Back.
   const resetting = useRef<Promise<LineupResult> | null>(null);
@@ -137,7 +137,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     (choices: ViewerChoices) => {
       latest.current = choices;
       changed.current = true;
-      reset.current = false;
+      stored.current = true;
       clearFailed();
       writer.current?.save(choices);
     },
@@ -145,40 +145,33 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   );
 
   const onReset = useCallback(() => {
-    const before = {
-      choices: latest.current,
-      changed: changed.current,
-      reset: reset.current,
-    };
-    latest.current = [];
-    changed.current = true;
-    reset.current = true;
-    // Fire's reset clears the message; before the write, so a failure of this one still shows.
+    // Fire's reset clears the message.
     clearFailed();
-    writer.current?.reset();
-    // After the stored record is gone, so forgetting it cannot take the new lineup with it.
-    const next = choicesSettled().then(() =>
-      replanned(run, [], BigInt(Date.now()), household.current, true),
+    const next = replanned(
+      run,
+      [],
+      BigInt(Date.now()),
+      household.current,
+      true,
     );
+    // Nothing is forgotten until the plan is accepted, also when this screen has closed by then.
+    writer.current?.reset(next.then((planned) => () => planned.keep?.()));
     resetting.current = next;
     setChoosing(true);
     onReplanning?.(next);
-    const close = () => {
-      if (resetting.current !== next) return;
-      resetting.current = null;
-      onDone(run, null);
-    };
-    next.then(close, () => {
-      if (resetting.current !== next) return;
-      resetting.current = null;
-      setChoosing(false);
-      setFailed("replan");
-      // "Nothing was changed": the choices the reset forgot are stored again.
-      latest.current = before.choices;
-      changed.current = before.changed;
-      reset.current = before.reset;
-      writer.current?.save(before.choices);
-    });
+    next.then(
+      () => {
+        if (resetting.current !== next) return;
+        resetting.current = null;
+        onDone(run, null);
+      },
+      (error: unknown) => {
+        if (resetting.current !== next || isStepsCancelled(error)) return;
+        resetting.current = null;
+        setChoosing(false);
+        setFailed("replan");
+      },
+    );
   }, [run, onDone, onReplanning, clearFailed]);
 
   const onHousehold = useCallback(
@@ -216,7 +209,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       latest.current,
       BigInt(Date.now()),
       household.current,
-      reset.current,
+      false,
     );
     onReplanning?.(next);
     if (id === null) {
@@ -228,6 +221,14 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       (planned) => onDone(planned, numberOfChannel(planned, id)),
       (error: unknown) => {
         if (isStepsCancelled(error)) return;
+        // The changes are stored, so "Nothing was changed" would be untrue: close and tune, as Fire does after a change.
+        if (stored.current) {
+          onDone(run, numberOfChannel(run, id));
+          return;
+        }
+        // Only the switch, which was not kept.
+        household.current = undefined;
+        changed.current = false;
         watchId.current = null;
         setFailed("replan");
       },

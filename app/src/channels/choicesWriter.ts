@@ -32,6 +32,8 @@ interface Change {
   readonly keeper: ChoicesKeeper;
   readonly call: (keeper: ChoicesKeeper) => Promise<boolean>;
   readonly onFailed: () => void;
+  /** The store is not called, nor its time limit started, before this settles; the change keeps its place in the queue. */
+  readonly ready?: Promise<unknown>;
 }
 
 // What is known of one stored record (#119). A call that timed out counts as failed, but the device may still complete it
@@ -64,6 +66,11 @@ const memoryKey = (keeper: ChoicesKeeper): string | null =>
 export function rememberedChoices(keeper: ChoicesKeeper): ViewerChoices | null {
   const key = memoryKey(keeper);
   return key === null ? null : (remembered.get(key) ?? null);
+}
+
+function remember(keeper: ChoicesKeeper, choices: ViewerChoices): void {
+  const key = memoryKey(keeper);
+  if (key !== null) remembered.set(key, choices);
 }
 
 /**
@@ -159,7 +166,7 @@ export function readForPlan(
 // older change over a newer one.
 function runChange(change: Change, isRepair = false): Promise<boolean> {
   const key = recordOf(change.keeper);
-  const next = lastQueue.then(() => {
+  const store = () => {
     const state = records.get(key);
     if (isRepair && state?.latest !== change) return true;
     return limited(
@@ -173,7 +180,12 @@ function runChange(change: Change, isRepair = false): Promise<boolean> {
         if (state.latest !== change) repair(state.latest);
       },
     ).catch(() => false);
-  });
+  };
+  // No `ready` means no extra turn: the store is called as soon as the change before has finished.
+  const { ready } = change;
+  const next = lastQueue.then(
+    ready === undefined ? store : () => ready.then(store),
+  );
   lastQueue = next.then(() => undefined);
   return next.then((ok) => {
     const state = records.get(key);
@@ -230,11 +242,41 @@ export class ChoicesWriter {
   ) {}
 
   save(choices: ViewerChoices): void {
-    this.run((keeper) => keeper.write(choices), choices);
+    const keeper = this.keeper;
+    // Remembered even if this writer refuses to store: the memory is not the record, and a change the viewer made on a device
+    // with no store must not be dropped silently (the viewer is told by `onFailed`).
+    if (keeper !== null) remember(keeper, choices);
+    this.run((to) => to.write(choices));
   }
 
-  reset(): void {
-    this.run((keeper) => keeper.forget(), []);
+  /**
+   * Reset channels, as Fire's: nothing is forgotten until the new lineup is planned. `plan` answers with what stores it, run
+   * after the old one is forgotten; a rejected plan changes nothing. The place in the queue is taken now, so a later change,
+   * and a reopened screen's read, come after it.
+   */
+  reset(plan?: Promise<() => void>): void {
+    // What a rejected reset stands for if it has to be stored again (`repair`): the change before it.
+    const before =
+      this.keeper === null
+        ? undefined
+        : records.get(recordOf(this.keeper))?.latest.call;
+    const forget = (keeper: ChoicesKeeper) => {
+      remember(keeper, []);
+      return keeper.forget();
+    };
+    const accepted = plan?.catch(() => null);
+    this.run(
+      accepted === undefined
+        ? forget
+        : async (keeper) => {
+            const keep = await accepted;
+            if (keep === null) return (await before?.(keeper)) ?? true;
+            const ok = await forget(keeper);
+            keep();
+            return ok;
+          },
+      accepted,
+    );
   }
 
   /** Resolves once every change handed in so far has been stored or has failed. */
@@ -244,22 +286,18 @@ export class ChoicesWriter {
 
   private run(
     call: (keeper: ChoicesKeeper) => Promise<boolean>,
-    choices: ViewerChoices,
+    ready?: Promise<unknown>,
   ): void {
     const keeper = this.keeper;
     if (keeper === null) {
       if (this.mustStore) this.onFailed();
       return;
     }
-    // Remembered even if this writer refuses to store: the memory is not the record, and a change the viewer made on a device
-    // with no store must not be dropped silently (the viewer is told by `onFailed` below).
-    const memory = memoryKey(keeper);
-    if (memory !== null) remembered.set(memory, choices);
     if (this.refused) {
       this.onFailed();
       return;
     }
-    const change: Change = { keeper, call, onFailed: this.onFailed };
+    const change: Change = { keeper, call, onFailed: this.onFailed, ready };
     const key = recordOf(keeper);
     const state = records.get(key);
     if (state === undefined) records.set(key, { latest: change, stalled: 0 });

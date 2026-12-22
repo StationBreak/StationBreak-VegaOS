@@ -15,6 +15,7 @@ let mockScreen: {
   onWatch: (channelId: string) => void;
   onClose: () => void;
   onReset: () => void;
+  onHousehold: (on: boolean) => void;
   choosing?: boolean;
   notice?: string | null;
   readOnly?: string | null;
@@ -26,7 +27,9 @@ jest.mock("./ChannelsScreen", () => ({
   },
 }));
 
-const mockReplanned = jest.fn(() => new Promise(() => undefined));
+const mockReplanned = jest.fn(
+  (): Promise<unknown> => new Promise(() => undefined),
+);
 jest.mock("./replanned", () => ({
   numberOfChannel: () => null,
   replanned: () => mockReplanned(),
@@ -266,11 +269,7 @@ describe("ChannelsRoute close", () => {
     expect(onDone).not.toHaveBeenCalled();
   });
 
-  it.each([
-    [new Error("synthetic"), "Something went wrong. Nothing was changed."],
-    // Superseded by a later close: that one's to answer for.
-    [new StepsCancelled(), null],
-  ])("a Watch whose replan is rejected (%s)", async (error, line) => {
+  async function watching(change: () => void, error: Error) {
     mockReplanned.mockImplementationOnce(() => Promise.reject(error));
     const onDone = jest.fn();
     open(
@@ -285,13 +284,34 @@ describe("ChannelsRoute close", () => {
       await jest.advanceTimersByTimeAsync(0);
     });
     await act(async () => {
-      screen()?.onSave(ON);
+      change();
       screen()?.onWatch("starter:example-one");
       screen()?.onClose();
     });
-    expect(screen()?.notice).toBe(line);
-    expect(onDone).not.toHaveBeenCalled();
+    return onDone;
+  }
+
+  it("a Watch whose replan is rejected after a stored change closes without saying nothing changed", async () => {
+    const onDone = await watching(
+      () => screen()?.onSave(ON),
+      new Error("synthetic"),
+    );
+    expect(onDone.mock.calls).toEqual([[RUN, null]]);
+    expect(screen()?.notice).toBeNull();
   });
+
+  it.each([
+    [new Error("synthetic"), "Something went wrong. Nothing was changed."],
+    // Superseded by a later close: that one's to answer for.
+    [new StepsCancelled(), null],
+  ])(
+    "a Watch whose switch-only replan is rejected (%s)",
+    async (error, line) => {
+      const onDone = await watching(() => screen()?.onHousehold(false), error);
+      expect(screen()?.notice).toBe(line);
+      expect(onDone).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("ChannelsRoute reset", () => {
@@ -304,57 +324,124 @@ describe("ChannelsRoute reset", () => {
     act(async () => {
       await jest.advanceTimersByTimeAsync(0);
     });
-  async function resetting() {
+  async function resetting(store: ChoicesKeeper = keeper) {
     const onDone = jest.fn();
     const onReplanning = jest.fn();
+    const kept = jest.fn();
     let land: () => void = () => undefined;
     let fail: () => void = () => undefined;
     mockReplanned.mockClear();
     mockReplanned.mockImplementationOnce(
       () =>
         new Promise((resolve, reject) => {
-          land = () => resolve(RUN);
+          land = () => resolve({ ...RUN, keep: kept });
           fail = () => reject(new Error("synthetic"));
         }),
     );
-    open(keeper, { onDone, onReplanning });
+    open(store, { onDone, onReplanning });
     await settle();
     act(() => screen()?.onReset());
     await settle();
     expect(screen()?.choosing).toBe(true);
     expect(onReplanning).toHaveBeenCalledTimes(1);
     expect(onDone).not.toHaveBeenCalled();
-    return { onDone, land: () => land(), fail: () => fail() };
+    return { onDone, kept, land: () => land(), fail: () => fail() };
   }
+
+  const spied = () => {
+    const calls: string[] = [];
+    return {
+      calls,
+      store: {
+        read: () => {
+          calls.push("read");
+          return Promise.resolve(ON);
+        },
+        write: () => {
+          calls.push("write");
+          return Promise.resolve(true);
+        },
+        forget: () => {
+          calls.push("forget");
+          return Promise.resolve(true);
+        },
+      },
+    };
+  };
 
   it("stays up while it plans, and closes when the plan lands", async () => {
     const reset = await resetting();
     await act(async () => reset.land());
-    expect(reset.onDone.mock.calls).toEqual([[RUN, null]]);
+    expect(reset.onDone).toHaveBeenCalledTimes(1);
   });
 
-  it("a rejected plan keeps the screen up with Fire's words and the stored choices; Back takes the line down, then closes", async () => {
-    const write = jest.spyOn(keeper, "write");
-    const reset = await resetting();
+  it("forgets only once the plan is accepted, then keeps the new lineup", async () => {
+    const { calls, store } = spied();
+    const reset = await resetting(store);
+    expect(calls).toEqual(["read"]);
+    reset.kept.mockImplementation(() => calls.push("keep"));
+    await act(async () => reset.land());
+    await settle();
+    expect(calls).toEqual(["read", "forget", "keep"]);
+  });
+
+  it("a rejected plan keeps the screen up with Fire's words, nothing forgotten; Back takes the line down, then closes", async () => {
+    const { calls, store } = spied();
+    const reset = await resetting(store);
     await act(async () => reset.fail());
     await settle();
     expect(screen()?.notice).toBe("Something went wrong. Nothing was changed.");
     expect(screen()?.choosing).toBe(false);
-    expect(write).toHaveBeenLastCalledWith(ON);
+    expect(calls).toEqual(["read"]);
     act(() => screen()?.onClose());
     expect(screen()?.notice).toBeNull();
     expect(reset.onDone).not.toHaveBeenCalled();
     act(() => screen()?.onClose());
     expect(reset.onDone.mock.calls).toEqual([[RUN, null]]);
     expect(mockReplanned).toHaveBeenCalledTimes(1);
-    write.mockRestore();
   });
 
   it("opening a row takes the rejected plan's line down", async () => {
     const reset = await resetting();
     await act(async () => reset.fail());
+    expect(screen()?.notice).toBe("Something went wrong. Nothing was changed.");
     act(() => screen()?.onSelectRow());
     expect(screen()?.notice).toBeNull();
+  });
+
+  it.each(["Back", "unmount"])(
+    "a plan rejected after %s forgets nothing",
+    async (how) => {
+      const { calls, store } = spied();
+      const reset = await resetting(store);
+      if (how === "Back") act(() => screen()?.onClose());
+      act(() => tree?.unmount());
+      tree = null;
+      await act(async () => reset.fail());
+      await settle();
+      expect(calls).toEqual(["read"]);
+    },
+  );
+
+  it("a screen reopened before the plan lands reads after it, so its changes come after the reset", async () => {
+    const { calls, store } = spied();
+    const reset = await resetting(store);
+    act(() => screen()?.onClose());
+    act(() => tree?.unmount());
+    mockScreen = null;
+    open(store);
+    // Longer than a store call may take: the plan is not one.
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
+    });
+    expect(screen()).toBeNull();
+    await act(async () => reset.land());
+    await settle();
+    await act(async () => {
+      screen()?.onSave(ON);
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(calls).toEqual(["read", "forget", "read", "write"]);
   });
 
   it("Back meanwhile closes at once, without planning twice or closing again", async () => {
@@ -372,21 +459,5 @@ describe("ChannelsRoute reset", () => {
     tree = null;
     await act(async () => reset.land());
     expect(reset.onDone).not.toHaveBeenCalled();
-  });
-
-  it("plans only once the stored record is gone, so forgetting it cannot take the new lineup", async () => {
-    let forgotten: (ok: boolean) => void = () => undefined;
-    mockReplanned.mockClear();
-    open({
-      ...keeper,
-      forget: () => new Promise<boolean>((resolve) => (forgotten = resolve)),
-    });
-    await settle();
-    act(() => screen()?.onReset());
-    await settle();
-    expect(mockReplanned).not.toHaveBeenCalled();
-    await act(async () => forgotten(true));
-    await settle();
-    expect(mockReplanned).toHaveBeenCalledTimes(1);
   });
 });
