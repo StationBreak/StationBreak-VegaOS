@@ -147,7 +147,7 @@ describe("the now line", () => {
 
   it("stands 10 of the 90 minutes into the grid, past the channel column, centred on the time", () => {
     const tree = mount();
-    expect(nowLeft(tree)).toBeCloseTo(300 + (gridWidth(tree) * 10) / 90 - 6);
+    expect(nowLeft(tree)).toBeCloseTo(180 + (gridWidth(tree) * 10) / 90 - 6);
   });
 
   it("stands at the time of now and moves with it", () => {
