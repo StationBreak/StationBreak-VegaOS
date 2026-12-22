@@ -6,6 +6,7 @@ import { Text } from "../layout/Text";
 import { guideProse, guideText } from "../layout/typography";
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import type { PickerView } from "./actionsRow";
+import { chromeSurface } from "./chromeSurface";
 
 // The picker a chip opens, as Fire's `TrackPicker` (feature/live ui/TrackPicker.kt, v1.0.0): the rows of one chip in the banner's chrome,
 // over the banner, 340 dp wide, at most eight rows in view. The row that plays has the banner's card fill, a semibold text and a dot; the
@@ -59,10 +60,7 @@ export function TrackPickerSheet(props: {
         bottom,
         width: s(PICKER_WIDTH_DP * 2),
         padding: s(12),
-        borderRadius: 4,
-        borderWidth: 1,
-        borderColor: colors.line,
-        backgroundColor: colors.card,
+        ...chromeSurface(s),
       }}
     >
       {picker.heading && (

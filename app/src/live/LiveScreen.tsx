@@ -895,6 +895,22 @@ export function LiveScreen(props: LiveScreenProps) {
   useEffect(() => {
     if (status.kind === "card" && bannerWaiting.current) armBanner();
   }, [status.kind, armBanner]);
+  // A slate's "Up next" banner stays with its card (Fire `CardBanner`) and leaves with it, unless another banner has replaced it.
+  const slateNext =
+    status.kind === "card" &&
+    status.station !== undefined &&
+    banner?.label === "upNext" &&
+    banner.row === null;
+  const heldBySlate = useRef(false);
+  useEffect(() => {
+    if (slateNext) {
+      if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
+      heldBySlate.current = true;
+    } else if (heldBySlate.current && status.kind !== "card") {
+      heldBySlate.current = false;
+      if (banner?.label === "upNext") clearBanner();
+    }
+  }, [slateNext, status.kind, banner, clearBanner]);
   useEffect(
     () => () => {
       if (entryTimer.current !== null) clearTimeout(entryTimer.current);

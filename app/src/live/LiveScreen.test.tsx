@@ -3449,6 +3449,8 @@ describe("LiveScreen", () => {
     const allowed = new Set<string>([
       ...(Object.values(dark).filter((v) => typeof v === "string") as string[]),
       withAlpha(dark.card, 0.85),
+      // The banner's ground (Fire's `chromeSurface`).
+      withAlpha(dark.page, 0.92),
       "#000000",
       "transparent",
       // The station card's ground (Fire's, not the guide's): its edge colour, behind the lift.
@@ -3501,7 +3503,9 @@ describe("LiveScreen", () => {
             (n.type as unknown) === "View" &&
             n.props.accessibilityLiveRegion === "polite",
         );
-        expect(flatStyle(banner.props.style).backgroundColor).toBe(dark.card);
+        expect(flatStyle(banner.props.style).backgroundColor).toBe(
+          withAlpha(dark.page, 0.92),
+        );
         expect(flatStyle(banner.props.style).borderColor).toBe(dark.line);
         const colours = drawn(tree);
         expect(colours).toContain(dark.focusFill);
@@ -3514,7 +3518,7 @@ describe("LiveScreen", () => {
       for (const stored of [null, "light"]) {
         const tree = await open(stored, { kind: "none", reason: "noStream" });
         const colours = drawn(tree);
-        expect(colours).toContain(dark.card);
+        expect(colours).toContain(withAlpha(dark.page, 0.92));
         expect(colours.filter((c) => !allowed.has(c))).toEqual([]);
         act(() => tree.unmount());
       }
@@ -4426,6 +4430,19 @@ describe("LiveScreen", () => {
       expect(shown()).toContain("Show b");
       expect(shown()).not.toContain("Show a");
       expect(shown()).not.toContain("min left");
+    });
+
+    it("the slate's UP NEXT banner stays as long as its card, then goes with the banner's time (Fire CardBanner)", async () => {
+      open(70, [
+        [0, 60, "a", 0],
+        [60, 90, null],
+        [90, 24 * 60, "b", 0],
+      ]);
+      await wait(3 * BANNER_MS);
+      expect(shown()).toContain("UP NEXT");
+      // The slate ends at minute 90 and b starts on its own: its tune is not announced as "up next".
+      await wait(20 * MIN - 3 * BANNER_MS + 1);
+      expect(shown()).not.toContain("UP NEXT");
     });
 
     it("with nothing coming up the slate's banner names the channel only", async () => {

@@ -3005,6 +3005,179 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    const fetchSettles = async (index: number, value: unknown) => {
+      await act(async () => {
+        mockLoads[index].settle({ kind: "ok", value });
+      });
+    };
+    // A channel edit whose replan lands when `land` is called.
+    const editMade = async () => {
+      let land: (run: unknown) => void = () => undefined;
+      await act(async () => mockLive.props?.onChannels?.());
+      await act(async () => {
+        mockChannels.props?.onReplanning?.(
+          new Promise<unknown>((resolve) => (land = resolve)),
+        );
+        mockChannels.props?.onDone?.(mockChannels.props.run, null);
+      });
+      return (run: unknown) => act(async () => land(run));
+    };
+    const EDITED = { ...STORED_RUN, nowMs: 3n };
+    const BOTH = { ...FRESH_RUN, nowMs: 4n };
+
+    it("an edit that lands during the fetch is followed by another fetch, which has both (#715)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      const land = await editMade();
+      await behind();
+      await land(EDITED);
+      expect(mockLoads).toHaveLength(1);
+      await fetchSettles(0, FRESH_RUN);
+      // The first fetch is not surely planned with the edit.
+      expect(mockLive.props?.run).toBe(EDITED);
+      expect(mockLoads).toHaveLength(2);
+      await fetchSettles(1, BOTH);
+      expect(mockLive.props?.run).toBe(BOTH);
+      expect(mockLive.mounts).toBe(1);
+      act(() => tree.unmount());
+    });
+
+    it("an edit that lands after the fetch starts another fetch, which has both (#715)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      const land = await editMade();
+      await behind();
+      await fetchSettles(0, FRESH_RUN);
+      await land(EDITED);
+      expect(mockLoads).toHaveLength(2);
+      await fetchSettles(1, BOTH);
+      expect(mockLive.props?.run).toBe(BOTH);
+      expect(mockLive.mounts).toBe(1);
+      act(() => tree.unmount());
+    });
+
+    it("an edit that lands before the fetch starts needs only that one (#715)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      const land = await editMade();
+      await land(EDITED);
+      await behind();
+      await fetchSettles(0, BOTH);
+      expect(mockLive.props?.run).toBe(BOTH);
+      expect(mockLoads).toHaveLength(1);
+      act(() => tree.unmount());
+    });
+
+    it("the lineup fetched for an edit is swapped in under an open Channels screen (#715)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await act(async () => mockLive.props?.onChannels?.());
+      await act(async () =>
+        mockChannels.props?.onReplanning?.(Promise.resolve(EDITED)),
+      );
+      await behind();
+      await fetchSettles(0, BOTH);
+      expect(mockChannels.props?.run).toBe(BOTH);
+      act(() => tree.unmount());
+    });
+
+    const changeLibraries = async () => {
+      await act(async () => {
+        mockLive.props?.onLibraries?.();
+      });
+      const { choices, stored } = mockPanel.props;
+      await act(async () => {
+        choices.open(stored);
+      });
+      await act(async () => {
+        choices.move(false);
+        choices.select();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(10);
+      });
+    };
+    const fails = { kind: "failure", error: { kind: "Timeout", causes: [] } };
+    const editThenWait = async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await (
+        await editMade()
+      )(EDITED);
+      return tree;
+    };
+
+    it("a library change stops the fetch for an edit, and a failed change makes it again (#715)", async () => {
+      const tree = await editThenWait();
+      await behind();
+      expect(mockLoads[0].wanted?.()).toBe(true);
+      await changeLibraries();
+      // It reads the old libraries, so it must not store them over the new choice.
+      expect(mockLoads[0].wanted?.()).toBe(false);
+      await act(async () => mockLoads[0].settle(fails));
+      await act(async () => mockLoads[1].settle(fails));
+      expect(mockLoads).toHaveLength(3);
+      expect(mockLoads[2].wanted?.()).toBe(true);
+      act(() => tree.unmount());
+    });
+
+    it("a library change stops the fetch behind the launch with no edit made (#715)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await behind();
+      expect(mockLoads[0].wanted?.()).toBe(true);
+      await changeLibraries();
+      expect(mockLoads[0].wanted?.()).toBe(false);
+      act(() => tree.unmount());
+    });
+
+    it("a sign-out stops the fetch behind the launch while its screen is still up (#715)", async () => {
+      const tree = await editThenWait();
+      await behind();
+      expect(mockLoads[0].wanted?.()).toBe(true);
+      // Not told: the live screen and its question stay up, so nothing else has ended this launch.
+      mockSignOutResult.value = "incomplete";
+      await act(async () => {
+        await mockLive.props?.onSignOut?.();
+      });
+      expect(mockLoads[0].wanted?.()).toBe(false);
+      await act(async () => mockLoads[0].settle(fails));
+      expect(mockLoads).toHaveLength(1);
+      act(() => tree.unmount());
+    });
+
+    it.each([
+      ["a failed library change is followed by it", fails, 2],
+      [
+        "a library change that is saved drops it",
+        { kind: "ok", value: FRESH_RUN },
+        1,
+      ],
+    ])(
+      "a fetch due during a library change waits, and %s (#715)",
+      async (_, answer, loads) => {
+        const tree = await editThenWait();
+        await changeLibraries();
+        await behind();
+        expect(mockLoads).toHaveLength(1);
+        await act(async () => mockLoads[0].settle(answer));
+        expect(mockLoads).toHaveLength(loads);
+        act(() => tree.unmount());
+      },
+    );
+
     it("an older edit's lineup is not shown over the fetched one once a newer edit is made", async () => {
       held();
       mockStored.answer = STORED_RUN;

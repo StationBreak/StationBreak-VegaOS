@@ -28,9 +28,10 @@ import {
   type BannerLabel,
   type NextProgram,
 } from "./bannerLabel";
+import { chromeSurface } from "./chromeSurface";
 
 // The tune banner, as Fire's `CableBanner` (feature/live/.../ui/CableBanner.kt, v1.0.0): a strip along the bottom of the safe area in the
-// guide's colours inside a 1 dp border, a 2 dp progress line along its top, then one row: the channel's mark and number, the title, and
+// guide's colours on Fire's `chromeSurface`, a 2 dp progress line along its top, then one row: the channel's mark and number, the title, and
 // under it one line of the label (NOW), the episode line, the slot and the minutes left. Sizes are Fire's dp at 2x, scaled to the screen.
 // The label (Tuning in, Now, Up next, Programme change) and the "Next" line on the right are drawn (`bannerLabel.ts`). The Select banner's
 // row under it is Fire's `ActionsRow`: the Live and Last buttons, then the Audio, Subtitles and Version chips and "Converting for this TV",
@@ -108,10 +109,8 @@ export function TuneBanner(props: {
             right: insets.right,
             bottom: insets.bottom,
             minHeight: row === null ? s(116) : s(204),
-            backgroundColor: colors.card,
-            borderColor: colors.line,
-            borderWidth: 1,
           },
+          chromeSurface(s),
         ]}
       >
         {/* A card for what comes next has not begun: a blank 2 dp where the line would be (Fire). */}
@@ -234,7 +233,7 @@ export function TuneBanner(props: {
         </View>
         {row !== null && (
           <>
-            <View style={{ height: 1, backgroundColor: colors.line }} />
+            <View style={{ height: s(2), backgroundColor: colors.line }} />
             <View
               accessibilityLabel="Channel actions"
               style={{
@@ -303,7 +302,7 @@ export function TuneBanner(props: {
           picker={open}
           s={s}
           left={pickerLeft(
-            insets.left + 1 + (chipX[open.kind] ?? 0),
+            insets.left + s(2) + (chipX[open.kind] ?? 0),
             insets.left,
             width - insets.right,
             s(PICKER_WIDTH_DP * 2),
@@ -447,6 +446,6 @@ function Separator(): React.JSX.Element {
 }
 
 const styles = StyleSheet.create({
-  strip: { position: "absolute", borderRadius: 4, overflow: "hidden" },
+  strip: { position: "absolute", overflow: "hidden" },
   meta: { ...guideFigures("400") },
 });

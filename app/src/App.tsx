@@ -446,7 +446,7 @@ const AppScreens = ({
     service,
     holder,
     selection,
-    begin: (session, ids) => launch(serverSourceFor(session, ids)),
+    begin: (session, ids) => launch(() => serverSourceFor(session, ids)),
     stopWatchdog,
   });
   // The name the viewer typed to sign in, for "Signed in as". In memory only, as Fire's: none after Quick Connect or a restored
@@ -672,6 +672,7 @@ const AppScreens = ({
           change: (ticked, previous, onStored) => {
             const change = changeChoice(session, ticked, previous, onStored);
             alsoChanging(change);
+            changingLibraries.current = change;
             return change;
           },
           // A refused session: signed out (cleared), and sign-in says why, as for the first-run picker.
@@ -692,6 +693,7 @@ const AppScreens = ({
     onStored: () => void,
   ): Promise<ChangeResult> => {
     const held = () => mounted.current && holder.current() === session;
+    const librariesChanged = behind.current?.librariesChanged === true;
     const keep = (ids: ReadonlySet<string>) =>
       within(
         () =>
@@ -700,7 +702,10 @@ const AppScreens = ({
         false,
       );
     const revert = async () => {
-      if (previous !== null && held()) await keep(previous);
+      if (previous === null || !held()) return;
+      // Not put back: the new choice stays stored.
+      if ((await keep(previous)) && behind.current !== null)
+        behind.current.librariesChanged = librariesChanged;
     };
     if (!held()) return "Failed";
     // A device with no store keeps nothing: the choice then applies to this run only.
@@ -708,6 +713,7 @@ const AppScreens = ({
     onStored();
     // An Update library still out was built from the libraries before this change: its result is dropped.
     newestBuild.current++;
+    if (behind.current !== null) behind.current.librariesChanged = true;
     const source = serverSourceFor(session, ticked);
     try {
       const result = await buildBehind(source, held);
@@ -754,6 +760,8 @@ const AppScreens = ({
   };
   // The background build that is wanted: an older one is stopped before it stores anything, and its result is not used.
   const newestBuild = useRef(0);
+  // The last of those library changes (one runs at a time). None rejects.
+  const changingLibraries = useRef<Promise<unknown> | null>(null);
   // The library changes made in Settings and the replans after channel edits, all of them: each ends by storing a lineup. None rejects.
   const changing = useRef<Promise<unknown> | null>(null);
   const alsoChanging = (next: Promise<unknown>) => {
@@ -991,7 +999,8 @@ const AppScreens = ({
   // viewer goes straight to live TV, built from them without a request, and the fetch runs behind it. With nothing usable stored (a first
   // run, another account or choice, files that do not read) it is the load, with its "Loading" screen, as before. The screen up while
   // the stored data is read stays as it was ("Checking your server…"). A source that keeps nothing loads at once.
-  const launch = (source: LineupSource) => {
+  const launch = (makeSource: () => LineupSource) => {
+    const source = makeSource();
     const stored = source.loadStored;
     if (stored === undefined) {
       load(source);
@@ -1009,7 +1018,7 @@ const AppScreens = ({
         }
         trace("launch", "stored", run.channels.length);
         setScreen({ kind: "channels", run, view: "live" });
-        refreshBehind(source, run, still);
+        refreshBehind(source, makeSource, run, still);
       },
       () => {
         if (still()) load(source);
@@ -1017,25 +1026,55 @@ const AppScreens = ({
     );
   };
 
-  // The last lineup that fetch swapped in, and the one it replaced.
-  const refreshSwap = useRef<{ from: LineupResult; to: LineupResult } | null>(
-    null,
-  );
+  // That fetch, and the channel edits made meanwhile (#715): `stale` holds the stored lineup and its replans, which have the old library.
+  // An edit of one of them that lands is stored, so another fetch after it plans the new library with it. `fetched` is the last fetch's
+  // lineup, `edits` counts the landed ones (a fetch is shown only if none landed while it ran) and `busy` keeps fetches one at a time.
+  const behind = useRef<{
+    readonly stale: WeakSet<LineupResult>;
+    fetched: LineupResult | null;
+    edits: number;
+    busy: boolean;
+    librariesChanged: boolean;
+    readonly fetch: () => Promise<void>;
+  } | null>(null);
   // The fetch behind a launch from stored data. It stores the new lineup and library itself; here the result only replaces the lineup in
   // use. It never shows an error: offline, or any failure, keeps what plays (only a refused token signs out, as any load does). The swap
   // changes `run` under a live screen that keeps its key, so nothing is retuned: the programme on air plays on from the days it was
   // tuned with, and the new days are read where the screen already reads them, at the day boundary (`refreshDays` over `run.daysAt`).
-  // Not swapped when the viewer has left live TV or changed the lineup meanwhile (Channels, Libraries): what is stored is the new one.
+  // Not swapped when the viewer has left live TV or changed libraries meanwhile: what is stored is the new one. An edit's fetch is
+  // swapped in under the Channels screen too.
   const refreshBehind = (
-    source: LineupSource,
+    first: LineupSource,
+    makeSource: () => LineupSource,
     shown: LineupResult,
     still: () => boolean,
   ) => {
-    setTimeout(async () => {
-      if (!still()) return;
+    // A source that was cancelled holds no session, and one still to keep its library is not to be loaded again: one per fetch.
+    let unused: LineupSource | null = first;
+    // A live sign-out clears the session before the screen leaves, and `still` holds until then.
+    const session = holder.current();
+    const fetch = async () => {
+      state.busy = true;
+      // A library change still out decides whether this fetch is still wanted.
+      await changingLibraries.current;
+      const edits = state.edits;
+      let cancelled = false;
+      // Every fetch here reads the libraries chosen at launch: never stored over a newer choice.
+      const wanted = () => {
+        const is =
+          still() && holder.current() === session && !state.librariesChanged;
+        cancelled ||= !is;
+        return is;
+      };
+      if (!wanted()) {
+        state.busy = false;
+        return;
+      }
+      const source = unused ?? makeSource();
+      unused = null;
       try {
-        const result = await loadFrom(source, undefined, still, true);
-        if (!still()) return;
+        const result = await loadFrom(source, undefined, wanted, true);
+        if (!wanted()) return;
         if (result.kind === "failure") {
           trace("refresh:failed", result.error.kind.toLowerCase());
           if (sessionLost(result.error)) service.signOut();
@@ -1047,29 +1086,45 @@ const AppScreens = ({
           trace("refresh:failed", "empty");
           return;
         }
+        state.fetched = fresh;
         const now = screenNow.current;
         if (
+          // An edit that landed during this fetch is not surely in it: the next one has it.
+          state.edits === edits &&
           now.kind === "channels" &&
-          now.view === "live" &&
-          now.run === shown
+          (now.view === "live" || (edits > 0 && now.view === "manage")) &&
+          state.stale.has(now.run)
         ) {
-          refreshSwap.current = { from: shown, to: fresh };
           setScreen({
             ...now,
             run: fresh,
-            liveKey: now.liveKey ?? String(shown.nowMs),
+            liveKey: now.liveKey ?? String(now.run.nowMs),
           });
           trace("refresh:swapped", undefined, fresh.channels.length);
         } else {
           trace("refresh:kept");
         }
         setTimeout(() => {
-          if (still()) source.afterShown?.(still).catch(() => undefined);
+          if (wanted()) source.afterShown?.(wanted).catch(() => undefined);
         }, 2000);
       } catch {
         trace("refresh:failed", "thrown");
+      } finally {
+        state.busy = false;
+        // Cancelled by a library change that may yet fail: asked again once it has ended.
+        if ((state.edits !== edits || cancelled) && still()) fetch();
       }
-    }, REFRESH_DELAY_MS);
+    };
+    const state: NonNullable<typeof behind.current> = {
+      stale: new WeakSet([shown]),
+      fetched: null,
+      edits: 0,
+      busy: true,
+      librariesChanged: false,
+      fetch,
+    };
+    behind.current = state;
+    setTimeout(fetch, REFRESH_DELAY_MS);
   };
 
   // An expired session while a stream plays signs out through the service, the same as an expiry during a load; the
@@ -1338,13 +1393,16 @@ const AppScreens = ({
                   alsoChanging(replanning.catch(() => undefined));
                   replanning.then(
                     (fresh) => {
+                      const state = behind.current;
+                      const stale = state?.stale.has(run) === true;
+                      if (stale) state.stale.add(fresh);
                       setScreen((now) =>
                         now.kind === "channels" &&
                         (now.view === "live" || now.view === "manage") &&
                         (now.run === run ||
                           (newestBuild.current === mine &&
-                            refreshSwap.current?.from === run &&
-                            refreshSwap.current.to === now.run))
+                            stale &&
+                            state.fetched === now.run))
                           ? {
                               ...now,
                               run: fresh,
@@ -1352,6 +1410,10 @@ const AppScreens = ({
                             }
                           : now,
                       );
+                      if (stale) {
+                        state.edits++;
+                        if (!state.busy) state.fetch();
+                      }
                     },
                     () => undefined,
                   );
