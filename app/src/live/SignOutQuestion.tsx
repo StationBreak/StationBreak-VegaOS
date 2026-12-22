@@ -179,22 +179,22 @@ export function SignOutQuestion({
         >{`Signed in to ${name}`}</Text>
       )}
       {!notTold && (
-        <Text style={styles.note}>
+        <Text style={styles.body}>
           You'll need to sign in again on this TV.
         </Text>
       )}
       {notTold && (
-        <Text style={styles.note} aria-live="polite">
+        <Text style={styles.body} aria-live="polite">
           {`${SIGN_OUT_NOT_TOLD} Press Select to go on.`}
         </Text>
       )}
       {failed && !busy && (
-        <Text style={styles.note} aria-live="polite">
+        <Text style={styles.body} aria-live="polite">
           Something went wrong. Try again.
         </Text>
       )}
       {busy && !notTold ? (
-        <Text style={styles.note} aria-live="polite">
+        <Text style={styles.body} aria-live="polite">
           Signing out…
         </Text>
       ) : null}
@@ -244,17 +244,28 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       ...leftPanelStyle(s, insets, colors),
       backgroundColor: colors.sheet,
     },
-    title: { color: colors.textPrimary, fontSize: s(44), ...guideText("700") },
+    // Fire's `SheetMeasures`: title 24 sp, body 16, caption 14 (the "Signed in to" line).
+    title: {
+      color: colors.textPrimary,
+      fontSize: s(48),
+      lineHeight: s(48),
+      ...guideText("600"),
+    },
     note: {
       color: colors.textSecondary,
       ...guideProse(s(28)),
+      marginTop: s(16),
+    },
+    body: {
+      color: colors.textSecondary,
+      ...guideProse(s(32)),
       marginTop: s(16),
     },
     answers: { marginTop: s(32) },
     answer: {
       color: colors.textPrimary,
       fontSize: s(32),
-      ...guideText("600"),
+      ...guideText("500"),
       paddingVertical: s(14),
       paddingHorizontal: s(20),
       marginTop: s(8),
