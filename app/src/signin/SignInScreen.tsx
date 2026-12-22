@@ -71,6 +71,8 @@ export interface SignInScreenProps {
   readonly preset?: DebugPreset | null;
   /** One line shown above the form: why the stored session was refused at launch. */
   readonly notice?: string | null;
+  /** The viewer typed or started an attempt: the notice is done with (Fire's `settled`). */
+  readonly onNoticeDone?: () => void;
   /** "Step 2 of 3" above the headline: only in a flow started at Welcome. */
   readonly showStep: boolean;
 }
@@ -122,6 +124,7 @@ export const SignInScreen = ({
   onDemo,
   preset = null,
   notice = null,
+  onNoticeDone,
   showStep,
 }: SignInScreenProps) => {
   const styles = useScaledStyles(stylesFor);
@@ -183,6 +186,7 @@ export const SignInScreen = ({
   const startQuickConnect = () => {
     // One attempt at a time, as Fire's `onQuickConnect` (a sign-in in flight is not interrupted by a press).
     if (busy || quickRun.current !== null) return;
+    onNoticeDone?.();
     // No password stays typed beside a Quick Connect press.
     setPassword("");
     setProblem(null);
@@ -210,6 +214,7 @@ export const SignInScreen = ({
 
   const submit = async () => {
     if (busy || !available.password) return;
+    onNoticeDone?.();
     if (username.trim() === "") {
       setProblem({
         ...blankCopy(SIGNIN_TEXT.blankUsername),
@@ -352,7 +357,11 @@ export const SignInScreen = ({
                 label={SIGNIN_TEXT.username}
                 hint={SIGNIN_TEXT.usernameHint}
                 value={username}
-                onChangeText={setUsername}
+                onChangeText={(text) => {
+                  if (text === username) return;
+                  onNoticeDone?.();
+                  setUsername(text);
+                }}
                 onSubmit={() => passwordInput.current?.focus()}
                 preferred={focusOn === "username"}
                 editable={!busy}
@@ -366,7 +375,11 @@ export const SignInScreen = ({
                     hint={SIGNIN_TEXT.passwordHint}
                     value={password}
                     inputRef={passwordInput}
-                    onChangeText={setPassword}
+                    onChangeText={(text) => {
+                      if (text === password) return;
+                      onNoticeDone?.();
+                      setPassword(text);
+                    }}
                     onSubmit={() => {
                       submit().catch(() => undefined);
                     }}
