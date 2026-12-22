@@ -312,17 +312,31 @@ describe("Stan's acts", () => {
     expect(Math.abs(at(act.moves.earL.rot!, 1.2))).toBeLessThan(2.1);
   });
 
-  it("the opening's waving hand stays within 2 units of Fire's path", () => {
-    const { rot, y } = actOf("opening").moves.armR;
-    // The hand as drawn, from the shoulder it turns about.
-    const [dx, dy] = [170 - 116, -69 + 10];
+  it("the opening's waving hand follows Fire's path, from a shoulder that stays put", () => {
+    const { rot, reachOut } = actOf("opening").moves.armR;
+    // The transform as `Stan.tsx` lists it, about the shoulder: stretch along the drawn arm, then turn.
+    const placed = (x: number, y: number, s: number) => {
+      const axis = (reachOut!.deg * Math.PI) / 180;
+      const [px, py] = [x - 116, y + 10];
+      const along =
+        (px * Math.cos(axis) + py * Math.sin(axis)) * at(reachOut!.by, s);
+      const across = -px * Math.sin(axis) + py * Math.cos(axis);
+      const a = axis + (at(rot!, s) * Math.PI) / 180;
+      return [
+        116 + along * Math.cos(a) - across * Math.sin(a),
+        -10 + along * Math.sin(a) + across * Math.cos(a),
+      ];
+    };
     for (let s = 1.3; s < 6.3; s += 0.05) {
-      const a = (at(rot!, s) * Math.PI) / 180;
-      const handX = 116 + dx * Math.cos(a) - dy * Math.sin(a);
-      const handY = -10 + dx * Math.sin(a) + dy * Math.cos(a) + at(y!, s);
-      const fireX = 170 + 14 * Math.sin(7 * s);
-      const fireY = -74 + 5 * Math.cos(14 * s);
-      expect(Math.hypot(handX - fireX, handY - fireY)).toBeLessThan(2);
+      const [hx, hy] = placed(170, -69, s);
+      expect(
+        Math.hypot(
+          hx - (170 + 14 * Math.sin(7 * s)),
+          hy - (-74 + 5 * Math.cos(14 * s)),
+        ),
+      ).toBeLessThan(2);
+      const [rx, ry] = placed(116, 0, s);
+      expect(Math.hypot(rx - 116, ry)).toBeLessThan(5);
     }
   });
 });

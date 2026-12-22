@@ -188,8 +188,10 @@ function styleOf(
   u: number,
   clock: Clocks,
 ): AnimatedStyle {
-  const transform: Record<string, Animated.AnimatedInterpolation<number>>[] =
-    [];
+  const transform: Record<
+    string,
+    Animated.AnimatedInterpolation<number> | string
+  >[] = [];
   const add = (
     key: string,
     d: Drive | undefined,
@@ -200,6 +202,12 @@ function styleOf(
   add("translateX", move.x, (n) => n * u);
   add("translateY", move.y, (n) => n * u);
   add("rotate", move.rot, (n) => `${n}deg`);
+  if (move.reachOut) {
+    const { deg, by } = move.reachOut;
+    transform.push({ rotate: `${deg}deg` });
+    add("scaleX", by, (n) => n);
+    transform.push({ rotate: `${-deg}deg` });
+  }
   add("scaleY", move.sy, (n) => n);
   add("scale", move.scale, (n) => n);
   return {

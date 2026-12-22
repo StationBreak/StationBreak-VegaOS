@@ -36,6 +36,8 @@ export interface Move {
   readonly y?: Drive;
   readonly sy?: Drive;
   readonly scale?: Drive;
+  /** Stretched along the line `deg` degrees from the x axis, through the layer's origin (before `rot` turns it). */
+  readonly reachOut?: { readonly deg: number; readonly by: Drive };
   readonly alpha?: Drive;
 }
 
@@ -135,7 +137,8 @@ export function reach(d: Drive): number {
 export function periodsOf(act: Act): number[] {
   const drives = [
     ...[...Object.values(act.moves), ...(act.lift ? [act.lift] : [])].flatMap(
-      (m) => Object.values(m) as Drive[],
+      ({ reachOut, ...rest }) =>
+        [...Object.values(rest), ...(reachOut ? [reachOut.by] : [])] as Drive[],
     ),
     ...(act.snow ? [act.snow] : []),
   ];
@@ -339,15 +342,27 @@ const trouble = (): Act => {
  * on them: the whole figure lifts as they grow, and his feet stay put), the right hand waving and the ears swaying from 1.25 s, happy from 1.3 s. Each
  * face is a layer of its own and the clock swaps them. The title and the fade are the screen's (`StanOpening.tsx`), on this loop too.
  */
-// Fire's waving hand is at x = 170 + 14 sin 7t, y = -74 + 5 cos 14t. Turning the arm about its shoulder (54 across and 59 down to the hand) gives
-// the x; it also carries the hand up and down, which the shift takes back out before adding Fire's own bob (the art is drawn at its top).
-const WAVE_DEG = 14;
-const WAVE_TURN = (WAVE_DEG * Math.PI) / 180;
-const WAVE_BOB = 5 + (59 * WAVE_TURN ** 2) / 4;
-const WAVE_Y = drive(sine(7, -54 * WAVE_TURN), {
-  periodMs: periodOf(14),
-  keys: sineKeys(-2 * WAVE_BOB, 0, 0.25),
+// Fire's waving hand is at x = 170 + 14 sin w, y = -74 + 5 cos 2w (w = 7t), its shoulder fixed. The arm here is drawn once, so it is turned about
+// the shoulder and stretched along itself until the hand is there.
+const SHOULDER = [116, -10] as const;
+const DRAWN = [170 - SHOULDER[0], -69 - SHOULDER[1]] as const;
+const DRAWN_DEG = (Math.atan2(DRAWN[1], DRAWN[0]) * 180) / Math.PI;
+/** Where Fire's hand is from the shoulder at `v` of the way round its wave. */
+const waveHand = (v: number) =>
+  [
+    170 + 14 * Math.sin(TAU * v) - SHOULDER[0],
+    -74 + 5 * Math.cos(2 * TAU * v) - SHOULDER[1],
+  ] as const;
+const waveLoop = (f: (x: number, y: number) => number): Drive => ({
+  terms: [{ periodMs: periodOf(7), keys: keys((v) => f(...waveHand(v))) }],
 });
+const WAVE: Move = {
+  rot: waveLoop((x, y) => (Math.atan2(y, x) * 180) / Math.PI - DRAWN_DEG),
+  reachOut: {
+    deg: DRAWN_DEG,
+    by: waveLoop((x, y) => Math.hypot(x, y) / Math.hypot(...DRAWN)),
+  },
+};
 
 const opening = (): Act => {
   const at = (
@@ -388,7 +403,7 @@ const opening = (): Act => {
       earL: { rot: { terms: [sine(5, 4)], gate: sway } },
       earR: { rot: { terms: [sine(5, -4)], gate: sway } },
       armL: { alpha: waving },
-      armR: { alpha: waving, rot: drive(sine(7, WAVE_DEG)), y: WAVE_Y },
+      armR: { ...WAVE, alpha: waving },
       "eyes.sleep": { alpha: during(0, 0.6) },
       eyes: {
         sy: drive(at((p) => Math.max(1.5 / 16, ramp(p, 0.6, 0.8)), [0.6, 0.8])),
