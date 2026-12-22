@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { addBackListener } from "../stan/openingGate";
-import { StepsCancelled } from "@stationbreak/core";
+import { isStepsCancelled } from "@stationbreak/core";
 import React, {
   useCallback,
   useEffect,
@@ -227,7 +227,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     next.then(
       (planned) => onDone(planned, numberOfChannel(planned, id)),
       (error: unknown) => {
-        if (error instanceof StepsCancelled) return;
+        if (isStepsCancelled(error)) return;
         watchId.current = null;
         setFailed("replan");
       },
