@@ -9,6 +9,13 @@ import React, {
   useState,
 } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
+import {
+  Defs,
+  LinearGradient,
+  Rect,
+  Stop,
+  Svg,
+} from "@amazon-devices/react-native-svg";
 import { Text } from "../layout/Text";
 import { KeyHintRow } from "../layout/KeyHintRow";
 import { backHint } from "../layout/keyHints";
@@ -31,7 +38,6 @@ import { useSafeInsets } from "../layout/ScreenFitContext";
 import {
   GUIDE_COLORS,
   SHEET_SCRIM,
-  withAlpha,
   type GuideColors,
 } from "../layout/guideTheme";
 import { pictureLabelOf } from "./pictureLabel";
@@ -1039,8 +1045,8 @@ export function Guide(props: GuideProps) {
         </View>
       </View>
       {label !== null && (
-        // The label along the top of the picture (Fire `PictureLabelBar`): always the Dark tokens, as it sits over video. The page colour at 88%
-        // behind the mark, number and title, fading out over the bottom third so no hard edge crosses the picture.
+        // The label along the top of the picture (Fire `PictureLabelBar`): 32 dp tall, always the Dark tokens, as it sits over video. The scrim is
+        // the page colour at 88% for the top 24 dp, fading to nothing over the last 8 dp so no hard edge crosses the picture.
         <View
           pointerEvents="none"
           accessible
@@ -1054,13 +1060,45 @@ export function Guide(props: GuideProps) {
         >
           <View
             style={{
-              height: s(48),
+              height: s(64),
               flexDirection: "row",
               alignItems: "center",
               paddingHorizontal: s(20),
-              backgroundColor: withAlpha(GUIDE_COLORS.dark.page, 0.88),
             }}
           >
+            <Svg
+              style={StyleSheet.absoluteFill}
+              width={hole.width}
+              height={s(64)}
+            >
+              <Defs>
+                <LinearGradient
+                  id="picture-label-scrim"
+                  x1={0}
+                  y1={0}
+                  x2={0}
+                  y2={1}
+                >
+                  {[
+                    [0, 0.88],
+                    [0.75, 0.88],
+                    [1, 0],
+                  ].map(([offset, opacity]) => (
+                    <Stop
+                      key={offset}
+                      offset={offset}
+                      stopColor={GUIDE_COLORS.dark.page}
+                      stopOpacity={opacity}
+                    />
+                  ))}
+                </LinearGradient>
+              </Defs>
+              <Rect
+                width={hole.width}
+                height={s(64)}
+                fill="url(#picture-label-scrim)"
+              />
+            </Svg>
             <ChannelMark
               markKey={label.markKey}
               initials={initials.get(label.channelId) ?? ""}
@@ -1113,12 +1151,6 @@ export function Guide(props: GuideProps) {
               )}
             </Text>
           </View>
-          <View
-            style={{
-              height: s(16),
-              backgroundColor: withAlpha(GUIDE_COLORS.dark.page, 0.4),
-            }}
-          />
         </View>
       )}
       {aboutRow !== null && (
@@ -1286,7 +1318,7 @@ const stylesFor = (c: GuideColors) => {
       borderRightWidth: 1,
       borderRightColor: c.line,
     },
-    menuText: { ...guideText("700") },
+    menuText: { ...guideText("500") },
     clockBox: { justifyContent: "center" },
     clock: { color: palette.dim, ...guideFigures("600") },
     tick: {
