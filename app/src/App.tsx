@@ -744,8 +744,8 @@ const AppScreens = ({
   };
   // The background build that is wanted: an older one is stopped before it stores anything, and its result is not used.
   const newestBuild = useRef(0);
-  // The last library change made in Settings.
-  const changing = useRef<Promise<ChangeResult> | null>(null);
+  // The last library change made in Settings, or replan after a channel edit: each ends by storing a lineup.
+  const changing = useRef<Promise<unknown> | null>(null);
 
   // A lineup built by a change: kept for when the panel closes; once it has closed, it replaces the lineup in use at once.
   const adopt = (run: LineupResult) => {
@@ -784,12 +784,14 @@ const AppScreens = ({
   // keeps playing and the sheet stays up. The line under the row says how it stands. A failure leaves the lineup that was playing.
   const updateLibrary = (run: LineupResult) =>
     withStoredChoice(run, (session, stored) => {
+      // An update still out: its line stays.
+      if (updating.current === session) return;
       if (stored.kind === "unreadable") {
         setUpdateStatus({ session, line: LIBRARIES_UNREADABLE });
       } else if (stored.kind !== "chosen") {
         // Nothing stored (a device with no store keeps nothing): there is no choice to build from, and trying again does not help.
         setUpdateStatus({ session, line: LIBRARIES_NONE_CHOSEN });
-      } else if (updating.current !== session) {
+      } else {
         updating.current = session;
         setUpdateStatus({ session, line: UPDATING_LINE });
         update(session, stored.ids).finally(() => {
@@ -1318,6 +1320,9 @@ const AppScreens = ({
                   // A change made here overtakes an update still out: it planned without it.
                   if (replanning !== undefined || next !== run) {
                     newestBuild.current++;
+                  }
+                  if (replanning !== undefined) {
+                    changing.current = replanning.catch(() => undefined);
                   }
                   // A replan runs behind the live screen, which keeps playing: when it lands the lineup is swapped in
                   // (no re-key), unless the viewer has moved on from the lineup it was made from (Channels reopened meanwhile gets it too).

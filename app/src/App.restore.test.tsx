@@ -2365,11 +2365,14 @@ describe("App launch", () => {
           const tree = await live();
           await update();
           await act(async () => mockLive.props?.onChannels?.());
+          let planned: () => void = () => undefined;
           await act(async () =>
             mockChannels.props?.onDone?.(
               mockChannels.props.run,
               null,
-              new Promise(() => undefined),
+              new Promise((_resolve, reject) => {
+                planned = () => reject(new Error("synthetic"));
+              }),
             ),
           );
           expect(mockLoads[1].wanted?.()).toBe(false);
@@ -2379,6 +2382,10 @@ describe("App launch", () => {
           await startLoads();
           expect(mockLive.props?.run?.nowMs).not.toBe(9n);
           expect(mockLive.props?.updateLine).toBe("Updating…");
+          // The replan stores a lineup too: the update waits for it before it runs again.
+          expect(mockLoads).toHaveLength(2);
+          await act(async () => planned());
+          await startLoads();
           expect(mockLoads).toHaveLength(3);
           act(() => tree.unmount());
         });
