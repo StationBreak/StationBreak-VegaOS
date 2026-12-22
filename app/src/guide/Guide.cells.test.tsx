@@ -10,6 +10,8 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
 import { GuideThemeProvider } from "../layout/GuideThemeContext";
+import { ScreenFitProvider } from "../layout/ScreenFitContext";
+import type { ScreenFit } from "../layout/screenFit";
 import type { GuideTheme } from "../layout/guideTheme";
 import { CHANNEL_COLUMN_WIDTH } from "./ChannelTile";
 import { Guide } from "./Guide";
@@ -81,6 +83,7 @@ function mount(
   now = 0,
   theme: GuideTheme = "dark",
   channels = 1,
+  fit: ScreenFit = "safe",
 ) {
   const days = Array.from({ length: channels }, (_, i) => {
     const base = dayOf(i + 1, items);
@@ -92,16 +95,18 @@ function mount(
   let tree!: ReactTestRenderer;
   act(() => {
     tree = create(
-      <GuideThemeProvider theme={theme} setTheme={jest.fn()}>
-        <Guide
-          days={days}
-          nowMs={DAY_START + now * MIN}
-          describe={(id) => ITEMS[id] ?? null}
-          onTune={jest.fn()}
-          onClose={jest.fn()}
-          dayEndMs={DAY_START + 1440 * MIN}
-        />
-      </GuideThemeProvider>,
+      <ScreenFitProvider fit={fit} setFit={jest.fn()}>
+        <GuideThemeProvider theme={theme} setTheme={jest.fn()}>
+          <Guide
+            days={days}
+            nowMs={DAY_START + now * MIN}
+            describe={(id) => ITEMS[id] ?? null}
+            onTune={jest.fn()}
+            onClose={jest.fn()}
+            dayEndMs={DAY_START + 1440 * MIN}
+          />
+        </GuideThemeProvider>
+      </ScreenFitProvider>,
     );
   });
   return tree;
@@ -706,5 +711,27 @@ describe("the guide sheets' edge line (Fire `Sheet.kt`: 1 dp `sheet.line`, on th
     // The first entry is About: its sheet is on the right, the line on its left.
     press("select");
     expect(edges("Left")).toEqual(line);
+  });
+});
+
+// Fire `sheetGround` (Sheet.kt): a right sheet's outer padding is the safe inset but never under its 16 dp gutter, and its ground is that
+// plus 380 - 16 = 364 dp. (With no inset at all the old sizes were the same, so Edge, under the gutter, is the low case.)
+describe("the About sheet's width", () => {
+  it.each([
+    ["safe", 96],
+    ["edge", 32],
+  ] as const)("%s", (fit, outer) => {
+    const tree = mount([[0, 60, "film"]], 0, "dark", 1, fit);
+    const press = (eventType: string) =>
+      act(() => mockKeys?.({ eventType, eventKeyAction: 0 }));
+    press("menu");
+    press("select");
+    const sheet = tree.root
+      .findAll((n) => (n.type as unknown) === "View")
+      .map(styleOf)
+      .find((st) => st?.borderLeftWidth !== undefined)!;
+    expect(sheet.width).toBe(728 + outer);
+    expect(sheet.paddingRight).toBe(outer);
+    expect(sheet.paddingLeft).toBe(32);
   });
 });
