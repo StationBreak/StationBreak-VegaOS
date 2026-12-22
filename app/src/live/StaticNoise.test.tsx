@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import React from "react";
 import { AccessibilityInfo, Image } from "react-native";
 import { act, create } from "react-test-renderer";
@@ -6,7 +8,6 @@ import {
   STATIC_SWAPS_PER_SECOND,
   StaticNoise,
 } from "./StaticNoise";
-import { TILE_COUNT, tileUris } from "./staticNoiseTiles";
 import { flatStyle } from "../layout/testing";
 
 // The static never flashes faster than the Fire's (one frame every 80 ms), swaps without ever loading an image, and stops when it goes.
@@ -23,44 +24,41 @@ const mount = (onError = jest.fn()) => {
   });
   return { tree, onError };
 };
-/** The tiles in view: those at Fire's noise opacity. */
+/** Which frames are in view (at Fire's noise opacity), by their place. */
 const visible = (tree: ReturnType<typeof create>) =>
   tree.root
     .findAllByType(Image)
-    .filter((i) => flatStyle(i.props.style).opacity === STATIC_OPACITY)
-    .map((i) => (i.props.source as { uri: string }).uri);
+    .flatMap((image, i) =>
+      flatStyle(image.props.style).opacity === STATIC_OPACITY ? [i] : [],
+    );
 
 describe("the static", () => {
-  it("has all six tiles mounted at once and exactly one in view, so a swap loads nothing", () => {
+  it("has Fire's four 480 x 270 frames mounted at once and exactly one in view, so a swap loads nothing", () => {
     const { tree } = mount();
     const images = tree.root.findAllByType(Image);
-    expect(images).toHaveLength(TILE_COUNT);
-    expect(images.map((i) => (i.props.source as { uri: string }).uri)).toEqual([
-      ...tileUris(),
-    ]);
-    expect(visible(tree)).toEqual([tileUris()[0]]);
+    expect(images).toHaveLength(4);
+    expect(
+      new Set(images.map((i) => JSON.stringify(i.props.source))).size,
+    ).toBe(4);
+    expect(visible(tree)).toEqual([0]);
+    for (let i = 0; i < 4; i++) {
+      const png = fs.readFileSync(
+        path.join(__dirname, "assets", `snow${i}.png`),
+      );
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([480, 270]);
+    }
     act(() => tree.unmount());
   });
 
-  it("swaps its tiles at most as fast as Fire's static, in turn, round the six", () => {
+  it("swaps its frames at most as fast as Fire's static, in turn, round the four", () => {
     expect(STATIC_SWAPS_PER_SECOND).toBeLessThanOrEqual(FIRE_SWAPS_PER_SECOND);
     const { tree } = mount();
-    const seen = [visible(tree)[0]];
-    for (let i = 0; i < Math.round(STATIC_SWAPS_PER_SECOND); i++) {
+    for (let i = 1; i <= 8; i++) {
       act(() => {
         jest.advanceTimersByTime(Math.round(1000 / STATIC_SWAPS_PER_SECOND));
       });
-      expect(visible(tree)).toHaveLength(1);
-      seen.push(visible(tree)[0]);
+      expect(visible(tree)).toEqual([i % 4]);
     }
-    // A second of it: one swap per step, and the tiles come round in order.
-    const uris = tileUris();
-    expect(seen).toEqual(
-      Array.from(
-        { length: Math.round(STATIC_SWAPS_PER_SECOND) + 1 },
-        (_, i) => uris[i % TILE_COUNT],
-      ),
-    );
     act(() => tree.unmount());
   });
 
@@ -123,9 +121,9 @@ describe("the static", () => {
     act(() => {
       jest.advanceTimersByTime(80);
     });
-    expect(visible(tree)).toEqual([tileUris()[1]]);
+    expect(visible(tree)).toEqual([1]);
     act(() => change(true));
-    expect(visible(tree)).toEqual([tileUris()[0]]);
+    expect(visible(tree)).toEqual([0]);
     expect(jest.getTimerCount()).toBe(0);
     act(() => tree.unmount());
   });
@@ -141,7 +139,7 @@ describe("the static", () => {
       jest.advanceTimersByTime(80);
     });
     expect(jest.getTimerCount()).toBe(0);
-    expect(visible(tree)).toEqual([tileUris()[0]]);
+    expect(visible(tree)).toEqual([0]);
     act(() => tree.unmount());
   });
 
@@ -164,7 +162,7 @@ describe("the static", () => {
     act(() => {
       jest.advanceTimersByTime(80);
     });
-    expect(visible(tree)).toEqual([tileUris()[1]]);
+    expect(visible(tree)).toEqual([1]);
     act(() => tree.unmount());
   });
 
