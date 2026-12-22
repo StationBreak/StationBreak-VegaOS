@@ -6,6 +6,7 @@ import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
 import { LOGO_PLATE } from "../layout/guideTheme";
 import { logoBox } from "./logoBox";
+import type { LogoPicture } from "./guideLogos";
 
 // The panel's title block (Fire `PanelTitle`, GuidePanelTitle.kt): one fixed-height block whether it holds the text title or the logo that stands
 // for it, content left-aligned and centred vertically, so nothing below it moves when one takes the place of the other. A logo there when the
@@ -18,12 +19,6 @@ export const LOGO_FADE_MS = 120;
 /** The block's height in design pixels: Fire's 46 dp at this panel's scale (its 24 sp title is 56 here). */
 export const TITLE_BLOCK_HEIGHT = 107;
 
-/** The size an image says it has (React Native's `onLoad`), or null when it says none. */
-interface Natural {
-  readonly width: number;
-  readonly height: number;
-}
-
 export function PanelTitle({
   title,
   logo,
@@ -33,31 +28,34 @@ export function PanelTitle({
   fontSize,
 }: {
   readonly title: string;
-  /** The logo's picture source, or null for the text title. */
-  readonly logo: string | null;
+  /** The logo, or null for the text title. */
+  readonly logo: LogoPicture | null;
   /** Whether the logo sits on a dark plate (the Light theme). */
   readonly plated: boolean;
   readonly s: (px: number) => number;
   readonly color: string;
   readonly fontSize: number;
 }) {
-  const reveal = useRef(new Animated.Value(logo === null ? 0 : 1)).current;
+  // The text gives way only to a logo that has loaded: one that fails to decode leaves the title standing.
+  const [loaded, setLoaded] = useState<string | null>(null);
   const [width, setWidth] = useState<number | null>(null);
-  const [natural, setNatural] = useState<Natural | null>(null);
-  const has = logo !== null;
+  const thereAtFirst = useRef(logo !== null).current;
+  const reveal = useRef(new Animated.Value(0)).current;
+  const has = logo !== null && loaded === logo.uri;
   useEffect(() => {
     const fade = Animated.timing(reveal, {
       toValue: has ? 1 : 0,
-      duration: LOGO_FADE_MS,
+      duration: thereAtFirst ? 0 : LOGO_FADE_MS,
       easing: Easing.linear,
       useNativeDriver: true,
     });
     fade.start();
     return () => fade.stop();
-  }, [has, reveal]);
+  }, [has, reveal, thereAtFirst]);
+  // The size comes from the picture's own header, never from the image view: Vega decodes to the view's size and reports that.
   const box =
-    logo !== null && width !== null && natural !== null
-      ? logoBox(natural, width, s(TITLE_BLOCK_HEIGHT), plated ? s(12) : 0)
+    logo !== null && width !== null
+      ? logoBox(logo, width, s(TITLE_BLOCK_HEIGHT), plated ? s(12) : 0)
       : null;
   return (
     <View
@@ -81,15 +79,15 @@ export function PanelTitle({
           {title}
         </Text>
       </Animated.View>
-      {logo !== null && (
+      {logo !== null && box !== null && (
         <Animated.View
           testID="panel-logo"
           pointerEvents="none"
           style={{
             position: "absolute",
             left: 0,
-            opacity: box === null ? 0 : reveal,
-            ...(plated && box !== null
+            opacity: reveal,
+            ...(plated
               ? {
                   backgroundColor: LOGO_PLATE,
                   borderRadius: s(4),
@@ -99,18 +97,11 @@ export function PanelTitle({
           }}
         >
           <Image
-            source={{ uri: logo }}
+            source={{ uri: logo.uri }}
             accessible={false}
             resizeMode="contain"
-            onLoad={(e) => {
-              const { width: w, height: h } = e.nativeEvent.source;
-              setNatural(w > 0 && h > 0 ? { width: w, height: h } : null);
-            }}
-            style={
-              box === null
-                ? { width: 1, height: 1 }
-                : { width: box.width, height: box.height }
-            }
+            onLoad={() => setLoaded(logo.uri)}
+            style={{ width: box.width, height: box.height }}
           />
         </Animated.View>
       )}
