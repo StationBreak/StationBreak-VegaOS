@@ -42,7 +42,15 @@ describe("the Update library lines (Fire guide_sync_*)", () => {
   });
 
   it("libraries that are gone say to choose them in Libraries", () => {
-    expect(updateFailedLine("gone")).toContain("Choose them in Libraries.");
+    expect(updateFailedLine("selectionGone")).toContain(
+      "Choose them in Libraries.",
+    );
+  });
+
+  it("an empty listing says the server sent something unreadable, as the Fire's Suspect does", () => {
+    expect(updateFailedLine("noneListed")).toBe(
+      "The server sent something StationBreak couldn’t read. Nothing changed.",
+    );
   });
 
   it("the finished line has the time in the device's clock", () => {
