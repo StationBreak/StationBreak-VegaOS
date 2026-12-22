@@ -446,7 +446,7 @@ const AppScreens = ({
     service,
     holder,
     selection,
-    begin: (session, ids) => launch(serverSourceFor(session, ids)),
+    begin: (session, ids) => launch(() => serverSourceFor(session, ids)),
     stopWatchdog,
   });
   // The name the viewer typed to sign in, for "Signed in as". In memory only, as Fire's: none after Quick Connect or a restored
@@ -672,6 +672,7 @@ const AppScreens = ({
           change: (ticked, previous, onStored) => {
             const change = changeChoice(session, ticked, previous, onStored);
             alsoChanging(change);
+            changingLibraries.current = change;
             return change;
           },
           // A refused session: signed out (cleared), and sign-in says why, as for the first-run picker.
@@ -759,6 +760,8 @@ const AppScreens = ({
   };
   // The background build that is wanted: an older one is stopped before it stores anything, and its result is not used.
   const newestBuild = useRef(0);
+  // The last of those library changes (one runs at a time). None rejects.
+  const changingLibraries = useRef<Promise<unknown> | null>(null);
   // The library changes made in Settings and the replans after channel edits, all of them: each ends by storing a lineup. None rejects.
   const changing = useRef<Promise<unknown> | null>(null);
   const alsoChanging = (next: Promise<unknown>) => {
@@ -996,7 +999,8 @@ const AppScreens = ({
   // viewer goes straight to live TV, built from them without a request, and the fetch runs behind it. With nothing usable stored (a first
   // run, another account or choice, files that do not read) it is the load, with its "Loading" screen, as before. The screen up while
   // the stored data is read stays as it was ("Checking your server…"). A source that keeps nothing loads at once.
-  const launch = (source: LineupSource) => {
+  const launch = (makeSource: () => LineupSource) => {
+    const source = makeSource();
     const stored = source.loadStored;
     if (stored === undefined) {
       load(source);
@@ -1014,7 +1018,7 @@ const AppScreens = ({
         }
         trace("launch", "stored", run.channels.length);
         setScreen({ kind: "channels", run, view: "live" });
-        refreshBehind(source, run, still);
+        refreshBehind(source, makeSource, run, still);
       },
       () => {
         if (still()) load(source);
@@ -1037,18 +1041,34 @@ const AppScreens = ({
   // use. It never shows an error: offline, or any failure, keeps what plays (only a refused token signs out, as any load does). The swap
   // changes `run` under a live screen that keeps its key, so nothing is retuned: the programme on air plays on from the days it was
   // tuned with, and the new days are read where the screen already reads them, at the day boundary (`refreshDays` over `run.daysAt`).
-  // Not swapped when the viewer has left live TV or changed libraries meanwhile: what is stored is the new one.
+  // Not swapped when the viewer has left live TV (the Channels screen too, for an edit's fetch, is kept) or changed libraries
+  // meanwhile: what is stored is the new one.
   const refreshBehind = (
-    source: LineupSource,
+    first: LineupSource,
+    makeSource: () => LineupSource,
     shown: LineupResult,
     still: () => boolean,
   ) => {
+    // A source that was cancelled holds no session, and one still to keep its library is not to be loaded again: one per fetch.
+    let unused: LineupSource | null = first;
     const fetch = async () => {
-      const edits = state.edits;
-      // A fetch for an edit reads the libraries chosen at launch: never stored over a newer choice.
-      const wanted = () => still() && (edits === 0 || !state.librariesChanged);
-      if (!wanted()) return;
       state.busy = true;
+      // A library change still out decides whether this fetch is still wanted.
+      await changingLibraries.current;
+      const edits = state.edits;
+      let cancelled = false;
+      // A fetch for an edit reads the libraries chosen at launch: never stored over a newer choice.
+      const wanted = () => {
+        const is = still() && (edits === 0 || !state.librariesChanged);
+        cancelled ||= !is;
+        return is;
+      };
+      if (!wanted()) {
+        state.busy = false;
+        return;
+      }
+      const source = unused ?? makeSource();
+      unused = null;
       try {
         const result = await loadFrom(source, undefined, wanted, true);
         if (!wanted()) return;
@@ -1088,7 +1108,8 @@ const AppScreens = ({
         trace("refresh:failed", "thrown");
       } finally {
         state.busy = false;
-        if (state.edits !== edits) fetch();
+        // Cancelled by a library change that may yet fail: asked again once it has ended.
+        if ((state.edits !== edits || cancelled) && still()) fetch();
       }
     };
     const state: NonNullable<typeof behind.current> = {

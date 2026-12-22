@@ -3089,16 +3089,7 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
-    it("a library change stops the fetch for an edit, and a failed change lets it go on (#715)", async () => {
-      held();
-      mockStored.answer = STORED_RUN;
-      const tree = await mount(<App />);
-      await settle();
-      await (
-        await editMade()
-      )(EDITED);
-      await behind();
-      expect(mockLoads[0].wanted?.()).toBe(true);
+    const changeLibraries = async () => {
       await act(async () => {
         mockLive.props?.onLibraries?.();
       });
@@ -3110,20 +3101,55 @@ describe("App launch", () => {
         choices.move(false);
         choices.select();
       });
-      // It reads the old libraries, so it must not store them over the new choice.
-      expect(mockLoads[0].wanted?.()).toBe(false);
       await act(async () => {
         jest.advanceTimersByTime(10);
       });
-      await act(async () => {
-        mockLoads[1].settle({
-          kind: "failure",
-          error: { kind: "Timeout", causes: [] },
-        });
-      });
+    };
+    const fails = { kind: "failure", error: { kind: "Timeout", causes: [] } };
+    const editThenWait = async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await (
+        await editMade()
+      )(EDITED);
+      return tree;
+    };
+
+    it("a library change stops the fetch for an edit, and a failed change makes it again (#715)", async () => {
+      const tree = await editThenWait();
+      await behind();
       expect(mockLoads[0].wanted?.()).toBe(true);
+      await changeLibraries();
+      // It reads the old libraries, so it must not store them over the new choice.
+      expect(mockLoads[0].wanted?.()).toBe(false);
+      await act(async () => mockLoads[0].settle(fails));
+      await act(async () => mockLoads[1].settle(fails));
+      expect(mockLoads).toHaveLength(3);
+      expect(mockLoads[2].wanted?.()).toBe(true);
       act(() => tree.unmount());
     });
+
+    it.each([
+      ["a failed library change is followed by it", fails, 2],
+      [
+        "a library change that is saved drops it",
+        { kind: "ok", value: FRESH_RUN },
+        1,
+      ],
+    ])(
+      "a fetch due during a library change waits, and %s (#715)",
+      async (_, answer, loads) => {
+        const tree = await editThenWait();
+        await changeLibraries();
+        await behind();
+        expect(mockLoads).toHaveLength(1);
+        await act(async () => mockLoads[0].settle(answer));
+        expect(mockLoads).toHaveLength(loads);
+        act(() => tree.unmount());
+      },
+    );
 
     it("an older edit's lineup is not shown over the fetched one once a newer edit is made", async () => {
       held();
