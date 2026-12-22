@@ -55,7 +55,7 @@ const key = (eventType: string) =>
 const text = (tree: ReactTestRenderer) => JSON.stringify(tree.toJSON());
 
 describe("Guide with menu items Family Mode has switched off", () => {
-  it("Select on a locked Channels does nothing and the note shows under it", () => {
+  it("Select on a locked Channels does nothing and the note shows under the rows", () => {
     const { tree, onMenu } = mount(["channels"]);
     key("menu");
     key("down");
@@ -71,6 +71,21 @@ describe("Guide with menu items Family Mode has switched off", () => {
     expect(note.lineHeight).toBe(note.fontSize! * 1.2);
     key("select");
     expect(onMenu).not.toHaveBeenCalled();
+  });
+
+  it("dims a locked row, focused or not, and no other", () => {
+    const { tree } = mount(["channels"]);
+    key("menu");
+    const opacity = (name: string) =>
+      (
+        StyleSheet.flatten(
+          tree.root.findAll(
+            (n) =>
+              (n.type as unknown) === "Text" && n.children.join("") === name,
+          )[0].props.style,
+        ) as TextStyle
+      ).opacity;
+    expect([opacity("Channels"), opacity("Settings")]).toEqual([0.55, 1]);
   });
 
   it("Settings is never locked, and the note goes when the focus leaves the locked item", () => {
