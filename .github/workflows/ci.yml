@@ -62,6 +62,9 @@ jobs:
       - name: Test the parity check script
         run: bash scripts/parity-check.test.sh
 
+      - name: Test the review verdict script
+        run: bash .github/scripts/review-verdict.test.sh
+
       # Screens, flow and look against Fire main (docs/parity.md). Fails when a Fire screen file has no row or changed after
       # its row was checked: review the change and update the row.
       - name: Check parity with Fire
