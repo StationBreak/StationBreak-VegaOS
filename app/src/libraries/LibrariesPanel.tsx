@@ -8,7 +8,7 @@ import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { traceFields } from "../debugTrace";
 import { Text } from "../layout/Text";
 import { guideText, setupType } from "../layout/typography";
-import { dpUnit, scaleFor } from "../layout/designScale";
+import { dpFor, dpUnit, scaleFor } from "../layout/designScale";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { pictureRect } from "../layout/pictureRect";
 import type { GuideColors } from "../layout/guideTheme";
@@ -40,10 +40,10 @@ export interface LibrariesPanelProps {
   readonly onDone: () => void;
 }
 
-/** The height of one row before scaling: the name (a 48 line), its line under it (40) and the ring. */
-const ROW_HEIGHT = 96;
 /** The gap between the panel and the picture's hole, before scaling (Fire `PanelGap`). */
 const PANEL_GAP = 32;
+/** Fire `drawnFocus` grows the focused row. */
+const FOCUS_SCALE = 1.02;
 
 export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
   const { choices, serverName, onDone } = props;
@@ -51,6 +51,7 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
   const { width, height } = useWindowDimensions();
   const s = useMemo(() => scaleFor(width), [width]);
   const insets = useSafeInsets();
+  const dp = useMemo(() => dpFor(width), [width]);
   // Fire's sp, unrounded: tracking is under a pixel.
   const sp = dpUnit(width);
   const opening = useRef(props.stored);
@@ -133,7 +134,7 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
         />
       )}
       <View style={[styles.panel, panel]}>
-        <View style={{ paddingHorizontal: s(12), paddingVertical: s(4) }}>
+        <View style={{ paddingHorizontal: s(24), paddingVertical: s(8) }}>
           <Text style={[styles.title, setupType("tagline", width)]}>
             {LIBRARIES_PANEL_TEXT.title}
           </Text>
@@ -171,13 +172,16 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
             <Line
               row={item}
               focused={index === state.focus}
-              height={s(ROW_HEIGHT)}
+              dp={dp}
               s={s}
               sp={sp}
             />
           )}
+          ItemSeparatorComponent={RowGap}
           showsVerticalScrollIndicator={false}
-          style={styles.list}
+          // The list clips: room at its sides for the focused row's growth, taken back so the rows keep the panel's width.
+          style={[styles.list, { marginHorizontal: -s(12) }]}
+          contentContainerStyle={{ paddingHorizontal: s(12) }}
           onLayout={(e) =>
             traceFields("libraries:list", {
               listw: Math.round(e.nativeEvent.layout.width),
@@ -189,6 +193,12 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
     </View>
   );
 }
+
+// Fire's 2 dp between rows.
+const RowGap = () => {
+  const { width } = useWindowDimensions();
+  return <View style={{ height: scaleFor(width)(4) }} />;
+};
 
 // A line under the title: polite, so a screen reader says it when it changes (Fire `NoteLine`).
 const Note = ({
@@ -217,11 +227,11 @@ const Note = ({
 const Line = React.memo(function Line(props: {
   readonly row: LibraryRow;
   readonly focused: boolean;
-  readonly height: number;
+  readonly dp: (n: number) => number;
   readonly s: (px: number) => number;
   readonly sp: number;
 }) {
-  const { row, focused, height, s, sp } = props;
+  const { row, focused, dp, s, sp } = props;
   const styles = useThemedStyles(stylesFor);
   const status = rowStatusText(row);
   return (
@@ -233,12 +243,21 @@ const Line = React.memo(function Line(props: {
       aria-selected={focused}
       accessibilityHint="Selects or clears this library"
       accessibilityValue={{ text: tickText(row) }}
-      style={[styles.line, { height }, focused && styles.focused]}
+      // React Native's border takes room, Compose's ring does not: the padding is Fire's 12 and 6 dp less the 3 dp ring.
+      style={[
+        styles.line,
+        {
+          paddingHorizontal: s(24) - s(6),
+          paddingVertical: s(12) - s(6),
+          borderWidth: s(6),
+          borderRadius: s(8),
+        },
+        focused && styles.focused,
+      ]}
     >
-      <TickBox ticked={row.ticked} />
+      <TickBox ticked={row.ticked} dp={dp} panel />
       <View style={[styles.texts, { marginLeft: s(24) }]}>
         <Text
-          numberOfLines={1}
           style={[
             styles.name,
             { fontSize: s(32), lineHeight: s(48), letterSpacing: 0.5 * sp },
@@ -263,7 +282,8 @@ const Line = React.memo(function Line(props: {
 
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
-    panel: { position: "absolute", backgroundColor: c.sheet },
+    // Fire's `LocalPanelColors.ground` is the guide's page.
+    panel: { position: "absolute", backgroundColor: c.page },
     voice: { position: "absolute", width: 1, height: 1, opacity: 0 },
     title: { color: c.textPrimary, ...guideText("400") },
     note: { color: c.textSecondary },
@@ -274,9 +294,10 @@ const stylesFor = (c: GuideColors) =>
     line: {
       flexDirection: "row",
       alignItems: "center",
-      paddingHorizontal: 12,
-      borderWidth: 3,
       borderColor: "transparent",
     },
-    focused: { borderColor: c.focusFill },
+    focused: {
+      borderColor: c.focusFill,
+      transform: [{ scale: FOCUS_SCALE }],
+    },
   });
