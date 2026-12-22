@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { LineupResult } from "../data/lineupSource";
 import { ChannelsRoute } from "./ChannelsRoute";
 import { STORE_CALL_LIMIT_MS, type ChoicesKeeper } from "./choicesWriter";
+import { dpUnit } from "../layout/designScale";
 import { safeInsets } from "../layout/screenFit";
 import { pictureRect } from "../layout/pictureRect";
 import { FIT_CASES, flatStyle, TEST_WINDOW, withFit } from "../layout/testing";
@@ -121,6 +122,43 @@ describe("the Channels screen's margins follow the screen fit", () => {
       ]);
       act(() => tree.unmount());
     }
+  });
+
+  it("the title is Fire's titleLarge: 22 sp on a 28 sp line", async () => {
+    const tree = await open(KEEPER, null);
+    const s = scaleOf(TEST_WINDOW.width);
+    const title = flatStyle(
+      tree.root.find(
+        (n) =>
+          (n.type as unknown) === "Text" && n.props.children === "Channels",
+      ).props.style,
+    );
+    expect([title.fontSize, title.lineHeight]).toEqual([s(44), s(56)]);
+    expect(title.fontFamily).toBe("Manrope-Regular");
+    act(() => tree.unmount());
+  });
+
+  it("the note under the title and the status line are Fire's bodyMedium", async () => {
+    const s = scaleOf(TEST_WINDOW.width);
+    const bodyMedium = [s(28), s(40), 0.2 * dpUnit(TEST_WINDOW.width)];
+    const typeOf = (tree: ReactTestRenderer, words: string) => {
+      const style = flatStyle(
+        tree.root.find(
+          (n) =>
+            (n.type as unknown) === "Text" &&
+            [n.props.children].flat().join("").includes(words),
+        ).props.style,
+      );
+      return [style.fontSize, style.lineHeight, style.letterSpacing];
+    };
+    mockMessage = "A synthetic status line";
+    const tree = await open(SLOW, null);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
+    });
+    expect(typeOf(tree, "could not be saved")).toEqual(bodyMedium);
+    expect(typeOf(tree, mockMessage)).toEqual(bodyMedium);
+    act(() => tree.unmount());
   });
 
   it("the list stays left of the live picture's hole and the page colour leaves the hole itself clear", async () => {

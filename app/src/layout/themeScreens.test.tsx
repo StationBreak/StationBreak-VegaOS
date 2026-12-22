@@ -92,6 +92,7 @@ const librariesElement = (list: () => Promise<never>) => (
     onFinished={() => undefined}
     onSessionLost={() => undefined}
     onBack={() => undefined}
+    showStep={false}
   />
 );
 const OK = () =>
