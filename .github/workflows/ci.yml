@@ -23,8 +23,6 @@ permissions:
 jobs:
   build:
     name: build
-    # The version bot's own push to main (version-bump.yml) changes only the version: no CI for it.
-    if: "${{ !(endsWith(github.actor, '[bot]') && startsWith(github.event.head_commit.message, 'chore(release): ')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -58,8 +56,11 @@ jobs:
       - name: Test
         run: npm run test
 
-      - name: Test the version bump script
-        run: bash scripts/version-bump.test.sh
+      # The release rules that semantic-release.yml runs on each merge to main.
+      - name: Test the release rules
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix .github/release
+          npm test --prefix .github/release
 
       - name: Test the release notes script
         run: bash scripts/release-notes.test.sh
@@ -98,8 +99,6 @@ jobs:
   # to annotations instead. No `version:`: the action then runs the zizmor image digest it ships, so zizmor is pinned by
   # the action's commit SHA (v0.8.1) and Renovate updates both together.
   workflows:
-    # The version bot's own push to main (version-bump.yml) changes only the version: no CI for it.
-    if: "${{ !(endsWith(github.actor, '[bot]') && startsWith(github.event.head_commit.message, 'chore(release): ')) }}"
     name: workflows
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -2,3 +2,4 @@
 node_modules/
 dist/
 *.tsbuildinfo
+.github/release/node_modules/

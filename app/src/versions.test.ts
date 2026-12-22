@@ -2,7 +2,7 @@
 
 // ONE VERSION. The app says what it is in three places: the Vega manifest's [package] `version` (what the store and the stick show), package.json's
 // `version` (with the lockfile's two copies of it), and `APP_VERSION` (what the Jellyfin client reports to the server). They had drifted (0.1.0,
-// 0.0.1, 0.0.1); this pins them to each other. A release changes all of them in one commit. The manifest's `build-number` is separate: it
+// 0.0.1, 0.0.1); this pins them to each other. release.yml sets all of them from the tag (scripts/set-version.sh). The manifest's `build-number` is separate: it
 // only has to be a whole number of at least 1 and goes up with every store upload (https://developer.amazon.com/docs/vega/2.0/manifest-package).
 
 import { APP_VERSION } from "./session/client";
@@ -18,9 +18,6 @@ const toml = jest.requireActual<{
 }>("toml");
 
 const appRoot = path.join(__dirname, "..");
-const repoVersion = fs
-  .readFileSync(path.join(appRoot, "..", "version.txt"), "utf8")
-  .trim();
 const read = (file: string) =>
   fs.readFileSync(path.join(appRoot, file), "utf8");
 const manifest = toml.parse(read("manifest.toml")) as {
@@ -40,8 +37,6 @@ describe("the app's version", () => {
     expect(lock.version).toBe(v);
     expect(lock.packages[""].version).toBe(v);
     expect(APP_VERSION).toBe(v);
-    // version.txt is main's version: the bump workflow raises it and the copies together.
-    expect(repoVersion).toBe(v);
   });
 
   it("has a build number that is a whole number of at least 1", () => {
