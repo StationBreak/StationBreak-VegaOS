@@ -661,7 +661,11 @@ const AppScreens = ({
         session,
         choices: new LibraryChoices({
           list: () => service.server.libraries(session),
-          change: (ticked, previous) => changeChoice(session, ticked, previous),
+          change: (ticked, previous) => {
+            const change = changeChoice(session, ticked, previous);
+            changing.current = change;
+            return change;
+          },
           // A refused session: signed out (cleared), and sign-in says why, as for the first-run picker.
           onSessionLost: refuse,
         }),
@@ -738,8 +742,10 @@ const AppScreens = ({
       }),
     ]).finally(() => clearTimeout(timer));
   };
-  // The background build that is wanted: an older one's result is not used.
+  // The background build that is wanted: an older one is stopped before it stores anything, and its result is not used.
   const newestBuild = useRef(0);
+  // The last library change made in Settings.
+  const changing = useRef<Promise<ChangeResult> | null>(null);
 
   // A lineup built by a change: kept for when the panel closes; once it has closed, it replaces the lineup in use at once.
   const adopt = (run: LineupResult) => {
@@ -747,6 +753,14 @@ const AppScreens = ({
     if (now.kind !== "channels") return;
     if (now.view === "libraries") rebuilt.current = run;
     else if (now.view === "live") setScreen(rebuiltScreen(now, run));
+    // Under the Channels screen: it takes the new lineup and stays open.
+    else if (now.view === "manage") {
+      setScreen({
+        ...now,
+        run,
+        liveKey: now.liveKey ?? String(now.run.nowMs),
+      });
+    }
   };
 
   // Libraries: the Settings sheet's row opens the panel over live TV (the live screen keeps its key, so nothing is re-tuned). A choice that
@@ -784,10 +798,18 @@ const AppScreens = ({
       }
     });
 
-  const update = async (session: Session, ids: ReadonlySet<string>) => {
+  const update = async (session: Session, chosen: ReadonlySet<string>) => {
+    // A change still building may yet put the previous choice back (it never rejects): build from what it leaves stored.
+    let ids = chosen;
+    await changing.current;
+    const after = await selection
+      .load(session.server.id.value, session.userId.value)
+      .catch(() => null);
+    if (after?.kind === "chosen") ids = after.ids;
     // The launch's refresh still out is older than this: neither swapped in nor stored.
     loadId.current++;
     const mine = ++newestBuild.current;
+    const wanted = () => newestBuild.current === mine;
     const held = () => mounted.current && holder.current() === session;
     const say = (line: string | null) => {
       if (held()) {
@@ -796,10 +818,10 @@ const AppScreens = ({
     };
     const source = serverSourceFor(session, ids);
     try {
-      const result = await buildBehind(source, held);
+      const result = await buildBehind(source, () => held() && wanted());
       if (!held()) return;
       // A library change overtook this one.
-      if (newestBuild.current !== mine) say(null);
+      if (!wanted()) say(null);
       else if (result === null) say(updateFailedLine(null));
       else if (result.kind === "failure") {
         // A refused token signs out, as for any load.
@@ -816,7 +838,7 @@ const AppScreens = ({
       }
     } catch {
       // No detail: a thrown value could hold something that must not be shown.
-      say(updateFailedLine(null));
+      say(wanted() ? updateFailedLine(null) : null);
     }
   };
 

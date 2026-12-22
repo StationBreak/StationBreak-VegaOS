@@ -191,6 +191,8 @@ const mockLoads: {
   session: unknown;
   chosen: unknown;
   background: boolean | undefined;
+  /** Whether the app still wants this load (the real source stores nothing once it does not). */
+  wanted: (() => boolean) | undefined;
   /** The load's progress callback, so a test can report as the real source does. */
   progress: ((p: unknown) => void) | undefined;
   settle: (result: unknown) => void;
@@ -229,12 +231,17 @@ jest.mock("./data", () => {
           }
         : undefined;
       readonly afterShown = mockStored.afterShown;
-      load(args?: { background?: boolean; onProgress?: (p: unknown) => void }) {
+      load(args?: {
+        background?: boolean;
+        onProgress?: (p: unknown) => void;
+        isCurrent?: () => boolean;
+      }) {
         return new Promise((resolve) => {
           mockLoads.push({
             session: this.mockSession,
             chosen: this.mockChosen,
             background: args?.background,
+            wanted: args?.isCurrent,
             progress: args?.onProgress,
             settle: resolve,
           });
@@ -2064,6 +2071,9 @@ describe("App launch", () => {
           await startLoads();
           await open();
           await ticked();
+          // The overtaken build is told to stop: it must not store the old libraries' lineup over the change's.
+          expect(mockLoads[1].wanted?.()).toBe(false);
+          expect(mockLoads[2].wanted?.()).toBe(true);
           await act(async () => mockLoads[2].settle(built(5n)));
           await act(async () => mockPanel.props.onDone());
           await act(async () => mockLoads[1].settle(built(9n)));
@@ -2307,6 +2317,22 @@ describe("App launch", () => {
             /^Updated at \d{1,2}:\d\d (AM|PM)$/,
           );
           expect(mockSelection.save).not.toHaveBeenCalled();
+          act(() => tree.unmount());
+        });
+
+        it("an update that lands under the Channels screen is taken, and closing Channels keeps it", async () => {
+          const tree = await live();
+          await update();
+          await act(async () => mockLive.props?.onChannels?.());
+          await act(async () => {
+            mockLoads[1].settle(built(9n));
+          });
+          expect(mockChannels.props?.run).toMatchObject({ nowMs: 9n });
+          await act(async () =>
+            mockChannels.props?.onDone?.(mockChannels.props.run, null),
+          );
+          expect(mockLive.props?.run?.nowMs).toBe(9n);
+          expect(mockLive.props?.updateLine).toMatch(/^Updated at /);
           act(() => tree.unmount());
         });
 
