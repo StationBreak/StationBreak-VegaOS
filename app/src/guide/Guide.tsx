@@ -127,6 +127,7 @@ import {
   type BackLabel,
   menuHint,
   channelHint,
+  leftGoesToChannel,
   selectHint,
   carriedState,
   initialState,
@@ -728,15 +729,19 @@ export function Guide(props: GuideProps) {
 
   // The focused channel's properties sheet is open over the menu (Fire `ChannelPropertiesSheet`): it has the keys until Back.
   const [aboutRow, setAboutRow] = useState<GuideRow | null>(null);
-  const aboutOpen = useRef(false);
-  aboutOpen.current = aboutRow !== null;
+  const aboutShown = useRef<GuideRow | null>(null);
+  aboutShown.current = aboutRow;
 
   const press = useCallback(
     (key: GuideKey) => {
       if (disabled.current) return;
-      // The sheet takes Back and ignores the rest; the guide under it keeps its place.
-      if (aboutOpen.current) {
-        if (key === "back" || key === "menu") setAboutRow(null);
+      // The sheet takes OK (Watch, its one action) and Back, and ignores the rest; the guide under it keeps its place.
+      const about = aboutShown.current;
+      if (about !== null) {
+        if (key === "select") onTune(about.channelNumber);
+        if (key === "select" || key === "back" || key === "menu") {
+          setAboutRow(null);
+        }
         return;
       }
       const { model: m, state } = latest.current;
@@ -854,6 +859,8 @@ export function Guide(props: GuideProps) {
     [props.panelWording],
   );
   const words = wordsOf(wording);
+  // Family Mode, as the caller says it: About is one of the menu rows it switches off.
+  const familyMode = lockedMenu?.includes("about") === true;
   const focus = state.focus;
   const focusedRow = focus === null ? undefined : model.rows[focus.row];
   const focusedCell = focusedRow?.cells[focus?.cellIndex ?? -1];
@@ -992,7 +999,7 @@ export function Guide(props: GuideProps) {
                   s={s}
                 />
               </View>
-              {hintRow(channelHint(backLabel))}
+              {hintRow(channelHint(backLabel, familyMode))}
             </>
           ) : details === null ? (
             <Text style={{ fontSize: s(44), color: palette.text }}>
@@ -1137,7 +1144,13 @@ export function Guide(props: GuideProps) {
                       backHint(backLabel),
                       ...(state.menu === null ? menuHint(backLabel) : []),
                     ]
-                  : selectHint(focusedCell, nowMs, likeFire, backLabel),
+                  : selectHint(
+                      focusedCell,
+                      nowMs,
+                      likeFire,
+                      backLabel,
+                      !familyMode && leftGoesToChannel(model, state, ctx),
+                    ),
               )}
             </>
           )}
@@ -1450,11 +1463,11 @@ export function Guide(props: GuideProps) {
           accessible={false}
           importantForAccessibility="no-hide-descendants"
         >
-          {/* Fire's `ChannelPropertiesSheet` (380 dp, a right sheet): who the channel is and that it is on the air. The "What it plays" and
-              "How it runs" blocks and the actions need the engine's rules description (#94), so they are not here yet. */}
+          {/* Fire's `ChannelPropertiesSheet` (380 dp, a right sheet): who the channel is, that it is on the air, and Watch. The "What it
+              plays" and "How it runs" blocks and the other actions need the engine's rules description (#94), so they are not here yet. */}
           <View
             accessible
-            accessibilityLabel={`${aboutRow.channelName}, channel ${aboutRow.channelNumber}, on the air`}
+            accessibilityLabel={`${aboutRow.channelName}, channel ${aboutRow.channelNumber}, on the air. Watch`}
             style={[
               styles.aboutSheet,
               sheetEdgeLine(s, colors, "Left"),
@@ -1499,7 +1512,27 @@ export function Guide(props: GuideProps) {
               On the air
             </Text>
             <View style={{ flex: 1 }} />
-            <KeyHintRow pairs={[backHint("Return to the guide")]} />
+            {/* Fire's one action here that needs no lineup edit, focused: `panelFocus`'s 3 dp ring, the padding less it. */}
+            <Text
+              style={{
+                fontSize: s(32),
+                ...guideText("500"),
+                color: palette.text,
+                borderWidth: s(6),
+                borderColor: colors.focusFill,
+                borderRadius: s(8),
+                paddingHorizontal: s(14),
+                paddingVertical: s(6),
+              }}
+            >
+              Watch
+            </Text>
+            {/* Fire draws this one as a plain line, not a key cap. */}
+            <Text
+              style={{ marginTop: s(20), fontSize: s(28), color: palette.dim }}
+            >
+              {"BACK  Return to the guide"}
+            </Text>
           </View>
         </View>
       )}

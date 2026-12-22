@@ -47,6 +47,7 @@ export function hintRank(pair: KeyHintPair, index: number): number {
     case "OK":
       return 1;
     case "◂ ▸":
+    case "◂":
       return 2;
     case "Menu":
       return 3;

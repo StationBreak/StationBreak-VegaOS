@@ -10,7 +10,7 @@ import { SLOT_MS, type GuideCell, type GuideModel } from "./guideModel";
 //   GuideViewModel.kt `back()` (the Back ladder), `select` (`selectOutcome`: a programme tunes its channel at any time, any
 //                   other cell only while on air; the earlier Vega rule, behind `GUIDE_SELECT_LIKE_FIRE`, opened a later
 //                   programme's info instead) and the channel column (#631: Left from a row's
-//                   earliest cell reaches it, Right or Back returns).
+//                   earliest cell reaches it, Right or Back returns, OK opens the channel's About sheet).
 // The menu sheet on the left edge is the reference's: Channels / Settings / Exit (`GuideMenuEntry`, the Fire has no Sign out entry: it is the
 // Settings sheet's Account row), behind `GUIDE_SETTINGS_MENU`; with it off the earlier row Channels / Sign out / Exit. As in the reference, the Back ladder ends there, on Exit; Back from the menu row leaves the guide
 // (the caller leaves live TV), Up and Down move between the items and stop at the ends, Left and Right do nothing, and Select reports the
@@ -130,35 +130,78 @@ export function selectOutcome(
 
 /**
  * The hint row under the details of a focused cell, as pairs (Fire `GuideScreen` hint pairs, drawn by `KeyHintRow`): what OK does there
- * (from `selectOutcome`), Back, and the Menu pair.
+ * (from `selectOutcome`), Left where it reaches the channel column (`toChannel`), Back, and the Menu pair.
  */
 export function selectHint(
   cell: GuideCell,
   nowMs: number,
   likeFire: boolean,
   back: BackLabel = "Close",
+  toChannel: boolean = false,
 ): KeyHintPair[] {
-  const menu = menuHint(back);
+  const out = [
+    ...(toChannel ? [{ key: "\u25C2", action: ABOUT_HINT }] : []),
+    backHint(back),
+    ...menuHint(back),
+  ];
   switch (selectOutcome(cell, nowMs, likeFire)) {
     case "tune":
       // The Fire's hints: "Watch" on a cell on air, "Watch channel" on a programme that has not begun or is over.
-      return [
-        okHint(onAirAt(cell, nowMs) ? "Watch" : "Watch channel"),
-        backHint(back),
-        ...menu,
-      ];
+      return [okHint(onAirAt(cell, nowMs) ? "Watch" : "Watch channel"), ...out];
     case "info":
-      return [okHint("Info"), backHint(back), ...menu];
+      return [okHint("Info"), ...out];
     case "none":
-      return [backHint(back), ...menu];
+      return out;
   }
 }
 
 /**
- * The hint row on the channel column (Fire `HintRow`, `onChannel`): OK tunes the channel here, the way out is Right (or Back), then Menu.
+ * The hint row on the channel column (Fire `HintRow`, `onChannel`): OK opens About (not under Family Mode), the way out is Right (or
+ * Back), then Menu.
  */
-export function channelHint(back: BackLabel): KeyHintPair[] {
-  return [okHint("Watch"), { key: "▸", action: back }, ...menuHint(back)];
+export function channelHint(
+  back: BackLabel,
+  familyMode: boolean,
+): KeyHintPair[] {
+  return [
+    ...(familyMode ? [] : [okHint(ABOUT_HINT)]),
+    { key: "▸", action: back },
+    ...menuHint(back),
+  ];
+}
+
+const ABOUT_HINT = "About this channel";
+
+// The cell Left goes to from `from`, passing over narrow breaks; -1 when only those (or nothing) come before: the channel column.
+function stopBefore(
+  cells: readonly GuideCell[],
+  model: GuideModel,
+  from: number,
+  belowMs: number,
+): number {
+  let i = from - 1;
+  while (i >= 0 && isNarrowBreak(model, cells[i], belowMs)) i--;
+  return i;
+}
+
+/** Whether Left from the focused cell goes to the channel column (Fire `leftGoesToChannel`): the hint row says so. */
+export function leftGoesToChannel(
+  model: GuideModel,
+  state: GuideNavState,
+  ctx: GuideNavContext,
+): boolean {
+  const focus = state.focus;
+  return (
+    focus !== null &&
+    state.menu === null &&
+    !state.onChannel &&
+    stopBefore(
+      model.rows[focus.row].cells,
+      model,
+      focus.cellIndex,
+      ctx.narrowBreakBelowMs ?? 0,
+    ) < 0
+  );
 }
 
 /**
@@ -618,11 +661,12 @@ export function reduce(
       }
       // Left passes over narrow breaks; with only narrow breaks (or nothing) before the focus, it reaches the channel.
       const cells = model.rows[focus.row].cells;
-      const below = ctx.narrowBreakBelowMs ?? 0;
-      let cellIndex = focus.cellIndex - 1;
-      while (cellIndex >= 0 && isNarrowBreak(model, cells[cellIndex], below)) {
-        cellIndex--;
-      }
+      const cellIndex = stopBefore(
+        cells,
+        model,
+        focus.cellIndex,
+        ctx.narrowBreakBelowMs ?? 0,
+      );
       if (cellIndex < 0) {
         return { state: { ...state, onChannel: true }, effect: null };
       }
@@ -679,7 +723,8 @@ export function reduce(
         },
       };
       if (state.onChannel) {
-        return tune;
+        // The About entry's effect (Fire `OpenChannelProperties`): the caller's Family Mode lock covers both.
+        return { state, effect: { type: "menu", item: "about" } };
       }
       switch (selectOutcome(cell, ctx.nowMs, likeFire)) {
         case "tune":

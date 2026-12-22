@@ -94,11 +94,12 @@ describe("the next day arriving", () => {
     act(() => {
       tree = create(<Guide {...base} />);
     });
-    // One row down, then left to that row's channel column, where Select tunes whatever the cell.
+    // One row down, then left to the row's start and its channel column, and right back to its cell, where Select tunes.
     act(() => mockKeys?.({ eventType: "down", eventKeyAction: 0 }));
     for (let i = 0; i < 40; i++) {
       act(() => mockKeys?.({ eventType: "left", eventKeyAction: 0 }));
     }
+    act(() => mockKeys?.({ eventType: "right", eventKeyAction: 0 }));
     act(() => mockKeys?.({ eventType: "select", eventKeyAction: 0 }));
     const moved = onTune.mock.calls.at(-1)?.[0];
     expect(moved).toBeDefined();

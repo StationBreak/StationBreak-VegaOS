@@ -286,10 +286,10 @@ describe("select", () => {
     });
   });
 
-  it("tunes the row's channel from the channel column", () => {
+  it("opens About from the channel column, and does not tune", () => {
     expect(press(start, "down", "left", "select").effect).toEqual({
-      type: "tune",
-      channelNumber: 2,
+      type: "menu",
+      item: "about",
     });
   });
 });
