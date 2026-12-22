@@ -10,6 +10,7 @@ import React, {
   useState,
 } from "react";
 import {
+  ScrollView,
   StyleSheet,
   useWindowDimensions,
   type ViewStyle,
@@ -31,7 +32,6 @@ import {
   openChannels,
   optInText,
   panelChoices,
-  rangeText,
   resetText,
   rowStatus,
   stripeBandOf,
@@ -55,6 +55,7 @@ import {
 } from "./channelsPalette";
 import { ChannelMark } from "../marks/ChannelMark";
 import { markInitialsOf } from "../marks/markInitials";
+import { MARK_FONT, MARK_HEIGHT, MARK_WIDTH } from "../guide/ChannelTile";
 import type { ViewerChoices } from "./viewerChoices";
 
 // The Channels screen's view (spec 21; issue #89, part 3b-3): the pure model of app/src/channels/channelsModel.ts
@@ -182,14 +183,13 @@ function nameOf(screen: ChannelsScreenState, id: string): string {
   return rowWith(screen, id)?.name ?? "";
 }
 
-/** The line over a panel's choices: the question the panel asks. The actions panel asks nothing. */
+/** The line at a panel's head: the channel's name (actions, number picker), else the question the panel asks. */
 function panelTitle(screen: ChannelsScreenState): string {
   const panel = screen.panel;
   if (panel === null) return resetText();
   if (panel.kind === "confirmOptIn") return optInText(nameOf(screen, panel.id));
   if (panel.kind === "swap") return swapText(panel.number, panel.holderName);
-  if (panel.kind === "number") return rangeText();
-  return "";
+  return nameOf(screen, panel.id);
 }
 
 /** The labels of a panel's choices, in order. The number panel has none: it draws its digits instead. */
@@ -432,6 +432,33 @@ function PanelView(props: {
   const palette = useChannelsPalette();
   const styles = useThemedStyles(stylesFor);
   const { screen, s, place } = props;
+  const tint = useGuideColors().markTint;
+  const markBox = useMemo(
+    () => ({ width: s(MARK_WIDTH), height: s(MARK_HEIGHT) }),
+    [s],
+  );
+  // The actions and number panels are about one channel: its mark stands before its name.
+  const channel =
+    screen.panel?.kind === "actions" || screen.panel?.kind === "number"
+      ? rowWith(screen, screen.panel.id)
+      : null;
+  // Fire's `ChoiceList`: the choices scroll under the head where the panel cannot hold them all, the focused one in view.
+  const list = useRef<ScrollView>(null);
+  const boxes = useRef<{ y: number; height: number }[]>([]);
+  const viewport = useRef(0);
+  const offset = useRef(0);
+  const keepVisible = useCallback(() => {
+    const box = boxes.current[screen.choice];
+    if (box === undefined || viewport.current === 0) return;
+    const bottom = box.y + box.height;
+    let to = offset.current;
+    if (box.y < to) to = box.y;
+    else if (bottom > to + viewport.current) to = bottom - viewport.current;
+    if (to === offset.current) return;
+    offset.current = to;
+    list.current?.scrollTo({ y: to, animated: false });
+  }, [screen.choice]);
+  useEffect(keepVisible, [keepVisible]);
   const picker = screen.picker;
   const showingPicker =
     screen.panel !== null && screen.panel.kind === "number" && picker !== null;
@@ -439,10 +466,29 @@ function PanelView(props: {
   // Fire's `ChannelsPanelView`: a column on the page's ground, 16 dp of padding and 8 dp between its parts.
   return (
     <View style={place}>
-      <View style={[styles.panel, { padding: s(32), rowGap: s(16) }]}>
-        {title !== "" && (
+      <View
+        style={[styles.panel, { flexShrink: 1, padding: s(32), rowGap: s(16) }]}
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            columnGap: s(24),
+          }}
+        >
+          {channel !== null && (
+            <ChannelMark
+              markKey={channel.markKey}
+              initials={markInitialsOf(channel.name)}
+              box={markBox}
+              fontSize={s(MARK_FONT)}
+              color={palette.text}
+              tint={tint}
+            />
+          )}
           <Text
             style={{
+              flexShrink: 1,
               ...typeOf("titleMedium", s),
               ...guideText("500"),
               color: palette.text,
@@ -450,7 +496,7 @@ function PanelView(props: {
           >
             {title}
           </Text>
-        )}
+        </View>
         {showingPicker && picker !== null ? (
           <View style={{ flexDirection: "row", columnGap: s(16) }}>
             {picker.digits.map((digit, at) => (
@@ -479,18 +525,33 @@ function PanelView(props: {
             ))}
           </View>
         ) : (
-          panelLabels(screen).map((label, at) => (
-            <Text
-              key={`${at}:${label}`}
-              style={{
-                ...typeOf("bodyLarge", s),
-                ...focusStyle(palette, s, at === screen.choice, 8),
-                color: palette.text,
-              }}
-            >
-              {label}
-            </Text>
-          ))
+          <ScrollView
+            ref={list}
+            style={{ flexGrow: 0, flexShrink: 1 }}
+            contentContainerStyle={{ rowGap: s(16) }}
+            showsVerticalScrollIndicator={false}
+            onLayout={(e) => {
+              viewport.current = e.nativeEvent.layout.height;
+              keepVisible();
+            }}
+          >
+            {panelLabels(screen).map((label, at) => (
+              <Text
+                key={`${at}:${label}`}
+                onLayout={(e) => {
+                  boxes.current[at] = e.nativeEvent.layout;
+                  keepVisible();
+                }}
+                style={{
+                  ...typeOf("bodyLarge", s),
+                  ...focusStyle(palette, s, at === screen.choice, 8),
+                  color: palette.text,
+                }}
+              >
+                {label}
+              </Text>
+            ))}
+          </ScrollView>
         )}
       </View>
     </View>
@@ -716,7 +777,12 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         />
       </View>
       {(screen.panel !== null || screen.confirmingReset) && (
-        <PanelView screen={screen} s={s} place={panelPlace} />
+        <PanelView
+          key={screen.panel?.kind ?? "reset"}
+          screen={screen}
+          s={s}
+          place={panelPlace}
+        />
       )}
     </View>
   );
