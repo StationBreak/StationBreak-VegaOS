@@ -52,6 +52,10 @@ const code = (text: string): string =>
 const using = (pattern: RegExp): string[] =>
   all.filter((f) => pattern.test(code(f.text))).map((f) => f.file);
 
+// An optional or asserted `.list` call on any receiver, or a plain one on a FilePort's usual names (other things have a `list`).
+const LISTING_CALL =
+  /\.list\s*(?:\?\.|!)\s*\(|\b(?:files?|fs|port|filePort)\??\.list\s*\(/;
+
 describe("MUST 2: only the lock's store names its keys, and nothing can wipe them", () => {
   it("the record's and the marker's keys appear in one file", () => {
     expect(using(/stationbreak\.kidslock/)).toEqual([
@@ -68,10 +72,23 @@ describe("MUST 2: only the lock's store names its keys, and nothing can wipe the
   it("one directory listing exists, for the logos' own sweep", () => {
     // lineup/deviceLineups.ts lists `/data` for logo keys only; guide/logoStore.ts removes none but `stationbreak.logo.v1.*`.
     expect(using(/getEntries/)).toEqual(["app/src/platform/filePort.ts"]);
-    // `.list(`, `.list?.(` and `.list!(` alike, on a FilePort's usual names (as for `.remove(` below).
-    expect(
-      using(/\b(?:files?|fs|port|filePort)\.list\s*(?:\?\.|!)?\s*\(/),
-    ).toEqual(["app/src/lineup/deviceLineups.ts"]);
+    expect(using(LISTING_CALL)).toEqual(["app/src/lineup/deviceLineups.ts"]);
+  });
+  it("the listing pattern sees an optional or asserted call on any receiver, and a plain one on a FilePort's usual names", () => {
+    for (const line of [
+      "deviceFiles.list?.(DATA_DIR)",
+      "found.list?.(DATA_DIR)",
+      "files?.list?.(DATA_DIR)",
+      "found.list!(DATA_DIR)",
+      "files?.list(DATA_DIR)",
+      "port.list(DATA_DIR)",
+    ]) {
+      expect({ line, seen: LISTING_CALL.test(line) }).toEqual({
+        line,
+        seen: true,
+      });
+    }
+    expect(LISTING_CALL.test("this.sources.list(required)")).toBe(false);
   });
   it("a file is removed only by the file port, and a key only by the call sites that name their own key", () => {
     // A file is removed through the file port only (`fs.removeFile` in filePort.ts), and the FilePort's `remove` is called by these files
