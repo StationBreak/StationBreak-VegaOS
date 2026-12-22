@@ -50,6 +50,7 @@ function flow(
       probe={probe}
       onFirstRun={onFirstRun}
       onSignIn={onSignIn}
+      onLeave={() => undefined}
       availability={() => BOTH}
       onQuickConnect={() => ({
         cancel: () => undefined,

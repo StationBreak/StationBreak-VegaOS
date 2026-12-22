@@ -44,8 +44,8 @@ import { QUICK_CONNECT_OFF } from "../session/sessionService";
 // viewer's yes to an unencrypted connection if the server step asked for one (the dialog's "Connect anyway"): it is bound to that
 // address (`SessionService.signIn`), and a connection accepted that way shows "Not encrypted (http)" where the password is typed.
 // Back is the step before (Edit address), or stops a Quick Connect that is waiting. Nothing is stored here: the typed password lives in
-// this component's state until the attempt ends (a JS string cannot be zeroed, so it is dropped, not wiped), the token is not seen at all,
-// and a result that arrives after the screen is gone is ignored.
+// this component's state until the attempt ends (a JS string cannot be zeroed, so it is dropped, not wiped), the token is not seen at all.
+// Leaving the screen abandons a sign-in still in flight (Fire's `onLeave`), and a result that arrives after it is gone is ignored.
 //
 // What it offers follows what the client allows for the address (`availability`): the password form only where password sign-in is
 // allowed, Quick Connect only where that is, and otherwise one line saying why not.
@@ -62,6 +62,8 @@ export interface SignInScreenProps {
   readonly availability: (address: string) => SignInAvailability;
   /** Back, and Edit address: the server step, with its address kept. */
   readonly onEditAddress: () => void;
+  /** The screen is gone, however it was left: a sign-in still in flight is no longer wanted. */
+  readonly onLeave: () => void;
   /** Debug builds only (App passes none in release): the synthetic path, no server, no sign-in. No button without it. */
   readonly onDemo?: () => void;
   /**
@@ -121,6 +123,7 @@ export const SignInScreen = ({
   onQuickConnect,
   availability,
   onEditAddress,
+  onLeave,
   onDemo,
   preset = null,
   notice = null,
@@ -139,12 +142,15 @@ export const SignInScreen = ({
   const quickRun = useRef<QuickConnectRun | null>(null);
   const passwordInput = useRef<TextInput>(null);
   const mounted = useRef(true);
+  const leaveRef = useRef(onLeave);
+  leaveRef.current = onLeave;
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       // Leaving the screen stops a Quick Connect that is still waiting: nothing is sent on after that.
       quickRun.current?.cancel();
+      leaveRef.current();
     };
   }, []);
   // Which field takes the focus when it is mounted, and how often it has been asked to take it again (a field that is there already is

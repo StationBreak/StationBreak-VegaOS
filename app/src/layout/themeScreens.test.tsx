@@ -149,6 +149,7 @@ describe("each screen takes each colour from its role in the palette", () => {
           server={{ address: "media.example", name: "Synthetic" }}
           showStep={false}
           onEditAddress={() => undefined}
+          onLeave={() => undefined}
           onSignIn={() => Promise.resolve({ ok: true })}
           onDemo={() => undefined}
           availability={() => ({

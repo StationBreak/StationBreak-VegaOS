@@ -524,6 +524,8 @@ export class SessionService {
           address,
         );
       }
+      // Abandoned while the server was being reached: the password is not sent.
+      if (!this.isCurrent(attempt)) return failed("Superseded", SUPERSEDED);
       const signedIn = await this.server.signIn(
         signInRequest(
           address,
@@ -569,6 +571,8 @@ export class SessionService {
   }
 
   private revokeQuietly(session: Session): void {
+    // Never the token the app is holding: an abandoned answer may carry the same one.
+    if (this.holder.current()?.token.equals(session.token) === true) return;
     // A throw from the call itself (not only a rejected answer) is swallowed too: it must not escape a sign-out, nor
     // lead a caller to revoke twice.
     Promise.resolve()

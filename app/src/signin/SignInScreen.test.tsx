@@ -79,6 +79,7 @@ function element(
         (() => ({ cancel: () => undefined, finished: Promise.resolve() }))
       }
       onEditAddress={o.onEditAddress ?? (() => undefined)}
+      onLeave={() => undefined}
       onDemo={o.demo === false ? undefined : () => undefined}
       notice={o.notice}
       preset={o.preset}
