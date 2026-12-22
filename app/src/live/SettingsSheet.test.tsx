@@ -67,6 +67,15 @@ function mount(over: Partial<React.ComponentProps<typeof SettingsSheet>> = {}) {
 }
 
 describe("SettingsSheet", () => {
+  it("says how Update library stands under its row, and nothing before a press", () => {
+    expect(text(mount({ updateLine: null }).tree)).not.toContain(
+      "Updat" + "ing",
+    );
+    expect(text(mount({ updateLine: "Updating…" }).tree)).toContain(
+      "Update library|OK|Updating…",
+    );
+  });
+
   it("says Settings, the Library group with the Libraries link (a chevron), the Account group and the Sign out row, with the hint row", () => {
     const { tree } = mount();
     const t = text(tree);

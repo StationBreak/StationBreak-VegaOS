@@ -42,6 +42,9 @@ export function updateFailedLine(why: UpdateWhy): string {
   return "The server had a problem. Nothing changed.";
 }
 
+/** The line while an update runs (Fire `guide_sync_running`). */
+export const UPDATING_LINE = "Updating…";
+
 /** The line after a finished update (Fire `guide_sync_done`). */
 export const updatedLine = (atMs: number): string =>
   `Updated at ${formatClock(atMs)}`;

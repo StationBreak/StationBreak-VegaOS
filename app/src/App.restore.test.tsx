@@ -332,6 +332,7 @@ const mockLive: {
     onSignedOut?: () => void;
     onLibraries?: () => void;
     onUpdate?: () => void;
+    updateLine?: string | null;
     onChannels?: () => void;
     channelsSlot?: unknown;
     run?: { nowMs: bigint; channels: unknown[] };
@@ -2057,6 +2058,20 @@ describe("App launch", () => {
           act(() => tree.unmount());
         });
 
+        it("a change made while an update is out wins: the update's older lineup is dropped, and its line with it", async () => {
+          const tree = await live();
+          await act(async () => mockLive.props?.onUpdate?.());
+          await startLoads();
+          await open();
+          await ticked();
+          await act(async () => mockLoads[2].settle(built(5n)));
+          await act(async () => mockPanel.props.onDone());
+          await act(async () => mockLoads[1].settle(built(9n)));
+          expect(mockLive.props?.run?.nowMs).toBe(5n);
+          expect(mockLive.props?.updateLine).toBeNull();
+          act(() => tree.unmount());
+        });
+
         it("a change stores the choice and builds from it in the background; live TV keeps playing until Back, then takes the new lineup without a new screen", async () => {
           const tree = await asked();
           const mounts = mockLive.mounts;
@@ -2261,7 +2276,6 @@ describe("App launch", () => {
         const update = async () => {
           await act(async () => {
             mockLive.props?.onUpdate?.();
-            mockLive.props = null;
           });
           await startLoads();
         };
@@ -2289,8 +2303,8 @@ describe("App launch", () => {
             BigInt(Date.UTC(2026, 11, 5, 20, 42)),
           );
           expect(mockLive.props?.run?.channels).toHaveLength(1);
-          expect(texts(tree)).toContainEqual(
-            expect.stringMatching(/^Updated at \d{1,2}:\d\d (AM|PM)$/),
+          expect(mockLive.props?.updateLine).toMatch(
+            /^Updated at \d{1,2}:\d\d (AM|PM)$/,
           );
           expect(mockSelection.save).not.toHaveBeenCalled();
           act(() => tree.unmount());
@@ -2317,7 +2331,7 @@ describe("App launch", () => {
             });
           });
           expect(mockLive.props).not.toBeNull();
-          expect(texts(tree)).toContain(
+          expect(mockLive.props?.updateLine).toBe(
             "Couldn’t reach the server. Nothing changed.",
           );
           expect(mockSelection.save).not.toHaveBeenCalled();
@@ -2332,7 +2346,7 @@ describe("App launch", () => {
             jest.advanceTimersByTime(LOAD_WATCHDOG_MS + 100);
           });
           expect(mockLive.props).not.toBeNull();
-          expect(texts(tree)).toContain(
+          expect(mockLive.props?.updateLine).toBe(
             "The server had a problem. Nothing changed.",
           );
           expect(texts(tree)).not.toContain(LOAD_HUNG);
@@ -2364,7 +2378,7 @@ describe("App launch", () => {
             });
           });
           expect(mockLive.props).not.toBeNull();
-          expect(texts(tree)).toContain(
+          expect(mockLive.props?.updateLine).toBe(
             "This TV’s libraries are gone from the server. Choose them in Libraries. Nothing changed.",
           );
           act(() => tree.unmount());
@@ -2408,7 +2422,7 @@ describe("App launch", () => {
             mockLoads[1].settle(Promise.reject(new Error("synthetic")));
           });
           expect(mockLive.props).not.toBeNull();
-          expect(texts(tree)).toContain(
+          expect(mockLive.props?.updateLine).toBe(
             "The server had a problem. Nothing changed.",
           );
           act(() => tree.unmount());
@@ -2423,7 +2437,9 @@ describe("App launch", () => {
               error: { kind: "HttpUnauthorized", causes: [] },
             });
           });
-          expect(texts(tree)).toContain("Sign-in expired. Nothing changed.");
+          expect(mockLive.props?.updateLine).toBe(
+            "Sign-in expired. Nothing changed.",
+          );
           expect(mockService.signOut).not.toHaveBeenCalled();
           act(() => tree.unmount());
         });
@@ -2433,37 +2449,28 @@ describe("App launch", () => {
           mockSelection.load.mockResolvedValueOnce({ kind: "none" });
           await update();
           expect(mockLoads).toHaveLength(1);
-          expect(texts(tree)).toContain(
+          expect(mockLive.props?.updateLine).toBe(
             "No libraries chosen. Choose them in Libraries.",
           );
           act(() => tree.unmount());
         });
 
-        it("the finished line, and a failure line, go after 8 s, and with live TV when it is left", async () => {
+        it("says Updating while live TV stays up, and the answer stays until the next press", async () => {
           const tree = await live();
+          const mounts = mockLive.mounts;
           await update();
+          // No loading screen: the same live screen, still up, with the line for the sheet.
+          expect(mockLive.props?.updateLine).toBe("Updating…");
           await act(async () => {
             mockLoads[1].settle(built(BigInt(Date.UTC(2026, 11, 5, 20, 42))));
           });
-          const done = expect.stringMatching(/^Updated at /);
-          expect(texts(tree)).toContainEqual(done);
           await act(async () => {
-            jest.advanceTimersByTime(9000);
+            jest.advanceTimersByTime(60_000);
           });
-          expect(texts(tree)).not.toContainEqual(done);
+          expect(mockLive.props?.updateLine).toMatch(/^Updated at /);
+          expect(mockLive.mounts).toBe(mounts);
           await update();
-          await act(async () => {
-            mockLoads[2].settle({
-              kind: "failure",
-              error: { kind: "Timeout", causes: [] },
-            });
-          });
-          const failed = "Couldn’t reach the server. Nothing changed.";
-          expect(texts(tree)).toContain(failed);
-          await act(async () => {
-            mockLive.props?.onChannels?.();
-          });
-          expect(texts(tree)).not.toContain(failed);
+          expect(mockLive.props?.updateLine).toBe("Updating…");
           act(() => tree.unmount());
         });
 
@@ -2474,7 +2481,7 @@ describe("App launch", () => {
           await update();
           expect(mockLoads).toHaveLength(1);
           expect(mockLive.props).not.toBeNull();
-          expect(texts(tree)).toContain(
+          expect(mockLive.props?.updateLine).toBe(
             "Couldn’t read your saved libraries. Try again.",
           );
           act(() => tree.unmount());

@@ -63,9 +63,9 @@ import {
   type ChangeResult,
 } from "./libraries";
 import {
+  UPDATING_LINE,
   updatedLine,
   updateFailedLine,
-  type UpdateWhy,
 } from "./libraries/updateLine";
 import { PlaybackReporter } from "./live/report/playbackReporter";
 import type { ReportServer } from "./live/report/reportCalls";
@@ -250,6 +250,8 @@ const LiveRoute = (props: {
   onLibraries?: () => void;
   /** The Settings sheet's Update library row (a server lineup): rebuilds the lineup for the stored choice. Absent for the demo data. */
   onUpdate?: () => void;
+  /** The line under that row: updating, when it updated, or why it did not. */
+  updateLine?: string | null;
   startChannel: number | null;
   /** The guide's Sign out: back to sign-in, signing out of the server (demo data just leaves). `false`: the server could not be told. */
   onSignOut: () => Promise<boolean>;
@@ -317,6 +319,7 @@ const LiveRoute = (props: {
           channelsSlot={props.channelsSlot}
           onLibraries={props.onLibraries}
           onUpdate={props.onUpdate}
+          updateLine={props.updateLine}
           startChannel={props.startChannel}
           lastChannel={lastChannel}
           onDebugResults={props.onDebugResults}
@@ -573,6 +576,13 @@ const AppScreens = ({
   useEffect(() => {
     if (!onLive) setLiveNotice(null);
   }, [onLive]);
+  // The line under Update library (Fire's `SyncNowState`): it stays until the next press, for the session that asked. The session whose
+  // update is still out: a second press does nothing.
+  const [updateStatus, setUpdateStatus] = useState<{
+    readonly session: Session;
+    readonly line: string;
+  } | null>(null);
+  const updating = useRef<Session | null>(null);
   // One change of libraries being opened at a time (a second Select while the stored choice is read).
   const opening = useRef(false);
 
@@ -682,19 +692,11 @@ const AppScreens = ({
     if (!held()) return "Failed";
     // A device with no store keeps nothing: the choice then applies to this run only.
     if (!(await keep(ticked)) && hasDeviceStore()) return "Failed";
-    let hung = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    // An Update library still out was built from the libraries before this change: its result is dropped.
+    newestBuild.current++;
     const source = serverSourceFor(session, ticked);
     try {
-      const result = await Promise.race([
-        loadFrom(source, undefined, () => held() && !hung, true),
-        new Promise<null>((resolve) => {
-          timer = setTimeout(() => {
-            hung = true;
-            resolve(null);
-          }, LOAD_WATCHDOG_MS);
-        }),
-      ]).finally(() => clearTimeout(timer));
+      const result = await buildBehind(source, held);
       if (!held()) return "Failed";
       if (result === null) {
         await revert();
@@ -722,6 +724,23 @@ const AppScreens = ({
     }
   };
 
+  // A lineup built behind live TV, which keeps playing. `null`: it did not end within `LOAD_WATCHDOG_MS`.
+  const buildBehind = (source: LineupSource, held: () => boolean) => {
+    let hung = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([
+      loadFrom(source, undefined, () => held() && !hung, true),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => {
+          hung = true;
+          resolve(null);
+        }, LOAD_WATCHDOG_MS);
+      }),
+    ]).finally(() => clearTimeout(timer));
+  };
+  // The background build that is wanted: an older one's result is not used.
+  const newestBuild = useRef(0);
+
   // A lineup built by a change: kept for when the panel closes; once it has closed, it replaces the lineup in use at once.
   const adopt = (run: LineupResult) => {
     const now = screenNow.current;
@@ -747,64 +766,82 @@ const AppScreens = ({
       });
     });
 
-  // Update library (Fire's Sync now): the lineup is built again from the server for the stored choice, which is not touched. A failure leaves the lineup that was playing. With no choice to build from, a line says so.
+  // Update library (Fire's Sync now): the lineup is built again from the server for the stored choice, which is not touched, while live TV
+  // keeps playing and the sheet stays up. The line under the row says how it stands. A failure leaves the lineup that was playing.
   const updateLibrary = (run: LineupResult) =>
     withStoredChoice(run, (session, stored) => {
       if (stored.kind === "unreadable") {
-        setLiveNotice(LIBRARIES_UNREADABLE);
-        return;
+        setUpdateStatus({ session, line: LIBRARIES_UNREADABLE });
+      } else if (stored.kind !== "chosen") {
+        // Nothing stored (a device with no store keeps nothing): there is no choice to build from, and trying again does not help.
+        setUpdateStatus({ session, line: LIBRARIES_NONE_CHOSEN });
+      } else if (updating.current !== session) {
+        updating.current = session;
+        setUpdateStatus({ session, line: UPDATING_LINE });
+        update(session, stored.ids).finally(() => {
+          if (updating.current === session) updating.current = null;
+        });
       }
-      // Nothing stored (a device with no store keeps nothing): there is no choice to build from, and trying again does not help.
-      if (stored.kind !== "chosen") {
-        setLiveNotice(LIBRARIES_NONE_CHOSEN);
-        return;
-      }
-      load(serverSourceFor(session, stored.ids), { run });
     });
 
-  // `restore`: an Update library (nothing was changed): one that cannot be built must not cost the viewer live TV. The lineup that was playing
-  // is back, with a line saying so, and a finished one says when. A refused session still signs out, as for any load.
-  const load = (
-    source: LineupSource,
-    restore?: { readonly run: LineupResult },
-  ) => {
+  const update = async (session: Session, ids: ReadonlySet<string>) => {
+    // The launch's refresh still out is older than this: neither swapped in nor stored.
+    loadId.current++;
+    const mine = ++newestBuild.current;
+    const held = () => mounted.current && holder.current() === session;
+    const say = (line: string | null) => {
+      if (held()) {
+        setUpdateStatus(line === null ? null : { session, line });
+      }
+    };
+    const source = serverSourceFor(session, ids);
+    try {
+      const result = await buildBehind(source, held);
+      if (!held()) return;
+      // A library change overtook this one.
+      if (newestBuild.current !== mine) say(null);
+      else if (result === null) say(updateFailedLine(null));
+      else if (result.kind === "failure") {
+        // A refused token signs out, as for any load.
+        if (sessionLost(result.error)) service.signOut();
+        else say(updateFailedLine(result.error));
+      } else if (nothingBuilt(result.value.counts) !== null) {
+        say(updateFailedLine("gone"));
+      } else {
+        adopt(result.value);
+        say(updatedLine(Number(result.value.nowMs)));
+        setTimeout(() => {
+          if (held()) source.afterShown?.(held).catch(() => undefined);
+        }, 2000);
+      }
+    } catch {
+      // No detail: a thrown value could hold something that must not be shown.
+      say(updateFailedLine(null));
+    }
+  };
+
+  const load = (source: LineupSource) => {
     const mine = ++loadId.current;
     // Setup is done: a picker opened later has no step line (Fire: a new route, `firstRun` false).
     setFirstRun(false);
     // This load is still wanted (mounted, not replaced); `current` also says it has not been given up by the watchdog, which takes effect at
-    // once (before any await), so whatever the load settles afterwards is ignored and only the watchdog's own restore goes on.
+    // once, so whatever the load settles afterwards is ignored.
     let gaveUp = false;
     const alive = () => mounted.current && loadId.current === mine;
     const current = () => alive() && !gaveUp;
-    const restoreLive = async (why: UpdateWhy): Promise<boolean> => {
-      if (restore === undefined) return false;
-      if (!alive()) return true;
-      setScreen({ kind: "channels", run: restore.run, view: "live" });
-      // Family Mode switches Libraries off (an unread lock counts as on): a line about changing or updating them would point at what is not there.
-      if (!lockOnRef.current) setLiveNotice(updateFailedLine(why));
-      return true;
-    };
     // Loads the same source again, for a failed screen: a server load with a session still held.
     const retryOf = (): (() => void) | undefined =>
       source.kind === "server" ? () => load(source) : undefined;
-    // A server library read for the first time (no lineup playing behind it) is Fire's first-sync screen; any other load keeps the plain line.
-    const firstSync = source.kind === "server" && restore === undefined;
+    // A server library read for the first time is Fire's first-sync screen; any other load keeps the plain line.
+    const firstSync = source.kind === "server";
     setScreen({ kind: "loading", progress: null, firstSync });
     trace("load:start", source.kind);
-    // A load that has not ended by `LOAD_WATCHDOG_MS` is given up. A rebuild that has a lineup playing (`restore`) goes back to it with its
-    // line, as a failed one does (`restoreLive`, asked while this load is still the current one); any other load stops being the current one
-    // (whatever it settles later is ignored) and the screen says so, with Retry.
+    // A load that has not ended by `LOAD_WATCHDOG_MS` is given up: whatever it settles later is ignored and the screen says so, with Retry.
     stopWatchdog();
-    const timer = setTimeout(async () => {
+    const timer = setTimeout(() => {
       if (!current()) return;
       gaveUp = true;
       trace("load:failed", "timeout");
-      try {
-        if (await restoreLive(null)) return;
-      } catch {
-        // No detail; the failed screen below is the way out.
-      }
-      if (!alive()) return;
       setScreen({
         kind: "failed",
         message: LOAD_HUNG_TEXT,
@@ -836,7 +873,6 @@ const AppScreens = ({
           // signOut never rejects: nothing to wait for or catch here.
           // A refused token, or a token that belongs to another server: the same end, as in the library picker.
           if (sessionLost(result.error)) service.signOut();
-          else if (await restoreLive(result.error)) return;
           // A first sync says it in Fire's error table: a sentence and a details line.
           const copy = firstSync ? copyFor(result.error) : null;
           setScreen({
@@ -855,7 +891,6 @@ const AppScreens = ({
         // all has nothing to build from (whatever was asked): say so, never show an empty guide as if it were the lineup.
         const nothing = nothingBuilt(result.value.counts);
         if (nothing !== null && source.kind === "server") {
-          if (await restoreLive("gone")) return;
           setScreen({
             kind: "selectionGone",
             noneListed: nothing === "noneListed",
@@ -869,8 +904,6 @@ const AppScreens = ({
         };
         // Fire's first sync ends with Stan's cheer, then live TV.
         setScreen(firstSync ? { kind: "cheer", then: shown } : shown);
-        if (restore !== undefined)
-          setLiveNotice(updatedLine(Number(result.value.nowMs)));
         // After the guide has had a chance to paint.
         setTimeout(() => {
           if (current()) reportRuns(result.value).catch(() => undefined);
@@ -882,7 +915,7 @@ const AppScreens = ({
       } catch {
         // No detail: a thrown value could hold something that must not be shown.
         trace("load:failed", "thrown");
-        if (current() && !(await restoreLive(null))) {
+        if (current()) {
           const unknown: MediaServerError = { kind: "Unknown", causes: [] };
           const copy = firstSync ? copyFor(unknown) : null;
           setScreen({
@@ -1297,6 +1330,11 @@ const AppScreens = ({
           }
           onUpdate={
             run.source === "server" ? () => updateLibrary(run) : undefined
+          }
+          updateLine={
+            updateStatus !== null && updateStatus.session === signedIn
+              ? updateStatus.line
+              : null
           }
           startChannel={screen.startChannel ?? null}
           run={run}

@@ -232,6 +232,8 @@ export interface LiveScreenProps {
   readonly onLibraries?: () => void;
   /** The Settings sheet's Update library row (with Libraries, a server lineup only): rebuilds the lineup from the server for the stored choice. */
   readonly onUpdate?: () => void;
+  /** The line under that row: updating, when it updated, or why it did not. */
+  readonly updateLine?: string | null;
   /** The guide's menu row, Channels: opens channel management (#89). */
   readonly onChannels?: () => void;
   /**
@@ -372,6 +374,7 @@ export function LiveScreen(props: LiveScreenProps) {
     serverName,
     onLibraries,
     onUpdate,
+    updateLine,
     onChannels,
     channelsSlot,
     onDebugResults,
@@ -3210,6 +3213,7 @@ export function LiveScreen(props: LiveScreenProps) {
                         : undefined
               }
               libraries={onLibraries !== undefined}
+              updateLine={updateLine}
               family={family}
               onFamily={onFamily}
               keys={settingsKeys}
