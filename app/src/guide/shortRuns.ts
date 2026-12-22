@@ -2,6 +2,7 @@
 // to back, each with its title cut and no episode line to lose, share one "Title · 12" label. Each cell stays its own focus stop. Pure.
 
 import {
+  CELL_INSET,
   cellBox,
   CHEVRON_ROOM,
   secondLineOf,
@@ -106,10 +107,24 @@ export function runLabelBox(
   const viewportEndMs = viewportStartMs + spanMs;
   if (run.endMs <= viewportStartMs || run.startMs >= viewportEndMs) return null;
   const boxOf = (startMs: number, endMs: number) =>
-    cellBox(startMs, endMs, viewportStartMs, spanMs, gridWidth, s);
+    cellBox(
+      Math.max(startMs, originMs),
+      endMs,
+      viewportStartMs,
+      spanMs,
+      gridWidth,
+      s,
+    );
+  // A cell's edges by time, its inset put back (Fire `RunPlace`'s `lefts` and `rights`).
+  const edgesOf = ({ left, width }: { left: number; width: number }) => [
+    left - s(CELL_INSET),
+    left + width + s(CELL_INSET),
+  ];
   const span = boxOf(run.startMs, run.endMs);
-  const from = span.left;
-  const to = span.left + span.width;
+  const [start, end] = edgesOf(span);
+  // The part of the run in view.
+  const from = Math.max(start, 0);
+  const to = Math.min(end, gridWidth);
   let left = from;
   let right = to;
   const k =
@@ -119,10 +134,12 @@ export function runLabelBox(
       ? focusedIndex
       : null;
   if (k !== null) {
-    const focused = boxOf(cells[k].startMs, cells[k].endMs);
-    const end = focused.left + focused.width;
-    if (to - end >= focused.left - from) left = end;
-    else right = focused.left;
+    const [cellLeft, cellRight] = edgesOf(
+      boxOf(cells[k].startMs, cells[k].endMs),
+    );
+    if (to - Math.max(from, cellRight) >= Math.min(to, cellLeft) - from) {
+      left = Math.max(from, cellRight);
+    } else right = Math.min(to, cellLeft);
   }
   // A chevron is drawn at a viewport edge by an unfocused, not compact cell of the run that crosses it.
   let earlier = false;
@@ -137,7 +154,11 @@ export function runLabelBox(
       left === from && viewportStartMs > originMs && startMs < viewportStartMs;
     later ||= right === to && endMs > viewportEndMs;
   }
-  left += s(TEXT_INSET + (earlier ? CHEVRON_ROOM : 0));
-  right -= s(later ? CHEVRON_ROOM : TEXT_INSET);
+  // Fire's `placeText`: from the viewport's edge or the neighbour's, never outside the run's own card.
+  left =
+    Math.max(left, span.left) + s(TEXT_INSET + (earlier ? CHEVRON_ROOM : 0));
+  right =
+    Math.min(right, span.left + span.width) -
+    s(later ? CHEVRON_ROOM : TEXT_INSET);
   return { left, width: right - left };
 }

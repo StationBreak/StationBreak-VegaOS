@@ -6,15 +6,15 @@ const SPAN = 90 * MIN;
 const GRID = 1800;
 
 describe("cellBox (Fire's CellPlace)", () => {
-  it("clips a cell to the viewport, inset 0.5 dp each side as Fire", () => {
+  it("keeps a cell's true place past the viewport, inset 0.5 dp each side: the row clips it", () => {
     const box = cellBox(-30 * MIN, 30 * MIN, 0, SPAN, GRID, s);
-    expect(box.left).toBe(1);
-    expect(box.width).toBe((30 * MIN * GRID) / SPAN - 2);
+    expect(box.left).toBe((-30 * MIN * GRID) / SPAN + 1);
+    expect(box.width).toBe((60 * MIN * GRID) / SPAN - 2);
     expect(box.compact).toBe(false);
   });
 
-  it("never draws a cell narrower than Fire's minimum, however short what is left of it", () => {
-    const box = cellBox(-30 * MIN, 1 * MIN, 0, SPAN, GRID, s);
+  it("never draws a cell narrower than Fire's minimum", () => {
+    const box = cellBox(0, 1 * MIN, 0, SPAN, GRID, s);
     expect(box.width).toBe(MIN_CELL_WIDTH - 2);
     expect(box.compact).toBe(true);
   });

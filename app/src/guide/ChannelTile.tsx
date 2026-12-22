@@ -23,12 +23,12 @@ export const MARK_HEIGHT = 56;
 export const MARK_FONT = 24;
 const PADDING = 4;
 const TILE_GAP = 8;
+/** Fire's 2 dp band divider. */
+const DIVIDER_HEIGHT = 4;
 
 /** The tile's width, and the column's: the tile and the gap to the first cell (the clock stands over it too). */
 export const TILE_WIDTH =
   2 * PADDING + NUMBER_INSET + NUMBER_WIDTH + NUMBER_GAP + MARK_WIDTH;
-/** Fire's 2 dp band divider. */
-const DIVIDER_HEIGHT = 4;
 export const CHANNEL_COLUMN_WIDTH = TILE_WIDTH + TILE_GAP;
 
 export interface ChannelTileProps {

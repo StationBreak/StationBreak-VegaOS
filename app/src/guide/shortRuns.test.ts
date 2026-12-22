@@ -1,4 +1,3 @@
-import { cellBox } from "./guideCells";
 import type { GuideCell, ProgramInfo } from "./guideModel";
 import { runCut, runLabelBox, shortRuns } from "./shortRuns";
 
@@ -134,7 +133,7 @@ describe("runLabelBox", () => {
       gridWidth: WIDTH,
       s,
     });
-  // A drawn cell is inset 1 px from its time at each side.
+  // A drawn cell is inset 1 px from its time at each side; text is measured from the viewport or the neighbour's time (Fire `placeText`).
   const END = WIDTH - 1;
 
   it("counts the whole run, not the part in view", () => {
@@ -143,31 +142,31 @@ describe("runLabelBox", () => {
 
   test.each([
     ["spans the run in view", 60, null, 1 + 24, END - 24],
-    ["is pinned to the viewport's left", 120, null, 1 + 24, 780 - 1 - 24],
-    ["keeps clear of the left chevron", 122, null, 1 + 24 + 28, 754 - 1 - 24],
+    ["is pinned to the viewport's left", 120, null, 24, 780 - 1 - 24],
+    ["keeps clear of the left chevron", 122, null, 24 + 28, 754 - 1 - 24],
     [
       "steps past the focused cell to the wider side",
       60,
       2,
-      390 - 1 + 24,
+      390 + 24,
       END - 24,
     ],
-    ["or stays before it", 60, 9, 1 + 24, 1170 + 1 - 24],
+    ["or stays before it", 60, 9, 1 + 24, 1170 - 24],
   ])("%s", (_name, view, focused, from, to) => {
     const b = box(view, focused);
-    expect(b && [b.left, b.left + b.width]).toEqual([from, to]);
+    expect(b!.left).toBeCloseTo(from);
+    expect(b!.left + b!.width).toBeCloseTo(to);
   });
 
   it("takes the side after the focused cell on a tie", () => {
-    expect(box(60, 1, shorts(60, 3))?.left).toBe(260 - 1 + 24);
+    expect(box(60, 1, shorts(60, 3))?.left).toBe(260 + 24);
   });
 
   it("keeps room for a chevron the edge cell draws, not for a sliver", () => {
     // From 8 the cell from 120 has 8 minutes in view and draws the chevron; from 5, 5 minutes: compact, none.
     const right = (view: number) => {
       const b = box(view, null)!;
-      const x = cellBox(at(60), at(180), at(view), SPAN, WIDTH, s);
-      return x.left + x.width - (b.left + b.width);
+      return WIDTH - (b.left + b.width);
     };
     expect(right(8)).toBe(28);
     expect(right(5)).toBe(24);
