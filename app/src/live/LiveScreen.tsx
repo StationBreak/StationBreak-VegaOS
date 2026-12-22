@@ -782,6 +782,10 @@ export function LiveScreen(props: LiveScreenProps) {
         const seek = pendingSeek.current;
         if (seek !== null && playerToken.current === tuneToken.current) {
           pendingSeek.current = null;
+          // A switch's picture is back: a viewer behind gets the strip's words again (Fire `BehindPlay.shown`).
+          if (switchToken.current === tuneToken.current) {
+            transport.current?.show(vnow());
+          }
           if (transport.current?.paused === true) reporting.current?.unpaused();
           reporting.current?.seeked(seek);
         }
@@ -1664,7 +1668,6 @@ export function LiveScreen(props: LiveScreenProps) {
       switching.current?.settle(false);
       const { chip, label } = switchOf(choice.kind);
       const air = onAirNow.current;
-      t.show(vnow());
       applyTransport([{ kind: "seek", toMs: at }]);
       switchToken.current = tuneToken.current;
       // The tune banner says what is being switched, over the snow, and the Select banner reopens on the chip at the picture.
@@ -1958,7 +1961,6 @@ export function LiveScreen(props: LiveScreenProps) {
     sw.chosen.revert();
     sw.phase = "back";
     controller.current?.stop();
-    transport.current?.show(vnow());
     applyTransport([{ kind: "seek", toMs: sw.atMs }]);
     sw.token = tuneToken.current;
     switchToken.current = tuneToken.current;

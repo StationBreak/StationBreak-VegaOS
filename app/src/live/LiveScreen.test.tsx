@@ -8220,6 +8220,8 @@ describe("LiveScreen", () => {
         await wait(2 * BANNER_MS);
         expect(shown()).not.toContain("seconds behind");
         choose(1, 1);
+        // The linger runs from the picture, however long the new stream takes.
+        await wait(2 * BANNER_MS);
         await picture(pending, 2);
         expect(shown()).toContain("seconds behind");
       });
