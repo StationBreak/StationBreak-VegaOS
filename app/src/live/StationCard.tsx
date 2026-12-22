@@ -53,6 +53,8 @@ const SIGN_OFF_TEXT = "StationBreak";
 const SIGN_OFF_RISE = 26;
 const CLOCK_SIZE = 28;
 const CLOCK_TICK_MS = 10_000;
+/** How far the card's lines follow the viewer's font scale (Fire `StanScreen` `MAX_FONT_SCALE`). */
+const MAX_FONT_SCALE = 1.2;
 const SHADOW = { x: 560, y: 862, rx: 330, ry: 34 };
 const WAVES = 6;
 const WAVE_PATH = `M0 20${Array.from({ length: WAVES }, (_, i) => ` q 18 ${i % 2 === 0 ? -20 : 20} 36 0`).join("")}`;
@@ -121,6 +123,7 @@ export function StationCard({
       <StanScene key={spec.scene} scene={spec.scene} k={k} />
       {lines.map((line, i) => (
         <NativeText
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
           key={line}
           aria-hidden
           numberOfLines={1}
@@ -168,6 +171,7 @@ export function StationCard({
         />
       </Svg>
       <NativeText
+        maxFontSizeMultiplier={MAX_FONT_SCALE}
         aria-hidden
         numberOfLines={1}
         style={[
@@ -179,6 +183,7 @@ export function StationCard({
       </NativeText>
       {spec.detail !== null && (
         <NativeText
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
           aria-hidden
           numberOfLines={1}
           style={[
@@ -193,6 +198,7 @@ export function StationCard({
         <StandbyBlocks k={k} top={last + BLOCKS_DROP} />
       )}
       <NativeText
+        maxFontSizeMultiplier={MAX_FONT_SCALE}
         aria-hidden
         numberOfLines={1}
         style={{
@@ -239,7 +245,12 @@ function Clock({
     return () => clearInterval(tick);
   }, [nowMs]);
   return (
-    <NativeText aria-hidden numberOfLines={1} style={style}>
+    <NativeText
+      aria-hidden
+      numberOfLines={1}
+      maxFontSizeMultiplier={MAX_FONT_SCALE}
+      style={style}
+    >
       {text}
     </NativeText>
   );
