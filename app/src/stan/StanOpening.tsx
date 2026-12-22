@@ -8,6 +8,8 @@ import {
   Text as NativeText,
   View,
   useWindowDimensions,
+  type NativeSyntheticEvent,
+  type TextLayoutEventData,
 } from "react-native";
 import { monotonicMs } from "../input/quietGate";
 import { StanGround } from "./Ground";
@@ -23,7 +25,6 @@ import {
   titleAt,
 } from "./stanOpening";
 import {
-  FONT_ASCENT,
   STAN_COLORS,
   STAN_DETAIL_GREY,
   STAN_FONTS,
@@ -52,6 +53,20 @@ const TAGLINE_TRACKING_EM = 10 / TAGLINE_SIZE;
 const TAGLINE_BASELINE = 952;
 const TAGLINE = "Put your feet up";
 export const OPENING_ANNOUNCEMENT = "StationBreak";
+/** Each face's ascent in ems, from its file (`hhea`): where its baseline is in a line of no set height, until the engine has measured one. */
+export const FACE_ASCENT = { title: 1.045, tagline: 1.12 } as const;
+
+/** How far below its top a line's baseline is, and the `onTextLayout` that measures it (Fire places both lines by `FirstBaseline`). */
+function useBaseline(estimate: number) {
+  const [measured, setMeasured] = useState<number | null>(null);
+  const onTextLayout = (e: NativeSyntheticEvent<TextLayoutEventData>) => {
+    const first = e.nativeEvent.lines[0];
+    if (first !== undefined && first.ascender > 0) {
+      setMeasured(first.y + first.ascender);
+    }
+  };
+  return [measured ?? estimate, onTextLayout] as const;
+}
 
 export function StanOpening({
   appReady,
@@ -143,11 +158,17 @@ function Stage({ still }: { readonly still: boolean }) {
     to: number,
   ) => along((p) => titleAt(p)[piece] * fadeAt(p), [from, to, ...fadeCorners]);
   const { x, y, width: vw, height: vh } = STAN_VIEW_BOX;
-  const text = (baseline: number, size: number) => ({
+  const [titleAscent, measureTitle] = useBaseline(
+    TITLE_SIZE * FACE_ASCENT.title * k,
+  );
+  const [taglineAscent, measureTagline] = useBaseline(
+    TAGLINE_SIZE * FACE_ASCENT.tagline * k,
+  );
+  const text = (baseline: number, ascent: number) => ({
     position: "absolute" as const,
     left: 0,
     width: STAGE_WIDTH * k,
-    top: (baseline - size * FONT_ASCENT) * k,
+    top: baseline * k - ascent,
   });
   return (
     <>
@@ -189,7 +210,7 @@ function Stage({ still }: { readonly still: boolean }) {
       </Animated.View>
       <Animated.View
         style={[
-          text(TITLE_BASELINE, TITLE_SIZE),
+          text(TITLE_BASELINE, titleAscent),
           {
             flexDirection: "row",
             justifyContent: "center",
@@ -202,11 +223,11 @@ function Stage({ still }: { readonly still: boolean }) {
       >
         <Animated.Text
           numberOfLines={1}
+          onTextLayout={measureTitle}
           style={[
             styles.title,
             {
               fontSize: TITLE_SIZE * k,
-              lineHeight: TITLE_SIZE * k,
               color: STAN_COLORS.dark.cream,
               opacity: ofTitle("station", 1.4, 1.8),
             },
@@ -220,7 +241,6 @@ function Stage({ still }: { readonly still: boolean }) {
             styles.title,
             {
               fontSize: TITLE_SIZE * k,
-              lineHeight: TITLE_SIZE * k,
               color: STAN_COLORS.dark.accent,
               opacity: ofTitle("break", 1.6, 2),
             },
@@ -231,16 +251,19 @@ function Stage({ still }: { readonly still: boolean }) {
       </Animated.View>
       <Animated.View
         style={[
-          text(TAGLINE_BASELINE, TAGLINE_SIZE),
+          text(TAGLINE_BASELINE, taglineAscent),
           { opacity: ofTitle("tagline", 2.2, 2.6) },
         ]}
         aria-hidden
       >
         <NativeText
           numberOfLines={1}
+          onTextLayout={measureTagline}
           style={[
             { textAlign: "center" },
             teletype(TAGLINE_SIZE * k, TAGLINE_TRACKING_EM, STAN_DETAIL_GREY),
+            // The face's own line box: the baseline is then the measured ascent below its top.
+            { lineHeight: undefined },
           ]}
         >
           {TAGLINE.toUpperCase()}
