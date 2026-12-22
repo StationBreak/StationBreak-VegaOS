@@ -18,8 +18,15 @@ import * as codec from "@stationbreak/core/src/engine/lineup/lineupCodec";
 import { refreshMeta } from "@stationbreak/core/src/engine/lineup/refreshMeta";
 import { slottedFileKeyValueStore } from "../kids/slottedFileStore";
 import type { FilePort } from "../platform/filePort";
-import { LineupFileStore } from "./lineupFileStore";
+import { starterSource } from "@stationbreak/core/src/engine/lineup/lineup";
+import { atFormat7 } from "@stationbreak/core/src/rules/formatSevenMove";
+import {
+  LineupFileStore,
+  lineupFileKey,
+  MOVE_MARKER_FLOOR_MS,
+} from "./lineupFileStore";
 import { LineupKeeper } from "./lineupKeeper";
+import { rulesFormats } from "./rulesFormats";
 
 class FakeFiles implements FilePort {
   readonly files = new Map<string, string>();
@@ -381,5 +388,75 @@ describe("LineupKeeper decodes only what it has not decoded", () => {
       lineup: null,
       reason: "new",
     });
+  });
+});
+
+describe("the move marker and rules format 7 (Fire's FileLineupStore.moveMarker, keepRules7Copy)", () => {
+  const at = MOVE_MARKER_FLOOR_MS + 5_000;
+  const keeperAt = (files: FakeFiles, now: number) =>
+    new LineupKeeper(
+      new LineupFileStore(slottedFileKeyValueStore(files)),
+      {},
+      () => now,
+    );
+  const markerAt = async (files: FakeFiles, now: number) =>
+    (await keeperAt(files, now).start(server, user)).moveMarkerMs;
+
+  it("records the first start and gives it back ever after, a future one included", async () => {
+    const files = new FakeFiles();
+    expect(await markerAt(files, at)).toBe(BigInt(at));
+    expect(await markerAt(files, at + 90_000_000)).toBe(BigInt(at));
+    // The clock went back a week: the marker stands.
+    expect(await markerAt(files, at - 7 * 86_400_000)).toBe(BigInt(at));
+  });
+
+  it("records nothing while the clock is before the build, and a reset keeps it", async () => {
+    const files = new FakeFiles();
+    expect(await markerAt(files, MOVE_MARKER_FLOOR_MS - 1)).toBeNull();
+    expect(files.files.size).toBe(0);
+    expect(await markerAt(files, at)).toBe(BigInt(at));
+    await keeperAt(files, at).forget(server, user);
+    expect(await markerAt(files, at + 1)).toBe(BigInt(at));
+  });
+
+  it.each(["junk", String(MOVE_MARKER_FLOOR_MS - 1)])(
+    "replaces a stored marker of %s",
+    async (held) => {
+      const files = new FakeFiles();
+      const kv = slottedFileKeyValueStore(files);
+      await kv.setItem(`${lineupFileKey(server, user)}.move7`, held);
+      expect(await markerAt(files, at)).toBe(BigInt(at));
+    },
+  );
+
+  it("keeps a copy of the file before the first save that holds rules at 7", async () => {
+    const { store, keeper } = setup();
+    await keeper.start(server, user);
+    await keeper.save(server, user, lineup(), refreshMeta());
+    const before = await store.load(server, user);
+    const moved = lineup();
+    const seven: Lineup = {
+      ...moved,
+      channels: moved.channels.map((c) =>
+        c.source.kind === "starter"
+          ? copyLineupChannel(c, {
+              source: starterSource({
+                ...c.source,
+                rules: atFormat7(c.source.rules),
+              }),
+            })
+          : c,
+      ),
+    };
+    expect(rulesFormats(seven)).toMatchObject({ v1: 0, v7: 2 });
+    expect(await keeper.save(server, user, seven, refreshMeta())).toBe(true);
+    expect(await store.copy(server, user, `v${VERSION}-rules7`)).toBeNull();
+    const fileVersion = [1, 2, 3, 4, 5, 6].find(
+      (n) =>
+        before.kind === "present" && before.text.includes(`"version":${n}`),
+    );
+    expect(await store.copy(server, user, `v${fileVersion}-rules7`)).toBe(
+      before.kind === "present" ? before.text : null,
+    );
   });
 });

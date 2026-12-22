@@ -5,24 +5,15 @@ import {
   encodeLineupSteps,
   type DecodedLineup,
 } from "@stationbreak/core";
-import {
-  canHoldAddedMark,
-  type Lineup,
-} from "@stationbreak/core";
-import {
-  refreshMeta,
-  type RefreshMeta,
-} from "@stationbreak/core";
+import { canHoldAddedMark, type Lineup } from "@stationbreak/core";
+import { refreshMeta, type RefreshMeta } from "@stationbreak/core";
 import { LineupLimits } from "@stationbreak/core";
-import {
-  runAsync,
-  type StepOptions,
-  type YieldNow,
-} from "@stationbreak/core";
+import { runAsync, type StepOptions, type YieldNow } from "@stationbreak/core";
 import { decodeUtf8StrictSteps } from "@stationbreak/core";
 import { LOAD_BUDGET_MS, stepOptionsOf } from "../data/plan";
-import { trace } from "../debugTrace";
+import { trace, traceFields } from "../debugTrace";
 import { LineupFileStore, lineupFileKey } from "./lineupFileStore";
+import { rulesFormats } from "./rulesFormats";
 
 // The stored lineup of each account, loaded and saved as the Fire app's `LineupService` does (core/domain/lineup/LineupService.kt:
 // `startOf`, `saveVerified`, `keepUpgradeCopy`, `setAside`, `forget`). Stored data is never destroyed:
@@ -38,6 +29,8 @@ import { LineupFileStore, lineupFileKey } from "./lineupFileStore";
 // Reading and writing the file are paced (the codec is steps, core engine/lineup/lineupCodec.ts): a file of a megabyte is seconds of
 // JS on a Fire TV stick, and a thread monitor kills an app that does not answer for five (#462). A file that reads the same as the
 // last one this keeper decoded (or saved) is not decoded again: the refresh behind the screen starts the account a second time.
+// A start also gives the account's move marker (rules format 7), and before the first save that holds rules at 7 the file is
+// copied once (`v<N>-rules7`, N the file version on disk), as Fire's `keepRules7Copy`.
 // What Fire does and this does not: the repair record (`TodayRepairs`) and the rules-upgrade rewrite (not ported), the
 // "refresh whose save failed is not published" rule (here the lineup in use is the one planned), reports (`LineupEvent`)
 // beyond a debug trace line of fixed words.
@@ -60,6 +53,8 @@ export interface LineupStart {
   readonly reason: StartReason;
   /** How many writes this keeper had made for the account; `save` takes it back to refuse writing over a later one. */
   readonly revision: number;
+  /** When custom channels and edited starters move to rules format 7 (core `moveMarker.ts`); null moves nothing. */
+  readonly moveMarkerMs: bigint | null;
 }
 
 /** What this keeper knows of the file on disk, for the one upgrade copy a save makes. */
@@ -79,10 +74,17 @@ interface Entry {
   decoded: Decoded | null;
   writable: boolean;
   revision: number;
+  /** Whether the file on disk holds rules at format 7, as last read or written. */
+  rules7: boolean;
+  formatsNoted: boolean;
   tail: Promise<unknown>;
 }
 
-const NOTHING: Omit<LineupStart, "revision"> = {
+type Start = Omit<LineupStart, "revision" | "moveMarkerMs">;
+
+const DAY_MS = 86_400_000n;
+
+const NOTHING: Start = {
   lineup: null,
   meta: refreshMeta(),
   writable: false,
@@ -95,6 +97,7 @@ export class LineupKeeper {
   constructor(
     private readonly store: LineupFileStore,
     private readonly pacing: Partial<StepOptions> = {},
+    private readonly now: () => number = Date.now,
   ) {}
 
   /** Reads the account's file and says where a plan starts. Never throws. */
@@ -109,9 +112,18 @@ export class LineupKeeper {
             : await this.startOf(server, user, entry, pause);
         entry.writable = start.writable;
         trace("lineup:start", start.reason);
-        return { ...start, revision: entry.revision };
+        const nowMs = this.now();
+        const moveMarkerMs = await this.store.moveMarker(server, user, nowMs);
+        // Fire's `MoveMarkerInFuture`: the clock ran ahead at the first start.
+        if (
+          moveMarkerMs !== null &&
+          moveMarkerMs - BigInt(Math.trunc(nowMs)) > DAY_MS
+        ) {
+          trace("lineup:marker", "future");
+        }
+        return { ...start, revision: entry.revision, moveMarkerMs };
       },
-      { ...NOTHING, reason: "readFailed", revision: 0 },
+      { ...NOTHING, reason: "readFailed", revision: 0, moveMarkerMs: null },
     );
   }
 
@@ -172,6 +184,16 @@ export class LineupKeeper {
             `v${disk.value}-to${back.fileVersion}`,
           );
         }
+        const holds7 = rulesFormats(back.lineup).v7 > 0;
+        if (
+          holds7 &&
+          !entry.rules7 &&
+          disk.kind === "version" &&
+          !(await this.store.keepCopy(server, user, `v${disk.value}-rules7`))
+        ) {
+          // As Fire: reported, and the save goes on.
+          trace("lineup:save", "backup-failed");
+        }
         // Before the write: one that fails or is cut off may still have changed the file.
         entry.revision += 1;
         const saved = await this.store.save(server, user, text);
@@ -180,6 +202,7 @@ export class LineupKeeper {
           : { kind: "unknown" };
         // What the file now holds reads as `back`: the next start finds it here and decodes nothing.
         entry.decoded = saved ? { text, result: back } : null;
+        if (saved) entry.rules7 = holds7;
         trace("lineup:save", saved ? "saved" : "failed");
         return saved;
       },
@@ -203,6 +226,7 @@ export class LineupKeeper {
         entry.disk = gone ? { kind: "noFile" } : { kind: "unknown" };
         entry.decoded = null;
         entry.writable = gone;
+        entry.rules7 = false;
         return gone;
       },
       false,
@@ -214,7 +238,7 @@ export class LineupKeeper {
     user: string,
     entry: Entry,
     pause?: YieldNow,
-  ): Promise<Omit<LineupStart, "revision">> {
+  ): Promise<Start> {
     const stored = await this.store.load(server, user);
     if (stored.kind === "failed") {
       return { ...NOTHING, reason: "readFailed" };
@@ -225,7 +249,7 @@ export class LineupKeeper {
     }
     const decoded = await this.decodeStored(entry, stored.text, pause);
     if (decoded.kind === "loaded" && owns(decoded.lineup, server, user)) {
-      entry.disk = { kind: "version", value: decoded.fileVersion };
+      this.noteRead(entry, decoded);
       return {
         lineup: decoded.lineup,
         meta: decoded.meta,
@@ -245,6 +269,28 @@ export class LineupKeeper {
     return { ...NOTHING, reason: "leftAlone" };
   }
 
+  // What a read of this account's file says about the disk; the formats are told once (Fire's `noteFormats`).
+  private noteRead(
+    entry: Entry,
+    decoded: Extract<DecodedLineup, { kind: "loaded" }>,
+  ): void {
+    const formats = rulesFormats(decoded.lineup);
+    entry.disk = { kind: "version", value: decoded.fileVersion };
+    entry.rules7 = formats.v7 > 0;
+    if (entry.formatsNoted) return;
+    entry.formatsNoted = true;
+    traceFields("lineup:formats", {
+      v1: formats.v1,
+      v2: formats.v2,
+      v3: formats.v3,
+      v4: formats.v4,
+      v5: formats.v5,
+      v6: formats.v6,
+      v7: formats.v7,
+      upgraded: decoded.upgradedRules,
+    });
+  }
+
   // True when the keeper knows what is on disk. After a save that failed or was cut off the file may be either: it is read
   // again, and only a lineup of this account (or no file) may be written over.
   private async diskKnown(
@@ -262,7 +308,7 @@ export class LineupKeeper {
     if (stored.kind === "failed") return false;
     const decoded = await this.decodeStored(entry, stored.text, pause);
     if (decoded.kind === "loaded" && owns(decoded.lineup, server, user)) {
-      entry.disk = { kind: "version", value: decoded.fileVersion };
+      this.noteRead(entry, decoded);
       return true;
     }
     if (decoded.kind === "newerVersion") {
@@ -308,6 +354,8 @@ export class LineupKeeper {
         decoded: null,
         writable: false,
         revision: 0,
+        rules7: false,
+        formatsNoted: false,
         tail: Promise.resolve(),
       };
       this.entries.set(key, entry);

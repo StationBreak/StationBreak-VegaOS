@@ -31,6 +31,7 @@ const startOf = (
   meta: refreshMeta(),
   writable: true,
   revision: 0,
+  moveMarkerMs: null,
   reason: lineup === null ? "new" : "loaded",
 });
 

@@ -107,6 +107,10 @@ const REVIEWED: Record<string, string> = {
   '"lineup:start", start.reason':
     "one of seven fixed words (StartReason in lineup/lineupKeeper.ts: new, loaded, newerVersion, readFailed, setAside, leftAlone, noAccount)",
   '"lineup:save", "rejected"': "a fixed word",
+  '"lineup:save", "backup-failed"': "two fixed words",
+  '"lineup:marker", "future"': "two fixed words",
+  '"lineup:formats", { v1: formats.v1, v2: formats.v2, v3: formats.v3, v4: formats.v4, v5: formats.v5, v6: formats.v6, v7: formats.v7, upgraded: decoded.upgradedRules}':
+    "fixed field names; counts of rules files per format, no names",
   '"lineup:save", "changed"': "a fixed word",
   '"lineup:save", saved ? "saved" : "failed"':
     "one of two fixed words (saved, failed)",

@@ -564,6 +564,9 @@ export class ServerLineupSource implements LineupSource {
       // already show `selectionEmpty` from a plan from nothing).
       const stored =
         start?.lineup != null && built.snapshot.items.length > 0 ? start : null;
+      const moveMarkerMs = start?.moveMarkerMs ?? null;
+      // The days name the marker they were built under (the keeper records it once per account).
+      if (dayContext !== null) dayContext.moveMarkerMs = moveMarkerMs;
       const canSave =
         start !== null &&
         start.writable &&
@@ -597,6 +600,7 @@ export class ServerLineupSource implements LineupSource {
             user: userId,
             nowMs: args.nowMs,
             offsetMinutes: args.offsetMinutes,
+            moveMarkerMs,
             collectionNames: built.collectionNames,
             // The pass failed: do not hold the first lineup back for one that is not coming.
             withoutCollections: !built.snapshot.collectionsSynced,
@@ -783,6 +787,7 @@ export class ServerLineupSource implements LineupSource {
       user: userId,
       nowMs: args.nowMs,
       offsetMinutes: args.offsetMinutes,
+      moveMarkerMs: start.moveMarkerMs,
       collectionNames: built.collectionNames,
       withoutCollections: !built.snapshot.collectionsSynced,
       useMyCollections: this.useMyCollections,
@@ -807,6 +812,7 @@ export class ServerLineupSource implements LineupSource {
         user: userId,
         libraries: kept.libraries,
         stamp,
+        moveMarkerMs: start.moveMarkerMs,
       };
       result = await planFromStoredDays(
         built.snapshot,
