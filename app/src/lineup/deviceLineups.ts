@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { PersistedDays } from "@stationbreak/core";
+import { createLogoStore, type LogoStore } from "../guide/logoStore";
 import { slottedFileKeyValueStore } from "../kids/slottedFileStore";
 import { findFilePort } from "../platform/filePort";
 import { LineupFileStore } from "./lineupFileStore";
@@ -16,6 +17,7 @@ import { SnapshotKeeper } from "./snapshotKeeper";
 let kept: LineupKeeper | null | undefined;
 let keptSnapshots: SnapshotKeeper | null | undefined;
 let keptDays: { store: DayKeeper; days: PersistedDays } | null | undefined;
+let keptLogos: LogoStore | null | undefined;
 
 /** The device's lineup keeper, made on first use, or null when the device has no file system. */
 export function deviceLineups(): LineupKeeper | null {
@@ -35,6 +37,15 @@ export function deviceSnapshots(): SnapshotKeeper | null {
   keptSnapshots =
     files === null ? null : new SnapshotKeeper(slottedFileKeyValueStore(files));
   return keptSnapshots;
+}
+
+/** The device's guide logos (guide/logoStore.ts), in files like the lineup, or null when the device has no file system. */
+export function deviceLogos(): LogoStore | null {
+  if (keptLogos !== undefined) return keptLogos;
+  const files = findFilePort();
+  keptLogos =
+    files === null ? null : createLogoStore(slottedFileKeyValueStore(files));
+  return keptLogos;
 }
 
 function dayKeeperOnDevice() {
@@ -58,15 +69,17 @@ export function deviceDays(): PersistedDays | null {
 }
 
 /**
- * What a sign-out clears of the library kept for the next start: the snapshot and the built days that were made from it (Fire's
- * `AccountCaches`: the library cache and the day store are cleared together). Null when the device keeps neither.
+ * What a sign-out clears of what is kept for the next start: the snapshot, the built days that were made from it (Fire's
+ * `AccountCaches`: the library cache and the day store are cleared together) and the guide's logos. Null when the device keeps none.
  */
 export function deviceLibraryCache(): { clear(): Promise<unknown> } | null {
   const snapshots = deviceSnapshots();
   const days = dayKeeperOnDevice();
-  if (snapshots === null && days === null) return null;
+  const logos = deviceLogos();
+  if (snapshots === null && days === null && logos === null) return null;
   return {
-    clear: () => Promise.all([snapshots?.clear(), days?.store.clear()]),
+    clear: () =>
+      Promise.all([snapshots?.clear(), days?.store.clear(), logos?.clear()]),
   };
 }
 

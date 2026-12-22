@@ -102,6 +102,10 @@ describe("MUST 2: only the lock's store names its keys, and nothing can wipe the
     );
     expect(others.sort()).toEqual([
       "app/src/channels/choicesStore.ts: key",
+      // The guide's logos (`stationbreak.logo.v1.*` and their index).
+      "app/src/guide/logoStore.ts: INDEX",
+      "app/src/guide/logoStore.ts: PREFIX + name",
+      "app/src/guide/logoStore.ts: PREFIX + oldest",
       "app/src/keystore/cryptoFileStore.ts: storageKey",
       "app/src/keystore/debugProbe.ts: PROBE_KEY",
       "app/src/keystore/index.ts: storageKey",

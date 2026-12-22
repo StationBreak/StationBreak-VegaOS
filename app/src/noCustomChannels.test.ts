@@ -136,6 +136,8 @@ describe("custom channels (issue #222)", () => {
   it("nothing but the known stores writes to storage", () => {
     const known = [
       "channels/choicesStore.ts",
+      // The guide's logos on disk (Fire's `FileLogoStore`): pictures and their index, no channel.
+      "guide/logoStore.ts",
       "keystore/debugProbe.ts",
       "keystore/keystoreSessionStore.ts",
       // The Kids Mode lock's own two-slot file store and its no-file-system stand-in: reviewed, they keep the lock record only.
@@ -196,6 +198,8 @@ describe("custom channels (issue #222)", () => {
     expect({ keys: keys.sort(), why: WHY }).toEqual({
       keys: [
         "channels/choicesStore.ts stationbreak.channels.v1.",
+        "guide/logoStore.ts stationbreak.logo.v1.",
+        "guide/logoStore.ts stationbreak.logos.v1",
         "keystore/blobCodec.ts stationbreak.secret.3f3af1ecebbd1410ab417ec0d27bbfcb5d340e177ae159b59fc8626c2dfd9175",
         "layout/channelChange.ts stationbreak.channelchange.v1",
         "layout/guideTheme.ts stationbreak.guidetheme.v1",

@@ -9,16 +9,18 @@ import {
 import { trace } from "../debugTrace";
 import { base64FromBytes } from "../keystore/blobCodec";
 import { imageSizeOf } from "./imageSize";
+import { deviceLogos } from "../lineup/deviceLineups";
+import type { LogoStore } from "./logoStore";
 
 // The logos of the guide's details panel (Fire `CachedGuideLogos` over `LogoCache`): fetched on demand with the session's own token through
 // `MediaServer.logo`, one request per logo at a time, and the last `LOGO_CACHE_CAP` kept as ready-to-draw picture sources, so a programme seen
 // again shows its logo at once. The cache belongs to one account (server and user): another's is emptied before anything is read or kept, so a
 // logo is never handed to an account that did not fetch it. A picture refused for its size is kept as "no logo", so it is not downloaded
-// again; any other failure is not kept, and the next ask tries again. Only a fixed debug word is traced, for a refusal. Not on disk (the Fire keeps them there): a logo is one small request, and nothing durable holds an account's pictures.
+// again; any other failure is not kept, and the next ask tries again. Only a fixed debug word is traced, for a refusal. The picture's bytes are also kept on disk (logoStore.ts), so a later start asks the server for none of them.
 
 /** How tall a logo is asked for, in pixels (Fire `LOGO_HEIGHT_PX`). */
 export const LOGO_HEIGHT_PX = 192;
-/** How many logos are kept (Fire `DecodedLogos.CAPACITY`). */
+/** How many ready-to-draw logos are held in memory (Fire `DecodedLogos.CAPACITY`). */
 export const LOGO_CACHE_CAP = 24;
 
 /** The most a logo may claim to be (Fire `AndroidLogoDecoder`): it was asked for 192 pixels tall, and a few bytes can claim a huge picture. */
@@ -47,6 +49,7 @@ const accountOf = (session: Session): string =>
 export function createGuideLogos(
   server: Pick<MediaServer, "logo">,
   held: { current(): Session | null },
+  disk: LogoStore | null = deviceLogos(),
 ): GuideLogos {
   let account: string | null = null;
   const kept = new Map<string, LogoPicture | null>(); // null: refused for its size
@@ -73,32 +76,57 @@ export function createGuideLogos(
     }
   };
 
+  // The picture `bytes` draw, or null when they are no picture, or one refused for its size.
+  const pictureOf = (
+    bytes: Uint8Array,
+  ): LogoPicture | "notImage" | "refused" => {
+    const mime = imageMimeOf(bytes);
+    if (mime === null) return "notImage";
+    const size = imageSizeOf(bytes);
+    if (
+      size === null ||
+      size.width > MAX_WIDTH ||
+      size.height > MAX_HEIGHT ||
+      size.width * size.height > MAX_PIXELS
+    )
+      return "refused";
+    return {
+      uri: `data:${mime};base64,${base64FromBytes(bytes)}`,
+      ...size,
+    };
+  };
+
   const fetchOne = async (
     session: Session,
     logo: ItemLogo,
     key: string,
     owner: string,
   ): Promise<LogoPicture | null> => {
+    // Kept only for the account that asked: one that left meanwhile has its own (emptied) cache.
+    const stillAsked = (): boolean => forSession(held.current()) === owner;
     try {
+      // On disk the height is part of the name: the same image at another size is another file.
+      const name = `${key}|h${LOGO_HEIGHT_PX}`;
+      if (disk !== null) {
+        const saved = await disk.get(owner, name);
+        const picture = saved === null ? "notImage" : pictureOf(saved);
+        // A file that no longer draws is asked for again, and written over.
+        if (typeof picture !== "string") {
+          if (stillAsked()) remember(key, picture);
+          return picture;
+        }
+      }
       const answer = await server.logo(session, logo, LOGO_HEIGHT_PX);
       if (answer.kind !== "ok") return null;
-      const mime = imageMimeOf(answer.value);
-      if (mime === null) return null;
-      const size = imageSizeOf(answer.value);
-      const refused =
-        size === null ||
-        size.width > MAX_WIDTH ||
-        size.height > MAX_HEIGHT ||
-        size.width * size.height > MAX_PIXELS;
-      if (refused) trace("guide:logo", "unsized");
-      const source = refused
-        ? null
-        : {
-            uri: `data:${mime};base64,${base64FromBytes(answer.value)}`,
-            ...size,
-          };
-      // Kept only for the account that asked: one that left meanwhile has its own (emptied) cache.
-      if (forSession(held.current()) === owner) remember(key, source);
+      const picture = pictureOf(answer.value);
+      if (picture === "notImage") return null;
+      if (picture === "refused") trace("guide:logo", "unsized");
+      const source = picture === "refused" ? null : picture;
+      if (stillAsked()) {
+        remember(key, source);
+        // Not awaited: the picture is drawn without waiting for the disk.
+        if (source !== null) void disk?.put(owner, name, answer.value);
+      }
       return source;
     } catch {
       return null;
