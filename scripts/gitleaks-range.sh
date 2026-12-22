@@ -39,12 +39,15 @@ if [ "$want" -eq 0 ]; then
   exit 0
 fi
 # --diff-merges: plain git log shows no diff for a merge, so a secret added only in a merge resolution would pass.
-opts="$range --diff-merges=first-parent"
+# --text: a .gitattributes `-diff` or `binary` entry, or a NUL byte, would otherwise hide a file's content.
+opts="$range --diff-merges=first-parent --text"
 # The scan source is the common git dir, not the working tree: gitleaks also reads <source>/.gitleaksignore,
 # and a branch must not be able to suppress findings in its own commits. A linked worktree shares this dir.
 common="$(git rev-parse --path-format=absolute --git-common-dir)"
 
-if command -v gitleaks >/dev/null 2>&1; then
+# A gitleaks on PATH is used only at the pinned version: another one has other rules.
+have="$(gitleaks version 2>/dev/null || true)"
+if [ "${have#v}" = "$version" ]; then
   gitleaks git "$common" --config "$cfg/gitleaks.toml" --log-opts="$opts" \
     --ignore-gitleaks-allow --gitleaks-ignore-path "$cfg" \
     --redact --no-banner --exit-code 1

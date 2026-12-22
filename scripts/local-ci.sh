@@ -50,6 +50,10 @@ step() {
   fi
 }
 
+base_sha="$(gh pr view "$pr" --json baseRefOid -q .baseRefOid)"
+git -C "$repo_root" fetch -q origin "$base_sha"
+step "Secret scan" bash "$repo_root/scripts/gitleaks-range.sh" "$base_sha" "$sha"
+step "Hook tests" bash -c 'for t in scripts/pre-push-hook.test.sh scripts/pre-push-check.test.sh .claude/hooks/block-no-verify.test.sh scripts/gitleaks-range.test.sh; do bash "$t" || exit 1; done'
 step "npm ci" npm ci --no-audit --no-fund
 step "Reference" ./scripts/reference.sh
 step "Lint" npm run lint

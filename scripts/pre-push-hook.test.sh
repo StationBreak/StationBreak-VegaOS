@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 #
-# Tests .githooks/pre-push with real pushes to a bare remote and a stub scripts/pre-push-check. No network, no gitleaks.
+# Tests .githooks/pre-push with real pushes to a bare remote and a stub scripts/pre-push-check. No network.
 set -euo pipefail
 
 # A hook exports GIT_DIR and friends; without this the git calls below would hit the real repo.
@@ -63,6 +63,11 @@ passes clean_push_runs_check_with_merge_base_and_tip HEAD:refs/heads/clean
 echo dirty >>scripts/pre-push-check
 refused dirty_tree_is_refused HEAD:refs/heads/dirty "checked-out state failed"
 git checkout -q scripts/pre-push-check
+
+cp .git/index "$work/index"
+echo garbage >.git/index
+refused failing_git_status_is_refused HEAD:refs/heads/broken "git status failed"
+cp "$work/index" .git/index
 
 git branch other main
 refused commit_that_is_not_head_is_refused other:refs/heads/other "checked-out state failed"

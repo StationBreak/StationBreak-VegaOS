@@ -11,8 +11,8 @@ This repository is private, so GitHub Actions minutes are limited. To keep withi
   scripts/local-ci.sh <pr-number> --post
   ```
 
-  The script checks out the PR's head commit in a temporary worktree, runs both CI jobs' steps (root
-  lint, build and test; app lint, type-check and test), prints the result, and with `--post` adds a
+  The script checks out the PR's head commit in a temporary worktree, runs both CI jobs' steps (the
+  secret scan and hook tests; root lint, build and test; app lint, type-check and test), prints the result, and with `--post` adds a
   comment with the commit, each step's result and the test totals. It posts no logs.
 
 - A stack still gets GitHub CI when its last PR targets `main`. Merging into `main` still waits for

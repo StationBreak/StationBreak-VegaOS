@@ -41,7 +41,9 @@ while IFS=' ' read -r lref lsha rref _rsha || [ -n "${lref:-}" ]; do
   # Branch pushes only (design ruling): skip by the REMOTE ref, so a tag pushed to a branch is still gated.
   case "$rref" in refs/tags/*) continue ;; esac
   # pre-push-check runs on the working tree, so the pushed commit must be the clean checked-out HEAD.
-  if [ "$lsha" != "$(git rev-parse HEAD)" ] || [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  # A git status that fails prints nothing, which must not read as a clean tree.
+  dirty="$(git status --porcelain --untracked-files=no </dev/null)" || refuse "$lref" "checked-out state" "git status failed"
+  if [ "$lsha" != "$(git rev-parse HEAD)" ] || [ -n "$dirty" ]; then
     refuse "$lref" "checked-out state" "pushed commit is not HEAD or the tree is dirty; check out that branch with a clean tree, then push"
   fi
 
