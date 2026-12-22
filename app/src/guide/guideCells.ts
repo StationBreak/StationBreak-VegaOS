@@ -23,6 +23,8 @@ const SECOND_LINE_FROM = 220;
 export const TITLE_FONT = 26;
 export const SECOND_LINE_FONT = 22;
 
+/** Fire's `TextStart` and `TextEnd` (12 dp): from a cell's edge to its text. */
+export const TEXT_INSET = 24;
 /** Fire's `ChevronRoom` (14 dp): what a title keeps clear at an edge with a chevron. */
 export const CHEVRON_ROOM = 28;
 
