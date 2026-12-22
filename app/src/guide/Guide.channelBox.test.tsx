@@ -35,8 +35,12 @@ jest.mock("../debugTrace", () => ({
 /** The guide with the focus on the channel column. */
 function onChannel(
   source: unknown = { kind: "starter", recipeKey: "little-farm" },
+  props: Partial<React.ComponentProps<typeof Guide>> = {},
 ): ReactTestRenderer {
-  const base = dayOf(40, [[0, 60, "a", 0]]);
+  const base = dayOf(40, [
+    [0, 60, "a", 0],
+    [60, 120, "b", 0],
+  ]);
   const days = [
     { ...base, channel: { ...base.channel, source } },
   ] as unknown as React.ComponentProps<typeof Guide>["days"];
@@ -50,12 +54,24 @@ function onChannel(
         onTune={jest.fn()}
         onClose={jest.fn()}
         dayEndMs={DAY_START + 1440 * MIN}
+        {...props}
       />,
     );
   });
-  act(() => mockKeys?.({ eventType: "left", eventKeyAction: 0 }));
+  press("left");
   return tree;
 }
+
+const press = (eventType: string) =>
+  act(() => mockKeys?.({ eventType, eventKeyAction: 0 }));
+
+const texts = (tree: ReactTestRenderer) =>
+  tree.root
+    .findAll((n) => (n.type as unknown) === "Text")
+    .map((n) => n.children.join(""));
+
+/** Family Mode as LiveScreen tells the guide (`guideLocked`). */
+const FAMILY_MODE = { lockedMenu: ["about", "channels", "signOut"] as const };
 
 beforeEach(() => {
   jest
@@ -162,7 +178,7 @@ describe("Guide channel column hint", () => {
     const tree = onChannel();
     // Fire `HintRow` on the channel column: the cap is the arrow, and it is read out as drawn.
     expect(hintLine(tree)).toBe(
-      "OK Watch   \u25B8 Back to programmes   Menu Open the menu",
+      "OK About this channel   \u25B8 Back to programmes   Menu Open the menu",
     );
     expect(textStyle(tree, "\u25B8").borderColor).toBe(
       GUIDE_COLORS.dark.keyCapStroke,
@@ -171,5 +187,66 @@ describe("Guide channel column hint", () => {
     const pairs = tree.root.findByType(KeyHintRow).props.pairs;
     // The way out is the last pair a narrow row drops.
     expect(pairs.map(hintRank)).toEqual([1, 0, 3]);
+  });
+});
+
+describe("Guide channel column OK", () => {
+  const source = { kind: "starter", recipeKey: "little-farm" };
+  const BACK = "BACK  Return to the guide";
+
+  it("opens the About sheet, not the channel; Back returns to the column", () => {
+    const onTune = jest.fn();
+    const tree = onChannel(source, { onTune });
+    press("select");
+    expect(onTune).not.toHaveBeenCalled();
+    expect(texts(tree)).toEqual(expect.arrayContaining(["Watch", BACK]));
+    press("menu");
+    expect(texts(tree)).not.toContain(BACK);
+    expect(hintLine(tree)).toContain("About this channel");
+  });
+
+  it("watches the channel from the sheet (Fire's Watch action)", () => {
+    const onTune = jest.fn();
+    const tree = onChannel(source, { onTune });
+    press("select");
+    expect(textStyle(tree, "Watch").borderColor).toBe(
+      GUIDE_COLORS.dark.focusFill,
+    );
+    press("select");
+    expect(onTune).toHaveBeenCalledWith(40);
+    expect(texts(tree)).not.toContain(BACK);
+  });
+
+  it("does nothing with Family Mode on, and offers no OK", () => {
+    const onTune = jest.fn();
+    const tree = onChannel(source, { ...FAMILY_MODE, onTune });
+    expect(hintLine(tree)).toBe(
+      "\u25B8 Back to programmes   Menu Open the menu",
+    );
+    press("select");
+    expect(onTune).not.toHaveBeenCalled();
+    expect(texts(tree)).not.toContain(BACK);
+  });
+});
+
+describe("Guide first cell's Left hint", () => {
+  const PAIR = "\u25C2 About this channel";
+
+  it("says Left reaches About from a row's first cell only", () => {
+    const tree = onChannel();
+    press("right");
+    expect(hintLine(tree)).toContain(`OK Watch   ${PAIR}   Back`);
+    expect(tree.root.findByType(KeyHintRow).props.pairs.map(hintRank)).toEqual([
+      1, 2, 0,
+    ]);
+    press("right");
+    expect(hintLine(tree)).not.toContain(PAIR);
+  });
+
+  it("says nothing of it with Family Mode on", () => {
+    const tree = onChannel(undefined, FAMILY_MODE);
+    press("right");
+    expect(hintLine(tree)).toContain("OK Watch");
+    expect(hintLine(tree)).not.toContain(PAIR);
   });
 });

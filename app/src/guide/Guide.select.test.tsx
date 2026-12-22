@@ -110,12 +110,16 @@ describe("OK on a later programme", () => {
 
   it("on the programme on air says Watch", () => {
     const { tree } = mount();
-    expect(lines(tree).join("|")).toContain("OK Watch   Back");
+    expect(lines(tree).join("|")).toContain(
+      "OK Watch   \u25C2 About this channel   Back",
+    );
   });
 
   it("on a slate that is on air says Watch and tunes it", () => {
     const { tree, onTune } = mount({}, SLATE_DAYS);
-    expect(lines(tree).join("|")).toContain("OK Watch   Back");
+    expect(lines(tree).join("|")).toContain(
+      "OK Watch   \u25C2 About this channel   Back",
+    );
     key("select");
     expect(onTune).toHaveBeenCalledWith(1);
   });
@@ -134,7 +138,9 @@ describe("with the switch off (selectLikeFire: false), the earlier behaviour and
 
   it("the programme on air says Watch and tunes", () => {
     const { tree, onTune } = mount({ selectLikeFire: false });
-    expect(lines(tree).join("|")).toContain("OK Watch   Back");
+    expect(lines(tree).join("|")).toContain(
+      "OK Watch   \u25C2 About this channel   Back",
+    );
     key("select");
     expect(onTune).toHaveBeenCalledWith(1);
   });
