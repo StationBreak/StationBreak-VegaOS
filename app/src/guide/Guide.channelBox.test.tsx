@@ -121,6 +121,8 @@ describe("Guide channel box identity", () => {
       { kind: "plain", text: expect.stringMatching(/^KIDS/) },
       { kind: "plain", text: "BUILT-IN" },
     ]);
+    // Fire's `keyCapStroke`, not the secondary text colour.
+    expect(row.props.stroke).toBe(GUIDE_COLORS.dark.keyCapStroke);
   });
 
   it("sizes the tag line at Fire's 13 sp on 15, and On now / Next at 11 sp", () => {
