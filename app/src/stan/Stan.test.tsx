@@ -81,6 +81,13 @@ describe("Stan, made of parts", () => {
     },
   );
 
+  it("stretches the waving arm along its own line, then turns it", () => {
+    // RN applies the list last first: un-turn to the x axis, stretch, turn back, then wave.
+    expect(json(mount(stan("opening")))).toMatch(
+      /\{"rotate":[^}]*\},\{"rotate":"(-[\d.]+)deg"\},\{"scaleX":[^}]*\},\{"rotate":"[\d.]+deg"\}/,
+    );
+  });
+
   it("keeps the parts that do not move together, so a still Stan is one Svg", () => {
     expect(groupsOf(layersOf(actOf("trouble").look), {})).toHaveLength(1);
     // Idle: two ears, the body with its arms, the eyes, the pupils, and the mouth.

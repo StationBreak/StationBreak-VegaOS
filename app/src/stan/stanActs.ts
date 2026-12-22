@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { ARM_FOLLOWS_EAR, type Look } from "./stanArt";
+import { ARM_FOLLOWS_EAR, ORIGINS, type Look } from "./stanArt";
 import type { StanMood } from "./stanCues";
 import {
   keys,
@@ -344,7 +344,7 @@ const trouble = (): Act => {
  */
 // Fire's waving hand is at x = 170 + 14 sin w, y = -74 + 5 cos 2w (w = 7t), its shoulder fixed. The arm here is drawn once, so it is turned about
 // the shoulder and stretched along itself until the hand is there.
-const SHOULDER = [116, -10] as const;
+const SHOULDER = ORIGINS.armR;
 const DRAWN = [170 - SHOULDER[0], -69 - SHOULDER[1]] as const;
 const DRAWN_DEG = (Math.atan2(DRAWN[1], DRAWN[0]) * 180) / Math.PI;
 /** Where Fire's hand is from the shoulder at `v` of the way round its wave. */
