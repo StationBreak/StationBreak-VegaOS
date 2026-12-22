@@ -2336,6 +2336,26 @@ describe("App launch", () => {
           act(() => tree.unmount());
         });
 
+        it("a channel change made while an update is out wins: the update is stopped and its lineup dropped", async () => {
+          const tree = await live();
+          await update();
+          await act(async () => mockLive.props?.onChannels?.());
+          await act(async () =>
+            mockChannels.props?.onDone?.(
+              mockChannels.props.run,
+              null,
+              new Promise(() => undefined),
+            ),
+          );
+          expect(mockLoads[1].wanted?.()).toBe(false);
+          await act(async () => {
+            mockLoads[1].settle(built(9n));
+          });
+          expect(mockLive.props?.run?.nowMs).not.toBe(9n);
+          expect(mockLive.props?.updateLine).toBeNull();
+          act(() => tree.unmount());
+        });
+
         it("a second press while the choice is read starts one update", async () => {
           const tree = await live();
           await act(async () => {

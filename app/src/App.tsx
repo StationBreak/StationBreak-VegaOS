@@ -801,11 +801,17 @@ const AppScreens = ({
   const update = async (session: Session, chosen: ReadonlySet<string>) => {
     // A change still building may yet put the previous choice back (it never rejects): build from what it leaves stored.
     let ids = chosen;
-    await changing.current;
+    // Awaited until no newer one has started: a queued change starts as the one before it ends.
+    for (let seen = null; seen !== changing.current;) {
+      seen = changing.current;
+      await seen;
+    }
     const after = await selection
       .load(session.server.id.value, session.userId.value)
       .catch(() => null);
     if (after?.kind === "chosen") ids = after.ids;
+    // Signed out while that was awaited: another session's loads are not to be touched.
+    if (holder.current() !== session) return;
     // The launch's refresh still out is older than this: neither swapped in nor stored.
     loadId.current++;
     const mine = ++newestBuild.current;
@@ -833,7 +839,8 @@ const AppScreens = ({
         adopt(result.value);
         say(updatedLine(Number(result.value.nowMs)));
         setTimeout(() => {
-          if (held()) source.afterShown?.(held).catch(() => undefined);
+          const still = () => held() && wanted();
+          if (still()) source.afterShown?.(still).catch(() => undefined);
         }, 2000);
       }
     } catch {
@@ -1300,9 +1307,15 @@ const AppScreens = ({
             live.view === "manage" ? (
               <ChannelsRoute
                 run={run}
-                store={choicesKeeperFor(run, holder)}
+                store={choicesKeeperFor(run, holder, () => {
+                  newestBuild.current++;
+                })}
                 mustStore={run.source === "server"}
                 onDone={(next, watch, replanning) => {
+                  // A change made here overtakes an update still out: it planned without it.
+                  if (replanning !== undefined || next !== run) {
+                    newestBuild.current++;
+                  }
                   // A replan runs behind the live screen, which keeps playing: when it lands the lineup is swapped in
                   // (no re-key), unless the viewer has moved on from the lineup it was made from (Channels reopened meanwhile gets it too).
                   replanning?.then(
@@ -1535,6 +1548,8 @@ const AppScreens = ({
 function choicesKeeperFor(
   run: LineupResult,
   holder: SessionHolder,
+  /** A choice is about to be stored or forgotten. */
+  onEdit: () => void,
 ): ChoicesKeeper | null {
   if (run.source !== "server") return null;
   const session = holder.current();
@@ -1546,15 +1561,20 @@ function choicesKeeperFor(
     scope: choicesKey(server, user) ?? undefined,
     storeMissing: () => !hasDeviceStore(),
     read: () => CHOICES_STORE.read(server, user),
-    write: (choices) => CHOICES_STORE.write(server, user, choices),
+    write: (choices) => {
+      onEdit();
+      return CHOICES_STORE.write(server, user, choices);
+    },
     // Reset channels takes the stored lineup with the choices: its marks are the same choices.
-    forget: () =>
-      forgetViewerState(
+    forget: () => {
+      onEdit();
+      return forgetViewerState(
         () => CHOICES_STORE.forget(server, user),
         deviceLineups(),
         server,
         user,
-      ),
+      );
+    },
   };
 }
 
