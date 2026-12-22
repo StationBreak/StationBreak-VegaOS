@@ -1154,6 +1154,30 @@ describe("channelsKey and the reset question", () => {
   });
 });
 
+describe("a read-only screen (Fire's LineupAccess.ReadOnly)", () => {
+  const lineup = lineupOf([leftoversChannel("leftovers:one", 100)]);
+  const ctx = context(lineup);
+  const open = () => openChannels(ctx, [], true);
+
+  it("offers no change on a row", () => {
+    const panel = channelsKey(open(), "OK", ctx).screen;
+    expect(panel.panel?.kind).toBe("actions");
+    for (const choice of panelChoices(panel)) {
+      expect(["watch", "cancel"]).toContain(choice);
+    }
+  });
+
+  it("neither turns the switch nor asks to reset", () => {
+    for (const key of ["up", "down"] as const) {
+      const at = channelsKey(open(), key, ctx).screen;
+      const out = channelsKey(at, "OK", ctx);
+      expect(out.effects).toEqual([]);
+      expect(out.screen.household).toBe(at.household);
+      expect(out.screen.confirmingReset).toBe(false);
+    }
+  });
+});
+
 describe("leftovers names (#126)", () => {
   it("names a leftovers channel from the leftovers recipes, as the guide does", () => {
     const lineup = lineupOf([
