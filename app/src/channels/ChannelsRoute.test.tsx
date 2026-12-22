@@ -324,4 +324,20 @@ describe("ChannelsRoute reset", () => {
     await act(async () => reset.land());
     expect(reset.onDone).not.toHaveBeenCalled();
   });
+
+  it("plans only once the stored record is gone, so forgetting it cannot take the new lineup", async () => {
+    let forgotten: (ok: boolean) => void = () => undefined;
+    mockReplanned.mockClear();
+    open({
+      ...keeper,
+      forget: () => new Promise<boolean>((resolve) => (forgotten = resolve)),
+    });
+    await settle();
+    act(() => screen()?.onReset());
+    await settle();
+    expect(mockReplanned).not.toHaveBeenCalled();
+    await act(async () => forgotten(true));
+    await settle();
+    expect(mockReplanned).toHaveBeenCalledTimes(1);
+  });
 });

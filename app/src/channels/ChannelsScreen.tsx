@@ -759,9 +759,9 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
               nothing can be changed, the save warning, why the last edit was refused). */}
             {[
               readOnly,
-              choosing ? "Choosing channels…" : null,
               props.notice,
               screen.message,
+              choosing ? "Choosing channels…" : null,
             ].map((note, at) =>
               note ? (
                 <Text

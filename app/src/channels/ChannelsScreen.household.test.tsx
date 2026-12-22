@@ -89,7 +89,7 @@ describe("the Use my collections row", () => {
 });
 
 describe("the header's note lines", () => {
-  it("say Fire's words in Fire's order: why nothing changes, a reset being planned, then the save warning", async () => {
+  it("say Fire's words in Fire's order: why nothing changes, the save warning, then a reset being planned", async () => {
     let tree!: ReactTestRenderer;
     await act(async () => {
       tree = create(
@@ -124,8 +124,8 @@ describe("the header's note lines", () => {
       .map((n) => n.props.children);
     expect(notes).toEqual([
       "A synthetic reason",
-      "Choosing channels…",
       "A synthetic warning",
+      "Choosing channels…",
     ]);
     act(() => tree.unmount());
   });

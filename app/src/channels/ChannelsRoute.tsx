@@ -161,7 +161,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       onDone(run, null);
     };
     next.then(close, close);
-  }, [run, onDone, onReplanning]);
+  }, [run, onDone, onReplanning, clearSaveFailed]);
 
   const onHousehold = useCallback(
     (on: boolean) => {
