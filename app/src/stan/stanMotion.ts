@@ -81,9 +81,11 @@ export const sawKeys = (f: (ph: number) => number, offset = 0): Keys => {
   );
 };
 
-/** The loop value at Fire's still frame, t = 3 s, for a loop of `periodMs`. */
-export const stillValue = (periodMs: number): number =>
-  ((STILL_SECONDS * 1000) % periodMs) / periodMs;
+/** Where a loop of `periodMs` is after `atMs` of running: by default Fire's still frame, t = 3 s. */
+export const stillValue = (
+  periodMs: number,
+  atMs = STILL_SECONDS * 1000,
+): number => (atMs % periodMs) / periodMs;
 
 /** Fire's frames are seconds; a loop's period for a sine of `rate` radians a second. */
 export const periodOf = (rate: number): number =>

@@ -39,7 +39,8 @@ export interface FirstSyncScreenProps {
   /** The cheer held over live TV (`CheerCover`): the same screen with no timer, key, Back or focus of its own. */
   readonly still?: boolean;
   /** Called once, when the cheer ends. */
-  readonly onCheered?: () => void;
+  /** `ms` is how long the cheer had run, for the still that follows it. */
+  readonly onCheered?: (ms: number) => void;
   /**
    * The load failed (Fire's `Failed`): "Your library isn't ready yet", the error, and a button that has focus. `onRetry` is Retry, or
    * "Sign in again" when `signIn` (a refused sign-in cannot be retried). `onBack` adds Back after Retry (a Vega addition: Fire's only way out
@@ -88,16 +89,18 @@ export const FirstSyncScreen = ({
   const fraction = phase.kind === "Building" ? null : highWater.current;
 
   const finished = useRef(false);
+  const since = useRef(Date.now());
   const finish = () => {
     if (finished.current) return;
     finished.current = true;
-    onCheered?.();
+    onCheered?.(Date.now() - since.current);
   };
   const finishRef = useRef(finish);
   finishRef.current = finish;
   const active = cheering && !still;
   useEffect(() => {
     if (!active) return;
+    since.current = Date.now();
     const id = setTimeout(() => finishRef.current(), CHEER_MS);
     const sub = addBackListener(() => {
       finishRef.current();

@@ -202,6 +202,8 @@ describe("the first-sync screen", () => {
         jest.advanceTimersByTime(1);
       });
       expect(onCheered).toHaveBeenCalledTimes(1);
+      // How long it ran, for the still held over live TV.
+      expect(onCheered).toHaveBeenCalledWith(CHEER_MS);
       act(() => tree.unmount());
     });
 

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { AccessibilityInfo, BackHandler, Text } from "react-native";
+import { AccessibilityInfo, Animated, BackHandler, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import {
@@ -48,7 +48,7 @@ const App = () => {
   return (
     <>
       <Text>live tv</Text>
-      {up && <CheerCover onLift={() => setUp(false)} />}
+      {up && <CheerCover at={1500} onLift={() => setUp(false)} />}
     </>
   );
 };
@@ -96,6 +96,15 @@ describe("CheerCover", () => {
     expect(
       tree.root.findAll((n) => n.props["aria-hidden"] === true).length,
     ).toBeGreaterThan(0);
+  });
+
+  it("holds Stan's loops where the cheer had got to, not on the reduced-motion frame", async () => {
+    const set = jest.spyOn(Animated.Value.prototype, "setValue");
+    const loop = jest.spyOn(Animated, "loop");
+    await mount();
+    // The cheer's ears and arms (785 ms loop), 1500 ms in.
+    expect(set).toHaveBeenCalledWith((1500 % 785) / 785);
+    expect(loop).not.toHaveBeenCalled();
   });
 
   it("lifts when live TV has its picture", async () => {
