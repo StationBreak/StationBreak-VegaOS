@@ -20,7 +20,7 @@ export async function replanned(
   nowMs: bigint,
   household?: boolean,
   reset?: boolean,
-): Promise<LineupResult> {
+): Promise<LineupResult & { readonly keep?: () => void }> {
   const mine = ++wanted;
   const planned = await run.replanAsync(choices, nowMs, household, reset, {
     isLive: () => mine === wanted,
@@ -29,6 +29,7 @@ export async function replanned(
   if (mine !== wanted) throw new StepsCancelled();
   return {
     ...run,
+    keep: planned.keep,
     nowMs,
     finalised: planned.lineup.finalised,
     channels: planned.channels,

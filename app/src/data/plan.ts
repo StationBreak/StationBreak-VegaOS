@@ -4,11 +4,7 @@ import {
   type CanonicalId,
   type RuleSnapshot,
 } from "@stationbreak/core";
-import {
-  channelNumber,
-  createLineup,
-  type Lineup,
-} from "@stationbreak/core";
+import { channelNumber, createLineup, type Lineup } from "@stationbreak/core";
 import {
   LineupEdits,
   // Aliased: a name starting with `use` reads as a hook to the hooks lint rule.
@@ -47,10 +43,7 @@ import { StarterCatalog } from "@stationbreak/core";
 import type { ProgramInfo } from "../guide/guideModel";
 import type { DaysAt } from "./liveDays";
 import { describerFor, displayText } from "./titles";
-import {
-  epochNumber,
-  epochStart,
-} from "@stationbreak/core";
+import { epochNumber, epochStart } from "@stationbreak/core";
 
 // The step both sources share: from a rule snapshot to a planned lineup and today's channel days. No React or Vega
 // imports, so it runs under Jest as well as on the device. The same calls, in the same order, as the core size test.
@@ -97,6 +90,7 @@ export interface LiveData {
    * not told. `useMyCollections` is the household switch the viewer changed there (as at setup: a finalised lineup takes it at the
    * next boundary); the later replans of this run keep it, and none given leaves the run's flag as it is. `fromNothing` says whether
    * this is Reset channels (plan from nothing); left out, no choices and no switch is a reset, and no choices with a switch is not.
+   * With `fromNothing` true the saver is not told: the caller stores the plan with its `keep`, once the old one is forgotten.
    */
   readonly replanAsync: (
     choices: ViewerChoices,
@@ -111,6 +105,8 @@ export interface Planned extends LiveData {
   readonly lineup: Lineup;
   /** What the refresher records beside the lineup when it is stored (`RefreshMeta`). */
   readonly meta: RefreshMeta;
+  /** Tells the saver of a Reset channels plan (`replanAsync`); absent on every other plan. */
+  readonly keep?: () => void;
   readonly days: readonly ChannelDay[];
   readonly channels: readonly ChannelRow[];
   readonly timings: PlanTimings;
@@ -420,7 +416,9 @@ function assemble(
         replanArgs(choices, atMs, household, fromNothing),
         { budgetMs: BACKGROUND_BUDGET_MS, pause: backgroundYield, ...pacing },
       );
-      args.onReplanned?.(replanned.lineup, replanned.meta);
+      const keep = () => args.onReplanned?.(replanned.lineup, replanned.meta);
+      if (fromNothing === true) return { ...replanned, keep };
+      keep();
       return replanned;
     },
   };

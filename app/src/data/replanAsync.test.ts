@@ -66,6 +66,15 @@ describe("replanAsync on a big synthetic lineup", () => {
     expect(paced.boundaryMs).toBe(sync.boundaryMs);
   });
 
+  it("a Reset channels plan is stored only when its keep is called", async () => {
+    const told = jest.fn();
+    const mine = planAndBuild(snapshot, names, { ...ARGS, onReplanned: told });
+    const reset = await mine.replanAsync([], LATER, undefined, true);
+    expect(told).not.toHaveBeenCalled();
+    reset.keep?.();
+    expect(told).toHaveBeenCalledWith(reset.lineup, reset.meta);
+  });
+
   it("stops with StepsCancelled when given up, and tells the saver nothing", async () => {
     const told = jest.fn();
     const mine = planAndBuild(snapshot, names, { ...ARGS, onReplanned: told });
