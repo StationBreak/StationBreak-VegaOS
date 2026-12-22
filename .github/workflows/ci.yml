@@ -77,6 +77,12 @@ jobs:
       - name: Test the review verdict script
         run: bash .github/scripts/review-verdict.test.sh
 
+      - name: Test the pre-push hook
+        run: |
+          bash scripts/pre-push-check.test.sh
+          bash scripts/pre-push-hook.test.sh
+          bash .claude/hooks/block-no-verify.test.sh
+
       # Screens, flow and look against Fire main (docs/parity.md). Fails when a Fire screen file has no row or changed after
       # its row was checked: review the change and update the row.
       - name: Check parity with Fire
@@ -173,7 +179,12 @@ jobs:
           # gitleaks reads one from the repo root even with --gitleaks-ignore-path set, so remove it from the
           # checkout (the scan reads commits, not the working tree).
           rm -f .gitleaksignore
+          # --diff-merges: plain git log shows no diff for a merge. --text: a .gitattributes `-diff` or `binary` entry, or a
+          # NUL byte, would otherwise hide a file's content from the scan.
           # --verbose prints each finding (rule, file, commit), with the secret redacted.
-          "$RUNNER_TEMP/gitleaks" git --config "$config" --log-opts="${BASE_SHA}..${HEAD_SHA}" \
+          "$RUNNER_TEMP/gitleaks" git --config "$config" --log-opts="${BASE_SHA}..${HEAD_SHA} --diff-merges=first-parent --text" \
             --ignore-gitleaks-allow --gitleaks-ignore-path "$RUNNER_TEMP" \
             --redact --verbose --no-banner --exit-code 1
+
+      - name: Test the local secret scan
+        run: PATH="$RUNNER_TEMP:$PATH" bash scripts/gitleaks-range.test.sh

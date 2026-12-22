@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+#
+# Pre-push gate: runs scripts/pre-push-check on every pushed branch.
+# Git calls it as `pre-push <remote name> <remote url>` with lines "<local ref> <local sha> <remote ref> <remote sha>" on stdin.
+# The base is always the merge-base with origin/<default branch>, so a branch's earlier pushes never define the rules.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+# Git exports GIT_DIR (absolute in a linked worktree) to hooks; scripts and tests below must find the repo from
+# their own cwd, or a test that cd's into a temp repo would operate on this one.
+unset $(git rev-parse --local-env-vars)
+zero="0000000000000000000000000000000000000000"
+
+refuse() { # <ref> <step> <detail>
+  {
+    echo "pre-push refused $1: $2 failed${3:+ ($3)}"
+    echo "Do not use --no-verify. See CLAUDE.md."
+  } >&2
+  exit 1
+}
+
+# Prints the merge-base of <rev> with origin's default branch; origin/main if origin/HEAD is unset; the empty tree
+# if neither exists.
+base_of() { # <rev>
+  local def cand
+  def="$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+  for cand in ${def:+"$def"} origin/main; do
+    if git rev-parse -q --verify "refs/remotes/$cand" >/dev/null; then
+      git merge-base "$1" "$cand"
+      return
+    fi
+  done
+  echo 4b825dc642cb6eb9a060e54bf8d69288fbee4904
+}
+
+# Everything in the loop gets </dev/null: a command reading stdin would swallow the remaining push lines.
+while IFS=' ' read -r lref lsha rref _rsha || [ -n "${lref:-}" ]; do
+  [ -n "${lref:-}" ] || continue
+  [ "$lsha" != "$zero" ] || continue
+  # Branch pushes only (design ruling): skip by the REMOTE ref, so a tag pushed to a branch is still gated.
+  case "$rref" in refs/tags/*) continue ;; esac
+  # pre-push-check runs on the working tree, so the pushed commit must be the clean checked-out HEAD.
+  # A git status that fails prints nothing, which must not read as a clean tree.
+  dirty="$(git status --porcelain --untracked-files=no </dev/null)" || refuse "$lref" "checked-out state" "git status failed"
+  if [ "$lsha" != "$(git rev-parse HEAD)" ] || [ -n "$dirty" ]; then
+    refuse "$lref" "checked-out state" "pushed commit is not HEAD or the tree is dirty; check out that branch with a clean tree, then push"
+  fi
+
+  base="$(base_of "$lsha" </dev/null)" || refuse "$lref" "merge-base" "no common ancestor with origin's default branch"
+
+  [ -f scripts/pre-push-check ] || refuse "$lref" "scripts/pre-push-check" "scripts/pre-push-check not found"
+  bash scripts/pre-push-check "$base" "$lsha" </dev/null || refuse "$lref" "scripts/pre-push-check"
+done

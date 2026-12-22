@@ -2,6 +2,9 @@
 
 /.github/                    @PCritchfield
 /.gitleaks.toml              @PCritchfield
+/.githooks/                  @PCritchfield
+/scripts/pre-push-check      @PCritchfield
+/scripts/gitleaks-range.sh   @PCritchfield
 /app/vendor/**               @PCritchfield
 /native/**                   @PCritchfield
 /scripts/pack-keystore.sh    @PCritchfield
