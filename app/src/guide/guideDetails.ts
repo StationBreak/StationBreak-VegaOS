@@ -240,13 +240,20 @@ export function slotOf(
   const slot = `${first} – ${formatClock(endMs)}`;
   // No day to compare to (the Fire's banner slot, `ProgramText.slot`): no weekday.
   if (todayMs === undefined) return slot;
-  const start = new Date(startMs);
-  const today = new Date(todayMs);
-  const sameDay =
-    start.getFullYear() === today.getFullYear() &&
-    start.getMonth() === today.getMonth() &&
-    start.getDate() === today.getDate();
-  return sameDay ? slot : `${SHORT_WEEKDAYS[start.getDay()]} ${slot}`;
+  return sameDay(startMs, todayMs) ? slot : `${weekdayOf(startMs)} ${slot}`;
+}
+
+const weekdayOf = (ms: number): string =>
+  SHORT_WEEKDAYS[new Date(ms).getDay()]!;
+
+const sameDay = (a: number, b: number): boolean =>
+  new Date(a).toDateString() === new Date(b).toDateString();
+
+/** A half hour's label on the clock strip: the time, with "Tue" in front where it is in another day than `beforeMs` (Fire `ClockStrip`). */
+export function tickText(ms: number, beforeMs: number): string {
+  return sameDay(ms, beforeMs)
+    ? formatClock(ms)
+    : `${weekdayOf(ms)} ${formatClock(ms)}`;
 }
 
 export function detailsOf(

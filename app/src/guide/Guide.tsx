@@ -1,4 +1,4 @@
-import { cellBox, COMPACT_BELOW } from "./guideCells";
+import { cellBox, COMPACT_BELOW, timeX } from "./guideCells";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import { addBackListener, unlessOpening } from "../stan/openingGate";
 import React, {
@@ -12,6 +12,7 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import {
   Defs,
   LinearGradient,
+  Path,
   Rect,
   Stop,
   Svg,
@@ -54,6 +55,7 @@ import {
   GUIDE_CLOCK,
   GUIDE_PANEL_WORDING,
   GUIDE_PLAYING_MARKER,
+  tickText,
   NOW,
   wordsOf,
   type GuideWords,
@@ -689,8 +691,10 @@ export function Guide(props: GuideProps) {
   ) {
     ticks.push(t);
   }
-  const nowX = ((nowMs - state.viewportStartMs) / spanMs) * layout.gridWidth;
-  const nowVisible = nowX >= 0 && nowX <= layout.gridWidth;
+  const xOf = (ms: number) =>
+    timeX(ms, state.viewportStartMs, spanMs, layout.gridWidth);
+  const nowX = xOf(nowMs);
+  const nowVisible = nowX >= 0 && nowX < layout.gridWidth;
 
   return (
     <View style={styles.fill} accessible={false} onLayout={onRootLayout}>
@@ -920,34 +924,57 @@ export function Guide(props: GuideProps) {
           },
         ]}
       >
-        <View style={[styles.header, { height: s(56) }]}>
+        {/* Fire's `ClockStrip` (ui/GuideGrid.kt): 20 dp, a tick and its time each half hour, a 1 dp rule along the foot. */}
+        <View testID="guide-clock" style={[styles.header, { height: s(40) }]}>
           <View style={[styles.clockBox, { width: layout.channelWidth }]}>
             {(props.showClock ?? GUIDE_CLOCK) && (
               <Text
                 numberOfLines={1}
-                style={[styles.clock, { fontSize: s(28) }]}
+                style={[styles.clock, { fontSize: s(22) }]}
               >
                 {dayTimeText(nowMs)}
               </Text>
             )}
           </View>
-          <View style={{ width: layout.gridWidth }}>
-            {ticks.map((t) => (
-              <Text
-                key={t}
-                style={[
-                  styles.tick,
-                  {
-                    left:
-                      ((t - state.viewportStartMs) / spanMs) * layout.gridWidth,
-                    fontSize: s(32),
-                  },
-                ]}
-              >
-                {formatClock(t)}
-              </Text>
+          <View testID="guide-ticks" style={{ width: layout.gridWidth }}>
+            {ticks.map((t, i) => (
+              <React.Fragment key={t}>
+                <View
+                  testID="guide-tick"
+                  style={[
+                    styles.tickMark,
+                    {
+                      left: xOf(t),
+                      bottom: s(2),
+                      width: s(2),
+                      height: s(12),
+                    },
+                  ]}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.tick,
+                    {
+                      left: xOf(t) + s(12),
+                      fontSize: s(22),
+                      lineHeight: s(40),
+                    },
+                  ]}
+                >
+                  {tickText(t, ticks[i - 1] ?? nowMs)}
+                </Text>
+              </React.Fragment>
             ))}
           </View>
+          {/* On to both edges of the screen, past the safe area the labels keep to. */}
+          <View
+            testID="guide-rule"
+            style={[
+              styles.rule,
+              { left: -insets.left, right: -insets.right, height: s(2) },
+            ]}
+          />
         </View>
         <View>
           {rows.map((row, i) => {
@@ -1030,17 +1057,38 @@ export function Guide(props: GuideProps) {
             );
           })}
           {nowVisible && (
+            // Fire's `NowLine`: a 6 dp triangle on the strip's rule (so it starts that far above the rows) over a 1 dp rail.
             <View
+              testID="guide-now"
               pointerEvents="none"
               style={[
                 styles.now,
                 {
-                  left: layout.channelWidth + nowX - s(2),
-                  width: s(4),
-                  backgroundColor: palette.now,
+                  left: layout.channelWidth + nowX - s(6),
+                  top: -s(12),
+                  width: s(12),
                 },
               ]}
-            />
+            >
+              <Svg width={s(12)} height={s(12)}>
+                <Path
+                  d={`M0 0H${s(12)}L${s(6)} ${s(12)}Z`}
+                  fill={colors.nowLine}
+                />
+              </Svg>
+              <View
+                testID="guide-now-rail"
+                style={[
+                  styles.now,
+                  {
+                    top: s(12),
+                    left: s(5),
+                    width: s(2),
+                    backgroundColor: palette.now,
+                  },
+                ]}
+              />
+            </View>
           )}
         </View>
       </View>
@@ -1320,13 +1368,15 @@ const stylesFor = (c: GuideColors) => {
     },
     menuText: { ...guideText("500") },
     clockBox: { justifyContent: "center" },
-    clock: { color: palette.dim, ...guideFigures("600") },
+    clock: { color: palette.dim, ...guideFigures("500") },
     tick: {
       position: "absolute",
       top: 0,
-      color: palette.text,
-      ...guideFigures("600"),
+      color: palette.dim,
+      ...guideFigures("400"),
     },
+    tickMark: { position: "absolute", backgroundColor: palette.line },
+    rule: { position: "absolute", bottom: 0, backgroundColor: palette.line },
     row: { flexDirection: "row", alignItems: "center" },
     channel: {
       justifyContent: "center",
@@ -1339,6 +1389,6 @@ const stylesFor = (c: GuideColors) => {
       justifyContent: "center",
       paddingHorizontal: 14,
     },
-    now: { position: "absolute", top: 0, bottom: 0 },
+    now: { position: "absolute", bottom: 0 },
   });
 };
