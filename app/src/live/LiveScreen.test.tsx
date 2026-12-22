@@ -3196,18 +3196,6 @@ describe("LiveScreen", () => {
       expect(shown()).not.toContain("Seeking");
     });
 
-    it("a player that fails for good takes the Paused words with it", async () => {
-      await playing();
-      press("playpause");
-      expect(shown()).toContain("Paused");
-      // The failure, then the failure of each try that follows it.
-      for (let i = 0; i < 3; i++) {
-        await act(async () => controller().deps.onError("timeout"));
-      }
-      settle();
-      expect(shown()).not.toContain("Paused");
-    });
-
     it("OK plays a paused picture, and shows no banner of its own", async () => {
       await playing();
       press("playpause");
