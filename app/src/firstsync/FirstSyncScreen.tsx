@@ -16,6 +16,8 @@ import {
   SetupScaffold,
 } from "../setup/SetupFrame";
 import { firstSyncCue } from "../stan/stanCues";
+import { STILL_SECONDS } from "../stan/stanMotion";
+import { useReducedMotion } from "../stan/useLoop";
 import {
   CHEER_MS,
   WAITING_FOR_NETWORK_MS,
@@ -38,9 +40,8 @@ export interface FirstSyncScreenProps {
   readonly cheering?: boolean;
   /** The cheer held over live TV (`CheerCover`): the same screen with no timer, key, Back or focus of its own. */
   readonly still?: boolean;
-  /** Called once, when the cheer ends. */
-  /** `ms` is how long the cheer had run, for the still that follows it. */
-  readonly onCheered?: (ms: number) => void;
+  /** Called once, when the cheer ends. `at` is the frame it last drew, in ms into Stan's loops, for the still that follows it. */
+  readonly onCheered?: (at: number) => void;
   /**
    * The load failed (Fire's `Failed`): "Your library isn't ready yet", the error, and a button that has focus. `onRetry` is Retry, or
    * "Sign in again" when `signIn` (a refused sign-in cannot be retried). `onBack` adds Back after Retry (a Vega addition: Fire's only way out
@@ -89,11 +90,13 @@ export const FirstSyncScreen = ({
   const fraction = phase.kind === "Building" ? null : highWater.current;
 
   const finished = useRef(false);
+  const reduced = useReducedMotion();
   const since = useRef(Date.now());
   const finish = () => {
     if (finished.current) return;
     finished.current = true;
-    onCheered?.(Date.now() - since.current);
+    // With reduce motion he has been on Fire's still frame throughout.
+    onCheered?.(reduced ? STILL_SECONDS * 1000 : Date.now() - since.current);
   };
   const finishRef = useRef(finish);
   finishRef.current = finish;

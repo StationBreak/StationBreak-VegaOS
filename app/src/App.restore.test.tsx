@@ -90,7 +90,7 @@ const mockFirstSync: {
   props: {
     progress?: unknown;
     cheering?: boolean;
-    onCheered?: () => void;
+    onCheered?: (at: number) => void;
     failure?: FirstSyncFailure;
   };
 } = { hold: false, props: {} };
@@ -107,12 +107,13 @@ jest.mock("./firstsync/FirstSyncScreen", () => {
     FirstSyncScreen: (props: {
       progress?: unknown;
       cheering?: boolean;
-      onCheered?: () => void;
+      onCheered?: (at: number) => void;
       failure?: FirstSyncFailure;
     }) => {
       mockFirstSync.props = props;
       useEffect(() => {
-        if (props.cheering === true && !mockFirstSync.hold) props.onCheered?.();
+        if (props.cheering === true && !mockFirstSync.hold)
+          props.onCheered?.(1500);
       });
       const f = props.failure;
       if (f !== undefined) {
@@ -3006,7 +3007,7 @@ describe("App launch", () => {
         expect(texts(tree)).toContain("cheer");
         expect(mockLive.props?.run).not.toBe(FRESH_RUN);
         await act(async () => {
-          mockFirstSync.props.onCheered?.();
+          mockFirstSync.props.onCheered?.(1500);
         });
         expect(mockLive.props?.run).toBe(FRESH_RUN);
         act(() => tree.unmount());
@@ -3029,7 +3030,7 @@ describe("App launch", () => {
         });
         expect(texts(tree)).toContain("sign-in screen");
         await act(async () => {
-          ends?.();
+          ends?.(1500);
         });
         expect(texts(tree)).toContain("sign-in screen");
         act(() => tree.unmount());

@@ -3,6 +3,7 @@
 // The first-sync screen against Fire's `FirstSyncScreen`: its phases, copy and Stan cues. Synthetic values only.
 
 import React from "react";
+import { AccessibilityInfo } from "react-native";
 import { act } from "react-test-renderer";
 import type { LoadProgress } from "../data";
 import {
@@ -204,6 +205,22 @@ describe("the first-sync screen", () => {
       expect(onCheered).toHaveBeenCalledTimes(1);
       // How long it ran, for the still held over live TV.
       expect(onCheered).toHaveBeenCalledWith(CHEER_MS);
+      act(() => tree.unmount());
+    });
+
+    it("with reduce motion reports Fire's still frame, the one it showed", async () => {
+      jest
+        .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+        .mockResolvedValue(true);
+      const onCheered = jest.fn();
+      const tree = mount(
+        <FirstSyncScreen progress={null} cheering onCheered={onCheered} />,
+      );
+      await act(async () => undefined);
+      act(() => {
+        jest.advanceTimersByTime(CHEER_MS);
+      });
+      expect(onCheered).toHaveBeenCalledWith(3000);
       act(() => tree.unmount());
     });
 
