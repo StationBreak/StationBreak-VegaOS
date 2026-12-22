@@ -90,6 +90,13 @@ const LINES = [
 ] as const;
 
 describe("the opening's lettering", () => {
+  it("is not font-scaled, as Fire's stage sizes are not", () => {
+    const tree = mount();
+    for (const words of ["Station ", "Break", "PUT YOUR FEET UP"]) {
+      expect(line(tree, words).props.allowFontScaling).toBe(false);
+    }
+  });
+
   it.each(LINES)(
     "puts %j's measured baseline on Fire's %i",
     (words, baseline, _size, _face, _file, ascender) => {

@@ -226,6 +226,7 @@ function Stage({ still }: { readonly still: boolean }) {
       >
         <Animated.Text
           numberOfLines={1}
+          allowFontScaling={false}
           onTextLayout={measureTitle}
           style={[
             styles.title,
@@ -240,6 +241,7 @@ function Stage({ still }: { readonly still: boolean }) {
         </Animated.Text>
         <Animated.Text
           numberOfLines={1}
+          allowFontScaling={false}
           style={[
             styles.title,
             {
@@ -261,6 +263,7 @@ function Stage({ still }: { readonly still: boolean }) {
       >
         <NativeText
           numberOfLines={1}
+          allowFontScaling={false}
           onTextLayout={measureTagline}
           style={[
             { textAlign: "center" },
