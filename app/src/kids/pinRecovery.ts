@@ -8,9 +8,10 @@ import type {
 } from "@stationbreak/core";
 
 // The recovery of a forgotten Family Mode PIN (Fire `KidsPinRecovery.kt` at v1.0.0): the PIN is cleared once one of this TV's own server's
-// administrators approves a Quick Connect code the TV shows. Nothing is typed on the TV. The request goes to the address this TV is signed in
-// at and nowhere else. The session the approval gives is never kept: it is revoked at once, unless the server answered with the TV's own token,
-// which is left alone so the TV is not signed out. No code, token or address is logged or kept here beyond the code shown on the screen.
+// administrators approves a Quick Connect code the TV shows (an approval from a server with another ID changes nothing). Nothing is typed on
+// the TV. The request goes to the address this TV is signed in at and nowhere else. The session the approval gives is never kept: it is revoked
+// at once, unless the server answered with the TV's own token, which is left alone so the TV is not signed out. No code, token or address is
+// logged or kept here beyond the code shown on the screen.
 
 /** The steps of a recovery. Every state but `Code` is the last. */
 export type PinRecovery =
@@ -74,6 +75,8 @@ export function recoverPin(
       await deps.server.revoke(approver).catch(() => undefined);
     }
     if (cancelled) return { kind: "Unavailable" };
+    if (approver.server.id.value !== signedIn.server.id.value)
+      return { kind: "Unreachable" };
     if (!approver.isAdministrator) return { kind: "NotAdministrator" };
     return (await deps.resetPin().catch(() => false))
       ? { kind: "Done" }
