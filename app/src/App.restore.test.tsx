@@ -3005,6 +3005,58 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    // An edit of the stored lineup whose `redo` onto another lineup gives `both` (#715).
+    const editedOf = (both: unknown) => ({
+      ...STORED_RUN,
+      nowMs: 3n,
+      redo: jest.fn(async () => both),
+    });
+    const edit = async (edited: unknown) => {
+      await act(async () => mockLive.props?.onChannels?.());
+      await act(async () => {
+        mockChannels.props?.onReplanning?.(Promise.resolve(edited));
+        mockChannels.props?.onDone?.(mockChannels.props.run, null);
+      });
+    };
+    const fetched = async () => {
+      await behind();
+      await act(async () => {
+        mockLoads[0].settle({ kind: "ok", value: FRESH_RUN });
+      });
+    };
+
+    it.each([
+      ["an edit that lands before the fetch", true],
+      ["a fetch that lands before the edit", false],
+    ])("%s still ends on both", async (_, editFirst) => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      const both = { ...FRESH_RUN, nowMs: 4n };
+      const edited = editedOf(both);
+      // The edit is made on the stored lineup either way: a fetch that lands first does so under the Channels screen's replan.
+      if (editFirst) {
+        await edit(edited);
+        await fetched();
+      } else {
+        await act(async () => mockLive.props?.onChannels?.());
+        let land: (run: unknown) => void = () => undefined;
+        await act(async () => {
+          mockChannels.props?.onReplanning?.(
+            new Promise<unknown>((resolve) => (land = resolve)),
+          );
+          mockChannels.props?.onDone?.(mockChannels.props.run, null);
+        });
+        await fetched();
+        await act(async () => land(edited));
+      }
+      expect(edited.redo).toHaveBeenCalledWith(FRESH_RUN);
+      expect(mockLive.props?.run).toBe(both);
+      expect(mockLive.mounts).toBe(1);
+      act(() => tree.unmount());
+    });
+
     it("an older edit's lineup is not shown over the fetched one once a newer edit is made", async () => {
       held();
       mockStored.answer = STORED_RUN;

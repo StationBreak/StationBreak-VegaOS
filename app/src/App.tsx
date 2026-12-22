@@ -77,6 +77,7 @@ import {
 } from "./live/lastChannel";
 import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
+import type { Replanned } from "./channels/replanned";
 import { collectionsStartOf } from "./libraries/collectionsSetup";
 import { readForPlan } from "./channels/choicesWriter";
 import {
@@ -1017,10 +1018,43 @@ const AppScreens = ({
     );
   };
 
-  // The last lineup that fetch swapped in, and the one it replaced.
-  const refreshSwap = useRef<{ from: LineupResult; to: LineupResult } | null>(
-    null,
-  );
+  // That fetch and the channel edits made on the lineup it replaces (#715): `stale` holds the stored lineup and its replans, `fetched` is
+  // what the fetch built, and `edit` is the last replan of a stale lineup to land.
+  const behind = useRef<{
+    readonly stale: WeakSet<LineupResult>;
+    fetched: LineupResult | null;
+    edit: {
+      readonly run: LineupResult;
+      readonly redo: Replanned["redo"];
+      readonly mine: number;
+    } | null;
+  } | null>(null);
+  // Makes the last edit again on the fetched lineup, so the screen has both. A newer replan or load still out answers for itself.
+  const editOntoFetched = () => {
+    const fetched = behind.current?.fetched;
+    const edit = behind.current?.edit;
+    if (!fetched || !edit || edit.mine !== newestBuild.current) return;
+    const both = edit.redo(fetched);
+    alsoChanging(both.catch(() => undefined));
+    both.then(
+      (next) => {
+        if (!mounted.current || newestBuild.current !== edit.mine) return;
+        next.keep?.();
+        setScreen((now) =>
+          now.kind === "channels" &&
+          (now.view === "live" || now.view === "manage") &&
+          now.run === edit.run
+            ? {
+                ...now,
+                run: next,
+                liveKey: now.liveKey ?? String(now.run.nowMs),
+              }
+            : now,
+        );
+      },
+      () => undefined,
+    );
+  };
   // The fetch behind a launch from stored data. It stores the new lineup and library itself; here the result only replaces the lineup in
   // use. It never shows an error: offline, or any failure, keeps what plays (only a refused token signs out, as any load does). The swap
   // changes `run` under a live screen that keeps its key, so nothing is retuned: the programme on air plays on from the days it was
@@ -1031,6 +1065,12 @@ const AppScreens = ({
     shown: LineupResult,
     still: () => boolean,
   ) => {
+    const state: NonNullable<typeof behind.current> = {
+      stale: new WeakSet([shown]),
+      fetched: null,
+      edit: null,
+    };
+    behind.current = state;
     setTimeout(async () => {
       if (!still()) return;
       try {
@@ -1047,13 +1087,13 @@ const AppScreens = ({
           trace("refresh:failed", "empty");
           return;
         }
+        state.fetched = fresh;
         const now = screenNow.current;
         if (
           now.kind === "channels" &&
           now.view === "live" &&
           now.run === shown
         ) {
-          refreshSwap.current = { from: shown, to: fresh };
           setScreen({
             ...now,
             run: fresh,
@@ -1062,6 +1102,7 @@ const AppScreens = ({
           trace("refresh:swapped", undefined, fresh.channels.length);
         } else {
           trace("refresh:kept");
+          editOntoFetched();
         }
         setTimeout(() => {
           if (still()) source.afterShown?.(still).catch(() => undefined);
@@ -1338,13 +1379,17 @@ const AppScreens = ({
                   alsoChanging(replanning.catch(() => undefined));
                   replanning.then(
                     (fresh) => {
+                      const state = behind.current;
+                      const redo = (fresh as Partial<Replanned>).redo;
+                      const stale = state?.stale.has(run) === true;
+                      if (stale) state.stale.add(fresh);
                       setScreen((now) =>
                         now.kind === "channels" &&
                         (now.view === "live" || now.view === "manage") &&
                         (now.run === run ||
                           (newestBuild.current === mine &&
-                            refreshSwap.current?.from === run &&
-                            refreshSwap.current.to === now.run))
+                            stale &&
+                            state.fetched === now.run))
                           ? {
                               ...now,
                               run: fresh,
@@ -1352,6 +1397,10 @@ const AppScreens = ({
                             }
                           : now,
                       );
+                      if (stale && redo !== undefined) {
+                        state.edit = { run: fresh, redo, mine };
+                        editOntoFetched();
+                      }
                     },
                     () => undefined,
                   );
