@@ -77,7 +77,6 @@ import {
 } from "./live/lastChannel";
 import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
-import type { Replanned } from "./channels/replanned";
 import { collectionsStartOf } from "./libraries/collectionsSetup";
 import { readForPlan } from "./channels/choicesWriter";
 import {
@@ -709,6 +708,7 @@ const AppScreens = ({
     onStored();
     // An Update library still out was built from the libraries before this change: its result is dropped.
     newestBuild.current++;
+    if (behind.current !== null) behind.current.librariesChanged = true;
     const source = serverSourceFor(session, ticked);
     try {
       const result = await buildBehind(source, held);
@@ -1018,64 +1018,35 @@ const AppScreens = ({
     );
   };
 
-  // That fetch and the channel edits made on the lineup it replaces (#715): `stale` holds the stored lineup and its replans, `fetched` is
-  // what the fetch built, and `edit` is the last replan of a stale lineup to land.
+  // That fetch, and the channel edits made meanwhile (#715): `stale` holds the stored lineup and its replans, which have the old library.
+  // An edit of one of them that lands is stored, so another fetch after it plans the new library with it.
   const behind = useRef<{
     readonly stale: WeakSet<LineupResult>;
     fetched: LineupResult | null;
-    edit: {
-      readonly run: LineupResult;
-      readonly redo: Replanned["redo"];
-      readonly mine: number;
-    } | null;
+    edits: number;
+    busy: boolean;
+    librariesChanged: boolean;
+    readonly fetch: () => Promise<void>;
   } | null>(null);
-  // Makes the last edit again on the fetched lineup, so the screen has both. A newer replan or load still out answers for itself.
-  const editOntoFetched = () => {
-    const fetched = behind.current?.fetched;
-    const edit = behind.current?.edit;
-    if (!fetched || !edit || edit.mine !== newestBuild.current) return;
-    const both = edit.redo(fetched);
-    alsoChanging(both.catch(() => undefined));
-    both.then(
-      (next) => {
-        if (!mounted.current || newestBuild.current !== edit.mine) return;
-        next.keep?.();
-        setScreen((now) =>
-          now.kind === "channels" &&
-          (now.view === "live" || now.view === "manage") &&
-          now.run === edit.run
-            ? {
-                ...now,
-                run: next,
-                liveKey: now.liveKey ?? String(now.run.nowMs),
-              }
-            : now,
-        );
-      },
-      () => undefined,
-    );
-  };
   // The fetch behind a launch from stored data. It stores the new lineup and library itself; here the result only replaces the lineup in
   // use. It never shows an error: offline, or any failure, keeps what plays (only a refused token signs out, as any load does). The swap
   // changes `run` under a live screen that keeps its key, so nothing is retuned: the programme on air plays on from the days it was
   // tuned with, and the new days are read where the screen already reads them, at the day boundary (`refreshDays` over `run.daysAt`).
-  // Not swapped when the viewer has left live TV or changed the lineup meanwhile (Channels, Libraries): what is stored is the new one.
+  // Not swapped when the viewer has left live TV or changed libraries meanwhile: what is stored is the new one.
   const refreshBehind = (
     source: LineupSource,
     shown: LineupResult,
     still: () => boolean,
   ) => {
-    const state: NonNullable<typeof behind.current> = {
-      stale: new WeakSet([shown]),
-      fetched: null,
-      edit: null,
-    };
-    behind.current = state;
-    setTimeout(async () => {
-      if (!still()) return;
+    const fetch = async () => {
+      const edits = state.edits;
+      // A fetch for an edit reads the libraries chosen at launch: never stored over a newer choice.
+      const wanted = () => still() && (edits === 0 || !state.librariesChanged);
+      if (!wanted()) return;
+      state.busy = true;
       try {
-        const result = await loadFrom(source, undefined, still, true);
-        if (!still()) return;
+        const result = await loadFrom(source, undefined, wanted, true);
+        if (!wanted()) return;
         if (result.kind === "failure") {
           trace("refresh:failed", result.error.kind.toLowerCase());
           if (sessionLost(result.error)) service.signOut();
@@ -1090,27 +1061,41 @@ const AppScreens = ({
         state.fetched = fresh;
         const now = screenNow.current;
         if (
+          // An edit that landed during this fetch is not surely in it: the next one has it.
+          state.edits === edits &&
           now.kind === "channels" &&
-          now.view === "live" &&
-          now.run === shown
+          (now.view === "live" || (edits > 0 && now.view === "manage")) &&
+          state.stale.has(now.run)
         ) {
           setScreen({
             ...now,
             run: fresh,
-            liveKey: now.liveKey ?? String(shown.nowMs),
+            liveKey: now.liveKey ?? String(now.run.nowMs),
           });
           trace("refresh:swapped", undefined, fresh.channels.length);
         } else {
           trace("refresh:kept");
-          editOntoFetched();
         }
         setTimeout(() => {
           if (still()) source.afterShown?.(still).catch(() => undefined);
         }, 2000);
       } catch {
         trace("refresh:failed", "thrown");
+      } finally {
+        state.busy = false;
+        if (state.edits !== edits) fetch();
       }
-    }, REFRESH_DELAY_MS);
+    };
+    const state: NonNullable<typeof behind.current> = {
+      stale: new WeakSet([shown]),
+      fetched: null,
+      edits: 0,
+      busy: true,
+      librariesChanged: false,
+      fetch,
+    };
+    behind.current = state;
+    setTimeout(fetch, REFRESH_DELAY_MS);
   };
 
   // An expired session while a stream plays signs out through the service, the same as an expiry during a load; the
@@ -1380,7 +1365,6 @@ const AppScreens = ({
                   replanning.then(
                     (fresh) => {
                       const state = behind.current;
-                      const redo = (fresh as Partial<Replanned>).redo;
                       const stale = state?.stale.has(run) === true;
                       if (stale) state.stale.add(fresh);
                       setScreen((now) =>
@@ -1397,9 +1381,9 @@ const AppScreens = ({
                             }
                           : now,
                       );
-                      if (stale && redo !== undefined) {
-                        state.edit = { run: fresh, redo, mine };
-                        editOntoFetched();
+                      if (stale) {
+                        state.edits++;
+                        if (!state.busy) state.fetch();
                       }
                     },
                     () => undefined,

@@ -13,12 +13,6 @@ import type { ViewerChoices } from "./viewerChoices";
 // `StepsCancelled`), so only the last close's lineup is ever handed back or stored.
 let wanted = 0;
 
-/** A replanned lineup: `keep` stores a reset's plan, `redo` makes the same change again on another load's lineup. */
-export type Replanned = LineupResult & {
-  readonly keep?: () => void;
-  readonly redo: (onto: LineupResult) => Promise<Replanned>;
-};
-
 /** `run` planned again, paced (the JS thread answers between steps), with `choices` at `nowMs`, and the "Use my collections" switch when the viewer turned it. */
 export async function replanned(
   run: LineupResult,
@@ -26,7 +20,7 @@ export async function replanned(
   nowMs: bigint,
   household?: boolean,
   reset?: boolean,
-): Promise<Replanned> {
+): Promise<LineupResult & { readonly keep?: () => void }> {
   const mine = ++wanted;
   const planned = await run.replanAsync(choices, nowMs, household, reset, {
     isLive: () => mine === wanted,
@@ -36,8 +30,6 @@ export async function replanned(
   return {
     ...run,
     keep: planned.keep,
-    redo: (onto) =>
-      replanned(onto, choices, BigInt(Date.now()), household, reset),
     nowMs,
     finalised: planned.lineup.finalised,
     channels: planned.channels,
