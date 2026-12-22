@@ -782,6 +782,10 @@ export function LiveScreen(props: LiveScreenProps) {
         const seek = pendingSeek.current;
         if (seek !== null && playerToken.current === tuneToken.current) {
           pendingSeek.current = null;
+          // A switch's picture is back: a viewer behind gets the strip's words again (Fire `BehindPlay.shown`).
+          if (switchToken.current === tuneToken.current) {
+            transport.current?.show(vnow());
+          }
           if (transport.current?.paused === true) reporting.current?.unpaused();
           reporting.current?.seeked(seek);
         }
@@ -1261,6 +1265,7 @@ export function LiveScreen(props: LiveScreenProps) {
         if (retreatRef.current(token)) return;
         airing.current = null;
         transport.current = null;
+        setTransportLine("");
         pendingSeek.current = null;
         reporting.current?.failed();
         controller.current?.stop();
@@ -1303,6 +1308,7 @@ export function LiveScreen(props: LiveScreenProps) {
               trace("play:none", target.reason.toLowerCase());
               airing.current = null;
               transport.current = null;
+              setTransportLine("");
               pendingSeek.current = null;
               reporting.current?.failed();
               controller.current?.stop();
@@ -1562,7 +1568,7 @@ export function LiveScreen(props: LiveScreenProps) {
   );
   playAirRef.current = playAir;
 
-  // Carries out what the transport asked for, then shows what it is: an empty line while live.
+  // Carries out what the transport asked for, then shows what it is (`LiveTransport.line`).
   const applyTransport = useCallback(
     (actions: TransportAction[]) => {
       for (const action of actions) {
@@ -2307,24 +2313,24 @@ export function LiveScreen(props: LiveScreenProps) {
       const positionMs = controller.current?.positionMs() ?? null;
       switch (command) {
         case "toggle":
-          applyTransport(t.toggle(now, positionMs));
+          applyTransport(t.toggle(vnow(), positionMs));
           break;
         case "play":
-          applyTransport(t.play(now, positionMs));
+          applyTransport(t.play(vnow(), positionMs));
           break;
         case "pause":
-          applyTransport(t.pause(now, positionMs));
+          applyTransport(t.pause(vnow(), positionMs));
           break;
         case "ahead":
         case "back":
           applyTransport([
-            ...t.stepKey(command, now, positionMs, false),
-            ...t.stepReleased(now),
+            ...t.stepKey(command, vnow(), positionMs, false),
+            ...t.stepReleased(vnow()),
           ]);
           break;
       }
     },
-    [applyTransport],
+    [applyTransport, vnow],
   );
   const onMediaCommandRef = useRef(onMediaCommand);
   onMediaCommandRef.current = onMediaCommand;
@@ -2728,7 +2734,7 @@ export function LiveScreen(props: LiveScreenProps) {
         (key === "stepBack" || key === "stepAhead") &&
         transport.current !== null
       ) {
-        applyTransport(transport.current.stepReleased(now));
+        applyTransport(transport.current.stepReleased(vnow()));
       }
       return;
     }
@@ -2743,7 +2749,7 @@ export function LiveScreen(props: LiveScreenProps) {
       applyTransport(
         transport.current.stepKey(
           key === "stepBack" ? "back" : "ahead",
-          now,
+          vnow(),
           positionMs,
           repeat,
         ),
@@ -2753,10 +2759,10 @@ export function LiveScreen(props: LiveScreenProps) {
         const t = transport.current;
         applyTransport(
           key === "play"
-            ? t.play(now, positionMs)
+            ? t.play(vnow(), positionMs)
             : key === "pause"
-              ? t.pause(now, positionMs)
-              : t.toggle(now, positionMs),
+              ? t.pause(vnow(), positionMs)
+              : t.toggle(vnow(), positionMs),
         );
       }
     } else {

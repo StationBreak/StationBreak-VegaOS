@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import { BANNER_MS } from "../liveTimings";
 import {
   DEFAULT_STEP_TIMINGS,
   StepSettle,
@@ -14,7 +15,6 @@ import {
 // The owner's rules: the schedule never moves; pausing or stepping back puts the viewer behind; catching up happens at
 // the item's end, where the next item starts at the schedule's position for it ("catchUp"); Back never goes before the
 // block's in-point, Ahead never past live or the cut, and reaching live is "goLive"; steps add up and seek once.
-// Not wired into the live screen yet: video does not play on the stick (#85), so the seek path cannot be checked.
 
 export type TransportAction =
   | { readonly kind: "pause" }
@@ -51,6 +51,12 @@ export class LiveTransport {
   private readonly settle: StepSettle;
 
   private clockMs = 0;
+
+  // The strip while playing behind goes this long after Play or a step (Fire `bannerLinger`, `BehindPlay.show`).
+  private shownUntilMs = 0;
+
+  // When the first of the pending steps was pressed: their words hold the offset as of then (Fire `scrubAtMs`).
+  private steppedAtMs = 0;
 
   constructor(
     readonly block: AiringBlock,
@@ -95,6 +101,7 @@ export class LiveTransport {
     this.at(media, nowMs);
     if (this.pausedNow) {
       this.pausedNow = false;
+      this.show(nowMs);
       return [{ kind: "resume" }];
     }
     this.mode = "behind";
@@ -134,6 +141,7 @@ export class LiveTransport {
     this.clockMs = nowMs;
     if (!this.settle.key(repeat, nowMs)) return [];
     const pending = this.settle.target;
+    if (pending === null) this.steppedAtMs = nowMs;
     const fromMs =
       pending !== null ? pending.toMs : this.mediaAt(nowMs, playerMs);
     const liveMs = TransportMath.liveMs(this.block, nowMs);
@@ -176,10 +184,29 @@ export class LiveTransport {
     return [];
   }
 
-  /** Fire's strip words: "Paused", "Paused, 20 seconds behind", "1 minute 10 seconds behind"; "" while live or caught up and playing. */
+  /** Shows the strip's words again for their linger (Fire `BehindPlay.show`): Play, a step's seek, or a track switch's retune. */
+  show(nowMs: number): void {
+    this.shownUntilMs = nowMs + BANNER_MS;
+  }
+
+  /**
+   * Fire's strip words: "Paused", "Paused, 20 seconds behind", "1 minute 10 seconds behind". Pending steps say where they will land. ""
+   * while live, caught up and playing, or playing behind once the strip has lingered.
+   */
   line(nowMs: number, playerMs: number | null): string {
-    if (this.mode !== "behind") return "";
-    const behind = offsetText(this.behindMs(nowMs, playerMs));
+    const pending = this.settle.target;
+    if (pending === null) {
+      if (this.mode !== "behind") return "";
+      if (!this.pausedNow && nowMs >= this.shownUntilMs) return "";
+    }
+    const behind = offsetText(
+      pending === null
+        ? this.behindMs(nowMs, playerMs)
+        : TransportMath.behindMs(
+            TransportMath.liveMs(this.block, this.steppedAtMs),
+            pending.toMs,
+          ),
+    );
     if (behind === "") return this.pausedNow ? "Paused" : "";
     return this.pausedNow ? `Paused, ${behind} behind` : `${behind} behind`;
   }
@@ -193,6 +220,7 @@ export class LiveTransport {
       return [{ kind: "goLive" }];
     }
     this.mode = "behind";
+    this.show(nowMs);
     this.at(target.toMs, nowMs);
     return [{ kind: "seek", toMs: target.toMs }];
   }

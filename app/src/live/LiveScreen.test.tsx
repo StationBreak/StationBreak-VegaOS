@@ -4194,6 +4194,33 @@ describe("LiveScreen", () => {
       expect(pending[2].offsetMs).toBe(0);
     });
 
+    it("on a sitting that runs ahead of the clock, the strip counts from the sitting's time", async () => {
+      const { pending } = open(40);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      press("playpause");
+      await wait(60_000);
+      press("playpause");
+      expect(shown()).toContain("1 minute behind");
+    });
+
+    it("on a sitting that runs ahead of the clock, a step still waits its settle time", async () => {
+      const { pending } = open(40);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      // Half way between two turns of the transport's 500 ms tick, so one falls inside the step's settle time.
+      await wait(250);
+      press("rewind");
+      await wait(300);
+      expect(pending).toHaveLength(2);
+      await wait(5000);
+      expect(pending).toHaveLength(3);
+    });
+
     it("with more than 30 min left: a stand-in joins at the clock's place in the dead block", async () => {
       const { pending } = open(10);
       await kill(pending);
@@ -8183,6 +8210,20 @@ describe("LiveScreen", () => {
         choose(0, 1);
         expect(labelNow()).toBe("SWITCHING AUDIO");
         expect(shown()).not.toContain("Seeking");
+      });
+
+      it("a switch while behind brings the strip's words back, as its retune does on Fire", async () => {
+        const { pending } = await open();
+        press("rewind");
+        await wait(5000);
+        await picture(pending, 1);
+        await wait(2 * BANNER_MS);
+        expect(shown()).not.toContain("seconds behind");
+        choose(1, 1);
+        // The linger runs from the picture, however long the new stream takes.
+        await wait(2 * BANNER_MS);
+        await picture(pending, 2);
+        expect(shown()).toContain("seconds behind");
       });
 
       it("the Switching banner says how far in the switch was made, as well as the minutes left (Fire retuneAt: joined at the place)", async () => {
