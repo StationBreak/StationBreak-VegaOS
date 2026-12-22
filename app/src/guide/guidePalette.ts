@@ -28,6 +28,9 @@ export interface GuidePalette {
   readonly now: string;
   /** The outline of a cell that is not focused. */
   readonly line: string;
+  /** A cell's progress line behind the part done, at rest and on the focus fill (Fire `FOCUSED_TRACK_ALPHA`). */
+  readonly progressTrack: string;
+  readonly focusTrack: string;
 }
 
 const SCRIM_ALPHA = 0.82;
@@ -49,6 +52,8 @@ function build(c: GuideColors): GuidePalette {
     dim: c.textSecondary,
     now: withAlpha(c.nowLine, c.nowRailAlpha),
     line: c.line,
+    progressTrack: c.progressTrack,
+    focusTrack: withAlpha(c.focusText, 0.2),
   };
 }
 

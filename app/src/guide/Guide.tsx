@@ -1,7 +1,8 @@
 import {
+  CELL_BORDER,
   cellBox,
+  CHEVRON_ROOM,
   COMPACT_BELOW,
-  FOCUS_BORDER,
   ROW_GAP,
   ROW_HEIGHT,
   SECOND_LINE_FONT,
@@ -346,12 +347,49 @@ function ChannelBox(props: {
   );
 }
 
+/**
+ * The mark of a cell that runs on past one side of the page (Fire `cellLook`): 5 dp deep and 10 dp tall, 1.5 dp
+ * stroke, the tip 6 dp in from that edge.
+ */
+function Chevron(props: {
+  side: "left" | "right";
+  height: number;
+  color: string;
+  s: (px: number) => number;
+}) {
+  const { side, height, color, s } = props;
+  const width = s(34);
+  const tip = side === "left" ? s(12) : width - s(12);
+  const tail = side === "left" ? tip + s(10) : tip - s(10);
+  const middle = height / 2;
+  return (
+    <View
+      testID={side === "left" ? "guide-cell-earlier" : "guide-cell-later"}
+      style={{
+        position: "absolute",
+        top: -s(CELL_BORDER),
+        [side]: -s(CELL_BORDER),
+      }}
+    >
+      <Svg width={width} height={height}>
+        <Path
+          d={`M${tail} ${middle - s(10)}L${tip} ${middle}L${tail} ${middle + s(10)}`}
+          stroke={color}
+          strokeWidth={s(3)}
+          fill="none"
+        />
+      </Svg>
+    </View>
+  );
+}
+
 function CellView(props: {
   cell: GuideCell;
   focused: boolean;
   originMs: number;
   viewportStartMs: number;
   spanMs: number;
+  nowMs: number;
   layout: Layout;
   wording: PanelWording;
 }) {
@@ -359,6 +397,7 @@ function CellView(props: {
   const styles = useThemedStyles(stylesFor);
   const { cell, focused, originMs, viewportStartMs, spanMs, layout, wording } =
     props;
+  const { nowMs } = props;
   const { s, gridWidth, rowHeight } = layout;
   const { left, width, compact } = cellBox(
     cell.startMs,
@@ -393,10 +432,14 @@ function CellView(props: {
         );
   // A slate and a break are plates.
   const plate = cell.kind === "slate" || cell.kind === "break";
-  const border = focused ? s(FOCUS_BORDER) : s(1);
-  // An arrow where the cell carries on past the edge of what is shown, so it is not mistaken for a short cell.
-  const before = cell.startMs < viewportStartMs ? "◀ " : "";
-  const after = cell.endMs > viewportStartMs + spanMs ? " ▶" : "";
+  const border = s(CELL_BORDER);
+  const height = rowHeight - s(ROW_GAP);
+  // A chevron where the cell runs on past the page (Fire `drawsEarlier`, `drawsLater`): not back past the grid's start,
+  // and its room is kept when focused, so the title does not move.
+  const earlier =
+    !compact && viewportStartMs > originMs && cell.startMs < viewportStartMs;
+  const later = !compact && cell.endMs > viewportStartMs + spanMs;
+  const onAir = !plate && cell.startMs <= nowMs && nowMs < cell.endMs;
   return (
     <View
       style={[
@@ -404,12 +447,14 @@ function CellView(props: {
         {
           left,
           width,
-          height: rowHeight - s(ROW_GAP),
+          height,
           borderRadius: s(8),
           borderWidth: border,
           // 12 dp from the cell's edge to its text, focused or not (Fire `TextStart`, `TextEnd`).
-          paddingHorizontal: s(24) - border,
-          borderColor: focused ? palette.ring : palette.line,
+          paddingLeft: s(24 + (earlier ? CHEVRON_ROOM : 0)) - border,
+          paddingRight: s(later ? CHEVRON_ROOM : 24) - border,
+          // The focus is the fill alone (Fire `drawGuideCard`): its outline is the fill's own colour.
+          borderColor: focused ? palette.focus : palette.line,
           backgroundColor: focused
             ? palette.focus
             : cell.kind === "programme"
@@ -432,9 +477,7 @@ function CellView(props: {
               : palette.text,
         }}
       >
-        {before}
         {label}
-        {after}
       </Text>
       {second !== null && (
         <Text
@@ -447,6 +490,43 @@ function CellView(props: {
         >
           {second}
         </Text>
+      )}
+      {onAir && (
+        // Fire's `drawProgress`: 1.5 dp along the bottom edge, filled to the now line.
+        <View
+          testID="guide-cell-progress"
+          style={{
+            position: "absolute",
+            left: -border,
+            bottom: -border,
+            width,
+            height: s(3),
+            backgroundColor: focused
+              ? palette.focusTrack
+              : palette.progressTrack,
+          }}
+        >
+          <View
+            testID="guide-cell-progress-done"
+            style={{
+              height: s(3),
+              width: Math.min(
+                width,
+                Math.max(
+                  0,
+                  timeX(nowMs, viewportStartMs, spanMs, gridWidth) - left,
+                ),
+              ),
+              backgroundColor: focused ? palette.focusText : palette.focus,
+            }}
+          />
+        </View>
+      )}
+      {!focused && earlier && (
+        <Chevron side="left" height={height} color={palette.dim} s={s} />
+      )}
+      {!focused && later && (
+        <Chevron side="right" height={height} color={palette.dim} s={s} />
       )}
     </View>
   );
@@ -1079,6 +1159,7 @@ export function Guide(props: GuideProps) {
                         originMs={model.startMs}
                         viewportStartMs={state.viewportStartMs}
                         spanMs={spanMs}
+                        nowMs={nowMs}
                         layout={layout}
                         wording={wording}
                       />
@@ -1413,6 +1494,8 @@ const stylesFor = (c: GuideColors) => {
       position: "absolute",
       top: 4,
       justifyContent: "center",
+      // The progress line follows the card's rounded corners.
+      overflow: "hidden",
     },
     now: { position: "absolute", bottom: 0 },
   });

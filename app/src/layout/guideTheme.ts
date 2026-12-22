@@ -47,6 +47,8 @@ export interface GuideColors {
   readonly nowLine: string;
   /** How much of `nowLine` the rail through the grid shows (Fire `nowRailAlpha`: 35%, 60% on Light where 35% is lost on the paper). */
   readonly nowRailAlpha: number;
+  /** The unfilled part of a cell's progress line (Fire `progressTrack`; the filled part is the accent). */
+  readonly progressTrack: string;
   /**
    * The ink the channel marks are tinted with: their mono render drawn in this colour (Light), or null to draw the colour render as it is
    * (Dark) (Fire `markTint`).
@@ -77,6 +79,7 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
     line: "#3D3832",
     nowLine: "#E8642C",
     nowRailAlpha: 0.35,
+    progressTrack: "#3D3832",
     markTint: null,
     highlight: "#FFD166",
     keyCapStroke: "#CFCBC2",
@@ -101,6 +104,7 @@ export const GUIDE_COLORS: Readonly<Record<GuideTheme, GuideColors>> = {
     line: "#D2CFC6",
     nowLine: "#AE400C",
     nowRailAlpha: 0.6,
+    progressTrack: "#D7D3CA",
     markTint: "#1C1B19",
     highlight: "#7A4B00",
     keyCapStroke: "#D2CFC6",

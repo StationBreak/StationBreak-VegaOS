@@ -3,6 +3,8 @@ import { StyleSheet, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
+import { GuideThemeProvider } from "../layout/GuideThemeContext";
+import type { GuideTheme } from "../layout/guideTheme";
 import { Guide } from "./Guide";
 import type { ProgramInfo } from "./guideModel";
 
@@ -67,7 +69,11 @@ const ITEMS: Record<string, ProgramInfo> = {
 };
 
 // A 90 minute grid from DAY_START (a half hour).
-function mount(items: readonly [number, number, string | null][]) {
+function mount(
+  items: readonly [number, number, string | null][],
+  now = 0,
+  theme: GuideTheme = "dark",
+) {
   const base = dayOf(1, items);
   const days = [
     { ...base, channel: { ...base.channel, source: { kind: "custom" } } },
@@ -75,14 +81,16 @@ function mount(items: readonly [number, number, string | null][]) {
   let tree!: ReactTestRenderer;
   act(() => {
     tree = create(
-      <Guide
-        days={days}
-        nowMs={DAY_START}
-        describe={(id) => ITEMS[id] ?? null}
-        onTune={jest.fn()}
-        onClose={jest.fn()}
-        dayEndMs={DAY_START + 1440 * MIN}
-      />,
+      <GuideThemeProvider theme={theme} setTheme={jest.fn()}>
+        <Guide
+          days={days}
+          nowMs={DAY_START + now * MIN}
+          describe={(id) => ITEMS[id] ?? null}
+          onTune={jest.fn()}
+          onClose={jest.fn()}
+          dayEndMs={DAY_START + 1440 * MIN}
+        />
+      </GuideThemeProvider>,
     );
   });
   return tree;
@@ -144,9 +152,9 @@ describe("a cell's title", () => {
     const tree = mount(ROW);
     for (const title of ["Series A", "Series B"]) {
       const cell = cellOf(tree, title);
-      expect(
-        (cell.paddingHorizontal as number) + (cell.borderWidth as number),
-      ).toBe(24);
+      for (const side of [cell.paddingLeft, cell.paddingRight]) {
+        expect((side as number) + (cell.borderWidth as number)).toBe(24);
+      }
     }
   });
 });
@@ -187,8 +195,8 @@ describe("an episode cell's second line", () => {
     expect(cellText(tree, "S4 E5")).toBeDefined();
   });
 
-  it.each([1, 1.1])(
-    "fits both lines, each as tall as its size, in the focused cell at font scale %s",
+  it.each([1, 1.1, 1.3])(
+    "fits both lines, each as tall as its size, in the cell at font scale %s",
     (scale) => {
       mockFontScale = scale;
       const tree = mount(ROW);
@@ -197,7 +205,7 @@ describe("an episode cell's second line", () => {
       );
       for (const line of lines) expect(line.lineHeight).toBe(line.fontSize);
       const cell = cellOf(tree, "Series A");
-      expect(cell.borderWidth).toBe(6);
+      expect(cell.borderWidth).toBe(1);
       expect(
         lines.reduce((sum, l) => sum + (l.lineHeight as number) * scale, 0),
       ).toBeLessThanOrEqual(
@@ -206,10 +214,142 @@ describe("an episode cell's second line", () => {
     },
   );
 
-  it.each([1.3, 1.6])("is dropped at font scale %s", (scale) => {
+  it.each([1.4, 1.6])("is dropped at font scale %s", (scale) => {
     mockFontScale = scale;
     const tree = mount(ROW);
     expect(cellText(tree, "Series A")).toBeDefined();
     expect(cellText(tree, "S1 E2")).toBeUndefined();
+  });
+});
+
+const hosts = (tree: ReactTestRenderer, id: string) =>
+  tree.root.findAll((n) => typeof n.type === "string" && n.props.testID === id);
+const press = (eventType: string) =>
+  act(() => mockKeys({ eventType, eventKeyAction: 0 }));
+
+describe("the progress line of a cell on now", () => {
+  it.each([0, 10, 29])(
+    "is 1.5 dp along the bottom edge and ends under the now line, %s minutes in",
+    (now) => {
+      const tree = mount(ROW, now);
+      const [track, ...rest] = hosts(tree, "guide-cell-progress");
+      expect(rest).toHaveLength(0);
+      const style = styleOf(track!);
+      expect(style).toMatchObject({
+        position: "absolute",
+        height: 3,
+        bottom: -1,
+        left: -1,
+      });
+      // The grid is 90 minutes wide and the cell 30, less the 6 px gap.
+      const perMinute = ((style.width as number) + 6) / 30;
+      const [done] = hosts(tree, "guide-cell-progress-done");
+      expect(styleOf(done!).width).toBeCloseTo(now * perMinute);
+    },
+  );
+
+  it("moves to the next cell with the clock and is not drawn on a plate", () => {
+    const later = mount(ROW, 45);
+    const [done] = hosts(later, "guide-cell-progress-done");
+    const [track] = hosts(later, "guide-cell-progress");
+    expect(hosts(later, "guide-cell-progress")).toHaveLength(1);
+    expect(styleOf(done!).width).toBeCloseTo(
+      ((styleOf(track!).width as number) + 6) / 2,
+    );
+    expect(
+      hosts(
+        mount([
+          [0, 30, null],
+          [30, 90, "film"],
+        ]),
+        "guide-cell-progress",
+      ),
+    ).toHaveLength(0);
+  });
+
+  it.each(["dark", "light"] as const)(
+    "is the progress colours at rest and ink on the focus (%s)",
+    (theme) => {
+      const c = GUIDE_COLORS[theme];
+      const tree = mount(ROW, 10, theme);
+      const colours = () =>
+        ["guide-cell-progress", "guide-cell-progress-done"].map(
+          (id) => styleOf(hosts(tree, id)[0]!).backgroundColor,
+        );
+      expect(colours()).toEqual([withAlpha(c.focusText, 0.2), c.focusText]);
+      press("right");
+      expect(colours()).toEqual([c.progressTrack, c.focusFill]);
+    },
+  );
+
+  it("has Fire's track colours", () => {
+    expect(GUIDE_COLORS.dark.progressTrack).toBe("#3D3832");
+    expect(GUIDE_COLORS.light.progressTrack).toBe("#D7D3CA");
+  });
+});
+
+describe("the focused cell", () => {
+  it("is a solid fill with no ring, the other cells keeping their outline", () => {
+    const tree = mount(ROW);
+    expect(cellOf(tree, "Series A")).toMatchObject({
+      backgroundColor: C.focusFill,
+      borderColor: C.focusFill,
+      borderWidth: 1,
+    });
+    expect(cellOf(tree, "Series B").borderColor).toBe(C.line);
+  });
+});
+
+describe("the chevrons of a cell running past the page", () => {
+  const LONG: [number, number, string | null][] = [
+    [0, 30, "both"],
+    [30, 150, "film"],
+  ];
+  const path = (tree: ReactTestRenderer, id: string) =>
+    hosts(tree, id)[0]!.findByType("Path" as never).props;
+  const pads = (tree: ReactTestRenderer) => {
+    const cell = cellOf(tree, "Film D");
+    return [cell.paddingLeft, cell.paddingRight].map(
+      (p) => (p as number) + (cell.borderWidth as number),
+    );
+  };
+
+  it("is a 5 by 10 dp, 1.5 dp chevron 6 dp in from the edge, with 14 dp of room for it", () => {
+    const tree = mount(LONG);
+    expect(hosts(tree, "guide-cell-earlier")).toHaveLength(0);
+    expect(path(tree, "guide-cell-later")).toMatchObject({
+      stroke: C.textSecondary,
+      strokeWidth: 3,
+      fill: "none",
+    });
+    // 80 px tall, the tip 12 px short of the 34 px wide drawing's right edge.
+    expect(path(tree, "guide-cell-later").d).toBe("M12 30L22 40L12 50");
+    expect(styleOf(hosts(tree, "guide-cell-later")[0]!)).toMatchObject({
+      position: "absolute",
+      right: -1,
+      top: -1,
+    });
+    expect(pads(tree)).toEqual([24, 28]);
+    expect(JSON.stringify(tree.toJSON())).not.toMatch(/[\u25c0\u25b6]/);
+  });
+
+  it("is not drawn on the focus, though the title keeps its room", () => {
+    const tree = mount(LONG);
+    press("right");
+    expect(hosts(tree, "guide-cell-later")).toHaveLength(0);
+    expect(pads(tree)).toEqual([24, 28]);
+  });
+
+  it("points back once the page has moved past the cell's start, not at the grid's", () => {
+    const tree = mount([
+      [-30, 30, "both"],
+      [30, 105, "film"],
+      [105, 180, "number"],
+    ]);
+    expect(hosts(tree, "guide-cell-earlier")).toHaveLength(0);
+    press("right");
+    press("right");
+    expect(path(tree, "guide-cell-earlier").d).toBe("M22 30L12 40L22 50");
+    expect(pads(tree)[0]).toBe(52);
   });
 });

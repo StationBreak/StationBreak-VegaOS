@@ -53,7 +53,10 @@ describe("the guide's margins follow the screen fit", () => {
       const styles = tree.root
         .findAll((n) => (n.type as unknown) === "View")
         .map((n) => flatStyle(n.props.style));
-      const padded = styles.filter((st) => st.paddingLeft !== undefined);
+      // The cells have their own paddings; they are the absolute ones.
+      const padded = styles.filter(
+        (st) => st.paddingLeft !== undefined && st.position !== "absolute",
+      );
       // The details row and the grid: both at the side margins (the menu is a sheet, drawn only while it is open).
       expect(padded).toHaveLength(2);
       for (const st of padded) {
