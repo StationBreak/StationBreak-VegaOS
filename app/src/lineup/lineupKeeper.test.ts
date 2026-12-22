@@ -73,6 +73,61 @@ const withAdded = (): Lineup => {
 };
 
 describe("LineupKeeper", () => {
+  it("refuses a save from before a later save or forget, and writes nothing", async () => {
+    const { store, keeper } = setup();
+    const { revision } = await keeper.start(server, user);
+    expect(await keeper.save(server, user, withAdded(), refreshMeta())).toBe(
+      true,
+    );
+    const newer = await store.load(server, user);
+    expect(
+      await keeper.save(
+        server,
+        user,
+        lineup(),
+        refreshMeta(),
+        undefined,
+        revision,
+      ),
+    ).toBe("changed");
+    expect(await store.load(server, user)).toEqual(newer);
+
+    const read = await keeper.start(server, user);
+    expect(await keeper.forget(server, user)).toBe(true);
+    expect(
+      await keeper.save(
+        server,
+        user,
+        lineup(),
+        refreshMeta(),
+        undefined,
+        read.revision,
+      ),
+    ).toBe("changed");
+    expect(await store.load(server, user)).toEqual({ kind: "absent" });
+  });
+
+  it("a write for one account does not refuse another's save", async () => {
+    const { keeper } = setup();
+    const otherUser = "0".repeat(32);
+    const other = { ...lineup(), userId: otherUser } as unknown as Lineup;
+    const mine = await keeper.start(server, user);
+    await keeper.start(server, otherUser);
+    expect(await keeper.save(server, otherUser, other, refreshMeta())).toBe(
+      true,
+    );
+    expect(
+      await keeper.save(
+        server,
+        user,
+        lineup(),
+        refreshMeta(),
+        undefined,
+        mine.revision,
+      ),
+    ).toBe(true);
+  });
+
   it("starts a new account from nothing, writable", async () => {
     const { keeper } = setup();
     expect(await keeper.start(server, user)).toMatchObject({

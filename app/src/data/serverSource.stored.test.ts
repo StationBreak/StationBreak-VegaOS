@@ -8,7 +8,7 @@ import {
 } from "@stationbreak/core";
 import { JellyfinMediaServer } from "@stationbreak/jellyfin";
 import { channelNumber } from "@stationbreak/core/src/engine/lineup/lineup";
-import type { ViewerChoices } from "../channels/viewerChoices";
+import { applyChoices, type ViewerChoices } from "../channels/viewerChoices";
 import { slottedFileKeyValueStore } from "../kids/slottedFileStore";
 import { LineupFileStore } from "../lineup/lineupFileStore";
 import { LineupKeeper } from "../lineup/lineupKeeper";
@@ -18,7 +18,11 @@ import {
   type LibrarySelection,
 } from "../libraries/librarySelection";
 import { plannerId } from "./snapshotBuilder";
-import { ServerLineupSource } from "./serverSource";
+import {
+  MAX_PLAN_ATTEMPTS,
+  ServerLineupSource,
+  type StoredLineups,
+} from "./serverSource";
 import {
   FakeJellyfin,
   SERVER_ID,
@@ -66,7 +70,7 @@ function world(files = new FakeFiles()) {
 }
 
 async function load(
-  keeper: LineupKeeper,
+  keeper: StoredLineups,
   options: {
     choices?: () => Promise<ViewerChoices>;
     selection?: LibrarySelection;
@@ -114,7 +118,84 @@ async function load(
 const firstOn = (run: Awaited<ReturnType<typeof load>>) =>
   run.lineup.channels.find((c) => c.state === "on")!;
 
+// The keeper, with a channel change saved right after each of the first `edits` reads: an edit that lands while the refresh
+// plans. Each gives `target` the next number from 991.
+function editedWhilePlanning(
+  keeper: LineupKeeper,
+  target: string,
+  edits: number,
+) {
+  const seen = { reads: 0 };
+  const lineups: StoredLineups = {
+    start: async (s, u) => {
+      const start = await keeper.start(s, u);
+      seen.reads += 1;
+      if (seen.reads <= edits) {
+        const edited = applyChoices(
+          start.lineup!,
+          [
+            {
+              id: target,
+              state: "on",
+              numberOverride: 990 + seen.reads,
+              optInConfirmed: false,
+            },
+          ],
+          LATER_MS,
+          LATER_MS + 24n * 3_600_000n,
+        );
+        expect(await keeper.save(s, u, edited, start.meta)).toBe(true);
+      }
+      return start;
+    },
+    save: (...args) => keeper.save(...args),
+  };
+  return { lineups, seen };
+}
+
+const numberIn = (
+  lineup: Awaited<ReturnType<typeof load>>["lineup"],
+  id: string,
+) => channelNumber(lineup.channels.find((c) => c.id.value === id)!);
+
 describe("ServerLineupSource with a stored lineup", () => {
+  it("keeps a channel change saved while the refresh plans, and plans again from it", async () => {
+    const { files, keeper } = world();
+    const target = firstOn(await load(keeper)).id.value;
+    const { lineups, seen } = editedWhilePlanning(keeper, target, 1);
+    const run = await load(lineups, { nowMs: LATER_MS });
+    const kept = await world(files).keeper.start(server, user);
+    expect(numberIn(kept.lineup!, target)).toBe(991);
+    expect(numberIn(run.lineup, target)).toBe(991);
+    expect(seen.reads).toBe(2);
+    // And the refresh itself was stored, not only the change.
+    expect(kept.lineup).toEqual(run.lineup);
+  });
+
+  it("leaves the newest channel change stored when every attempt is overtaken", async () => {
+    const { files, keeper } = world();
+    const target = firstOn(await load(keeper)).id.value;
+    const { lineups, seen } = editedWhilePlanning(keeper, target, 99);
+    await load(lineups, { nowMs: LATER_MS });
+    expect(seen.reads).toBe(MAX_PLAN_ATTEMPTS);
+    const kept = await world(files).keeper.start(server, user);
+    expect(numberIn(kept.lineup!, target)).toBe(990 + MAX_PLAN_ATTEMPTS);
+  });
+
+  it("a refresh with no change in between plans once and saves", async () => {
+    const { files, keeper } = world();
+    const target = firstOn(await load(keeper)).id.value;
+    const { lineups, seen } = editedWhilePlanning(keeper, target, 0);
+    const save = jest.spyOn(keeper, "save");
+    await load(lineups, { nowMs: LATER_MS });
+    expect(seen.reads).toBe(1);
+    expect(save).toHaveBeenCalledTimes(1);
+    await expect(save.mock.results[0].value).resolves.toBe(true);
+    expect((await world(files).keeper.start(server, user)).reason).toBe(
+      "loaded",
+    );
+  });
+
   it("stores the lineup it plans, and the next start refreshes it to the same channels", async () => {
     const { files, keeper } = world();
     const first = await load(keeper);
