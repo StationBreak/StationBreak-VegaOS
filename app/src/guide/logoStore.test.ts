@@ -102,6 +102,42 @@ describe("createLogoStore", () => {
     expect(d.files.size).toBe(0);
   });
 
+  it("a clear that fails partway tries every logo and keeps the index, so the next one finishes", async () => {
+    const d = disk();
+    const kv = slottedFileKeyValueStore(d.port);
+    let stuck = true;
+    const tried: string[] = [];
+    const store = createLogoStore({
+      getItem: (key) => kv.getItem(key),
+      setItem: (key, value) => kv.setItem(key, value),
+      removeItem: (key) => {
+        tried.push(key);
+        return stuck && tried.length === 1
+          ? Promise.reject(new Error("disk"))
+          : kv.removeItem(key);
+      },
+    });
+    await store.put(ACCOUNT, "a", bytes(1));
+    await store.put(ACCOUNT, "b", bytes(2));
+    await store.clear();
+    expect(tried).toHaveLength(2);
+    expect(d.logoFiles()).toHaveLength(1);
+    // Another account is given nothing while the first one's logo cannot be removed.
+    stuck = false;
+    await store.clear();
+    expect(d.files.size).toBe(0);
+  });
+
+  it("does what it is asked in order: a put after a clear is kept", async () => {
+    const d = disk();
+    const store = d.open();
+    await store.put(ACCOUNT, "a", bytes(1));
+    await Promise.all([store.clear(), store.put(ACCOUNT, "b", bytes(2))]);
+    expect(await store.get(ACCOUNT, "a")).toBeNull();
+    expect(await store.get(ACCOUNT, "b")).toEqual(bytes(2));
+    expect(d.logoFiles()).toHaveLength(1);
+  });
+
   it("answers a miss and keeps nothing when the files fail", async () => {
     const fail = () => Promise.reject(new Error("disk"));
     const store = createLogoStore(
@@ -135,6 +171,38 @@ describe("the guide's logos over the disk", () => {
         userId: { value: "u1" },
       }) as unknown as Session,
   };
+
+  it("does not write a logo that arrives after a sign-out or a switch of account", async () => {
+    for (const next of [null, "u2"]) {
+      let user: string | null = "u1";
+      let answer: () => void = () => undefined;
+      const server = {
+        logo: () =>
+          new Promise((resolve) => {
+            answer = () => resolve(ok(PNG));
+          }),
+      } as unknown as Pick<MediaServer, "logo">;
+      const put = jest.fn(async () => undefined);
+      const store = {
+        get: async () => null,
+        put,
+        clear: async () => undefined,
+      };
+      const current = () =>
+        user === null
+          ? null
+          : ({
+              server: { id: { value: "srv" } },
+              userId: { value: user },
+            } as unknown as Session);
+      const loading = createGuideLogos(server, { current }, store).load(logo);
+      await new Promise((r) => setTimeout(r, 0));
+      user = next;
+      answer();
+      await loading;
+      expect(put).not.toHaveBeenCalled();
+    }
+  });
 
   it("a later start draws from the disk with no request, and asks again for a file that no longer draws", async () => {
     const d = disk();

@@ -3,7 +3,7 @@
 import { PersistedDays } from "@stationbreak/core";
 import { createLogoStore, type LogoStore } from "../guide/logoStore";
 import { slottedFileKeyValueStore } from "../kids/slottedFileStore";
-import { findFilePort } from "../platform/filePort";
+import { DATA_DIR, findFilePort } from "../platform/filePort";
 import { LineupFileStore } from "./lineupFileStore";
 import { LineupKeeper } from "./lineupKeeper";
 import { APP_VERSION } from "../session/client";
@@ -44,7 +44,17 @@ export function deviceLogos(): LogoStore | null {
   if (keptLogos !== undefined) return keptLogos;
   const files = findFilePort();
   keptLogos =
-    files === null ? null : createLogoStore(slottedFileKeyValueStore(files));
+    files === null
+      ? null
+      : createLogoStore(
+          slottedFileKeyValueStore(files),
+          undefined,
+          // A slot file is `<key>.ks0` or `.ks1`; the store takes only the logo keys from these.
+          async () =>
+            ((await files.list?.(DATA_DIR)) ?? []).map((entry) =>
+              entry.slice(entry.lastIndexOf("/") + 1).replace(/\.ks[01]$/, ""),
+            ),
+        );
   return keptLogos;
 }
 

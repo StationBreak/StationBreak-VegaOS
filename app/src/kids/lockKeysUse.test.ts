@@ -65,6 +65,11 @@ describe("MUST 2: only the lock's store names its keys, and nothing can wipe the
       ),
     ).toEqual([]);
   });
+  it("one directory listing exists, for the logos' own sweep", () => {
+    // lineup/deviceLineups.ts lists `/data` for logo keys only; guide/logoStore.ts removes none but `stationbreak.logo.v1.*`.
+    expect(using(/getEntries/)).toEqual(["app/src/platform/filePort.ts"]);
+    expect(using(/\.list\?\.\(/)).toEqual(["app/src/lineup/deviceLineups.ts"]);
+  });
   it("a file is removed only by the file port, and a key only by the call sites that name their own key", () => {
     // A file is removed through the file port only (`fs.removeFile` in filePort.ts), and the FilePort's `remove` is called by these files
     // and no others: each names its own paths (the session slots, the plain store's `.kv` files, the lock's `.ks0` / `.ks1` slots).
@@ -104,8 +109,8 @@ describe("MUST 2: only the lock's store names its keys, and nothing can wipe the
       "app/src/channels/choicesStore.ts: key",
       // The guide's logos (`stationbreak.logo.v1.*` and their index).
       "app/src/guide/logoStore.ts: INDEX",
-      "app/src/guide/logoStore.ts: PREFIX + name",
       "app/src/guide/logoStore.ts: PREFIX + oldest",
+      "app/src/guide/logoStore.ts: key",
       "app/src/keystore/cryptoFileStore.ts: storageKey",
       "app/src/keystore/debugProbe.ts: PROBE_KEY",
       "app/src/keystore/index.ts: storageKey",

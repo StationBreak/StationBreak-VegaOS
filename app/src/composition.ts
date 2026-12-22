@@ -24,7 +24,8 @@ import { GuideThemeSetting } from "./layout/guideTheme";
 import { ChannelChangeSetting } from "./layout/channelChange";
 import { ScreenFitSetting } from "./layout/screenFit";
 import { ServerSetting } from "./storage/serverSetting";
-import { deviceLibraryCache } from "./lineup/deviceLineups";
+import { deviceLibraryCache, deviceLogos } from "./lineup/deviceLineups";
+import { tellingNoStoredSession } from "./session/noStoredSession";
 import { revokeStoredSession } from "./session/revokeStored";
 import { LastChannelStore } from "./live/lastChannel";
 import { DEVICE_STORE, type KeyValueStore } from "./storage/deviceStore";
@@ -72,19 +73,25 @@ export function createAppServices(
     new StoredDeviceIdProvider(deviceIdStore(kv)),
   );
   const holder = new SessionHolder();
+  const sessionStore = createSessionStore(native, kv, {
+    // Looked for when the first decision needs them, not at startup (keystore/index.ts).
+    cryptoFile:
+      overrides.cryptoFile === undefined
+        ? findCryptoPorts
+        : () => overrides.cryptoFile ?? null,
+    // A crypto-file session found beside another one is revoked, then deleted (design §4b): the same two calls as
+    // `SessionService.revokeStored`. Best effort; the stored text and the token are never logged.
+    onOrphan: async (value) => {
+      const stored = decodeStoredSession(value);
+      if (stored !== null) await revokeStoredSession(media, stored);
+    },
+  });
   const repository = new SessionRepository(
-    createSessionStore(native, kv, {
-      // Looked for when the first decision needs them, not at startup (keystore/index.ts).
-      cryptoFile:
-        overrides.cryptoFile === undefined
-          ? findCryptoPorts
-          : () => overrides.cryptoFile ?? null,
-      // A crypto-file session found beside another one is revoked, then deleted (design §4b): the same two calls as
-      // `SessionService.revokeStored`. Best effort; the stored text and the token are never logged.
-      onOrphan: async (value) => {
-        const stored = decodeStoredSession(value);
-        if (stored !== null) await revokeStoredSession(media, stored);
-      },
+    // No stored session, confirmed: no logo is kept for anyone.
+    tellingNoStoredSession(sessionStore, () => {
+      deviceLogos()
+        ?.clear()
+        .catch(() => undefined);
     }),
     media,
   );

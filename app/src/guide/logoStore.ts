@@ -4,11 +4,11 @@ import { fnv1a64, type KeyValuePort } from "@stationbreak/core";
 import { base64FromBytes, bytesFromBase64 } from "../keystore/blobCodec";
 
 // The guide's logos kept between starts (Fire `FileLogoStore` under `LogoCache`): 30 MB, the least recently used going first, one
-// account's at a time. Over the two-slot file store the lineup uses (lineup/deviceLineups.ts wires it), so a torn write reads as a miss. The
-// file port cannot list a directory, so an index names what is kept; it is written before a logo and after a removal, so no file
-// is ever left that the index does not name. File names and the account in the index are hashes: no address, user or item id.
-// Nothing here throws: a read that fails is a miss and a write that fails is not kept.
-// shortcut: an index torn in both slots orphans its files; list the directory (`getEntries`) if a device ever shows that.
+// account's at a time. Over the two-slot file store the lineup uses (lineup/deviceLineups.ts wires it), so a torn write reads as a
+// miss. An index names what is kept; it is written before a logo and after a removal. A power cut can still roll the index back
+// and leave a logo it does not name, so a clear also removes every logo key `listKeys` finds. File names and the account in the
+// index are hashes: no address, user or item id. Nothing here throws: a read that fails is a miss and a write that fails is not
+// kept.
 
 /** Fire `FileLogoStore.DEFAULT_MAX_BYTES`, counted over the stored (base64) text. */
 export const LOGO_STORE_MAX = 30 * 1024 * 1024;
@@ -16,6 +16,7 @@ export const LOGO_STORE_MAX = 30 * 1024 * 1024;
 const INDEX = "stationbreak.logos.v1";
 const PREFIX = "stationbreak.logo.v1.";
 const NAME = /^[0-9a-f]{16}$/;
+const LOGO_KEY = /^stationbreak\.logo\.v1\.[0-9a-f]{16}$/;
 
 interface Index {
   readonly account: string;
@@ -52,6 +53,8 @@ function parseIndex(text: string | null): Index | null {
 export function createLogoStore(
   kv: KeyValuePort,
   maxSize: number = LOGO_STORE_MAX,
+  /** The keys on the device, for the logos the index has lost. */
+  listKeys: () => Promise<string[]> = async () => [],
 ): LogoStore {
   // One call at a time, so a sign-out's clear cannot interleave with a write (Fire's serial `disk` dispatcher).
   let tail: Promise<unknown> = Promise.resolve();
@@ -64,18 +67,28 @@ export function createLogoStore(
     parseIndex(await kv.getItem(INDEX));
   const writeIndex = (index: Index): Promise<void> =>
     kv.setItem(INDEX, JSON.stringify(index));
-  const removeAll = async (): Promise<void> => {
-    const index = await readIndex();
-    for (const [name] of index?.entries ?? []) {
-      await kv.removeItem(PREFIX + name);
+  // Every logo the index names or the device lists. Each removal is tried; with any failed the index stays, for the next try.
+  const removeAll = async (): Promise<boolean> => {
+    const index = await readIndex().catch(() => null);
+    const listed = await listKeys().catch(() => []);
+    const keys = new Set([
+      ...(index?.entries ?? []).map(([name]) => PREFIX + name),
+      ...listed.filter((key) => LOGO_KEY.test(key)),
+    ]);
+    let all = true;
+    for (const key of keys) {
+      await kv.removeItem(key).catch(() => {
+        all = false;
+      });
     }
-    await kv.removeItem(INDEX);
+    if (all) await kv.removeItem(INDEX);
+    return all;
   };
-  // The index of `account`: another account's logos are removed first.
+  // The index of `account`: another account's logos are removed first, and until they are nothing of this one is kept.
   const indexFor = async (account: string): Promise<Index> => {
     const index = await readIndex();
     if (index?.account === account) return index;
-    if (index !== null) await removeAll();
+    if (index !== null && !(await removeAll())) throw new Error("not removed");
     return { account, entries: [] };
   };
 
@@ -112,6 +125,9 @@ export function createLogoStore(
         await writeIndex({ account: index.account, entries });
         await kv.setItem(PREFIX + name, text);
       }, undefined),
-    clear: () => inOrder(removeAll, undefined),
+    clear: () =>
+      inOrder(async () => {
+        await removeAll();
+      }, undefined),
   };
 }
