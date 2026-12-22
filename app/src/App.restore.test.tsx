@@ -3005,6 +3005,44 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    it.each([
+      [
+        "a newer edit",
+        async () => {
+          await act(async () =>
+            mockChannels.props?.onReplanning?.(new Promise(() => undefined)),
+          );
+        },
+      ],
+      [
+        "a sign-out",
+        async () => {
+          await act(async () => mockLive.props?.onSignOut?.());
+        },
+      ],
+    ])(
+      "an edit's lineup that lands after %s is not shown",
+      async (_, newer) => {
+        held();
+        mockStored.answer = STORED_RUN;
+        const tree = await mount(<App />);
+        await settle();
+        await act(async () => mockLive.props?.onChannels?.());
+        let land: (run: unknown) => void = () => undefined;
+        await act(async () =>
+          mockChannels.props?.onReplanning?.(
+            new Promise<unknown>((resolve) => (land = resolve)),
+          ),
+        );
+        await newer();
+        const stale = { ...STORED_RUN, nowMs: 3n };
+        await act(async () => land(stale));
+        expect(mockLive.props?.run).not.toBe(stale);
+        expect(mockChannels.props?.run).not.toBe(stale);
+        act(() => tree.unmount());
+      },
+    );
+
     it("a fetch that fails (offline) keeps playing from the stored data and shows no error", async () => {
       held();
       mockStored.answer = STORED_RUN;
