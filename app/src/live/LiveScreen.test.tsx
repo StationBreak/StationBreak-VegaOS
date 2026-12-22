@@ -3840,7 +3840,7 @@ describe("LiveScreen", () => {
       expect(shown()).toContain("CHANNEL 1 RETURNS AT ");
     });
 
-    it("a block that ends into a slate shows its card and no banner", async () => {
+    it("a block that ends into a slate shows its card with the card's banner, not a NOW banner", async () => {
       const { source, pending } = fakePlayback();
       mount(source);
       await act(async () => pending[0].answer(TARGET));
@@ -3851,7 +3851,12 @@ describe("LiveScreen", () => {
       });
       expect(shown()).toContain("GONE TO BED");
       act(() => controller().deps.onPlaying());
-      expect(shown()).not.toContain("Channel 1");
+      act(() => {
+        jest.advanceTimersByTime(3 * BANNER_MS);
+      });
+      // Nothing named follows here, so the banner is the channel's (Fire `CardBanner`).
+      expect(shown()).toContain("Channel 1");
+      expect(shown()).not.toMatch(/\bNOW\b/);
     });
 
     it("the switch off (nowBannerAtBlockStart: false) shows nothing, as before", async () => {
@@ -4406,6 +4411,21 @@ describe("LiveScreen", () => {
       // The slate ends at minute 90 and b starts on its own: its tune is not announced as "up next".
       await wait(20 * MIN - 3 * BANNER_MS + 1);
       expect(shown()).not.toContain("UP NEXT");
+    });
+
+    it("a slate's banner is back after the guide closes over its card (Fire CardBanner)", async () => {
+      open(70, [
+        [0, 60, "a", 0],
+        [60, 90, null],
+        [90, 24 * 60, "b", 0],
+      ]);
+      const guideKey = () =>
+        act(() => mockKeyHandler?.({ eventType: "guide", eventKeyAction: 0 }));
+      guideKey();
+      expect(shown()).not.toContain("UP NEXT");
+      await wait(2 * BANNER_MS);
+      guideKey();
+      expect(shown()).toContain("UP NEXT");
     });
 
     it("with nothing coming up the slate's banner names the channel only", async () => {

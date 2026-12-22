@@ -294,6 +294,8 @@ type Status =
       readonly spoken?: string;
       /** The Fire's station card for it (Stan, headline, status, detail), full screen; none for a card the Fire has no screen for. */
       readonly station?: StationSpec;
+      /** A station card's own banner (Fire `CardBanner`: what comes next, else the channel), drawn for as long as the card is. */
+      readonly banner?: Banner | null;
     };
 
 const CARD_TEXT = {
@@ -895,22 +897,6 @@ export function LiveScreen(props: LiveScreenProps) {
   useEffect(() => {
     if (status.kind === "card" && bannerWaiting.current) armBanner();
   }, [status.kind, armBanner]);
-  // A slate's "Up next" banner stays with its card (Fire `CardBanner`) and leaves with it, unless another banner has replaced it.
-  const slateNext =
-    status.kind === "card" &&
-    status.station !== undefined &&
-    banner?.label === "upNext" &&
-    banner.row === null;
-  const heldBySlate = useRef(false);
-  useEffect(() => {
-    if (slateNext) {
-      if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
-      heldBySlate.current = true;
-    } else if (heldBySlate.current && status.kind !== "card") {
-      heldBySlate.current = false;
-      if (banner?.label === "upNext") clearBanner();
-    }
-  }, [slateNext, status.kind, banner, clearBanner]);
   useEffect(
     () => () => {
       if (entryTimer.current !== null) clearTimeout(entryTimer.current);
@@ -997,7 +983,9 @@ export function LiveScreen(props: LiveScreenProps) {
     latest.current.playback.release?.();
     // The transport is gone, so nothing recomputes its line: a "Paused" or "behind" label would stay over the card (the slate branch clears it too).
     setTransportLine("");
-    setStatus(identOf(air));
+    // The banner of what was playing is not the card's.
+    if (bannerRef.current?.channel === air.channel) clearBanner();
+    setStatus(cardFor(identOf(air), air));
   };
 
   // Ends the tune the screen is on: nothing more is started or fed from it. The one copy of that teardown, used when the
@@ -1156,16 +1144,15 @@ export function LiveScreen(props: LiveScreenProps) {
   const seriesTitle = props.bannerSeriesTitle ?? BANNER_SERIES_TITLE;
   const timeLine = props.bannerTimeLine ?? BANNER_TIME_LINE;
   const fireSlot = props.bannerSlotLikeFire ?? BANNER_SLOT_LIKE_FIRE;
-  const showBanner = useCallback(
+  const bannerOf = useCallback(
     (
       air: OnAir,
-      untilPicture = false,
       tuning = false,
       dead = false,
       joinedAt: number | null = null,
-    ) => {
+    ): Banner | null => {
       // A channel the lock refuses never shows its name or title.
-      if (!airAllowed(air)) return;
+      if (!airAllowed(air)) return null;
       const { describe } = latest.current;
       const nameOf = (a: OnAir | null) => {
         const i = a?.kind === "program" ? describe(a.itemId) : null;
@@ -1231,7 +1218,7 @@ export function LiveScreen(props: LiveScreenProps) {
       const channelOf = rawDaysRef.current.find(
         (d) => d.channel.id.value === air.channelId,
       )?.channel;
-      setBanner({
+      return {
         channel: air.channel,
         name: air.name,
         title,
@@ -1243,14 +1230,41 @@ export function LiveScreen(props: LiveScreenProps) {
         label,
         next,
         row: null,
-      });
+      };
+    },
+    [seriesTitle, timeLine, fireSlot, airAllowed, vnow, followsOf],
+  );
+
+  // A station card for `air` with its banner: a slate or a gap is what `bannerOf` says of it; a programme that cannot play, or that ended
+  // early, is what comes next (Fire `deadItem`, `holdIdent`).
+  const cardFor = useCallback(
+    (card: Status, air: OnAir): Status =>
+      card.kind === "card"
+        ? {
+            ...card,
+            banner: bannerOf(air, false, air.kind === "program"),
+          }
+        : card,
+    [bannerOf],
+  );
+
+  const showBanner = useCallback(
+    (
+      air: OnAir,
+      untilPicture = false,
+      tuning = false,
+      joinedAt: number | null = null,
+    ) => {
+      const made = bannerOf(air, tuning, false, joinedAt);
+      if (made === null) return;
+      setBanner(made);
       rowFocus.current = null;
       // A channel change's banner stays over the snow and lingers from the picture (`armBanner`), as the Fire's does.
       if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
       bannerWaiting.current = untilPicture;
       if (!untilPicture) armBanner();
     },
-    [armBanner, seriesTitle, timeLine, fireSlot, airAllowed, vnow, followsOf],
+    [armBanner, bannerOf],
   );
 
   // Describes `air`'s item from `offsetMs` and starts the player on it. Used by a tune and by a seek: `token` tells a
@@ -1497,7 +1511,7 @@ export function LiveScreen(props: LiveScreenProps) {
         // Nothing plays here, so the source frees what it holds elsewhere (the last stream's transcode) and overtakes a
         // describe in flight.
         latest.current.playback.release?.();
-        setStatus(identOf(air));
+        setStatus(cardFor(identOf(air), air));
       } else {
         airing.current = { channel: number, blockStartMs: air.blockStartMs };
         onAirNow.current = air;
@@ -1569,6 +1583,7 @@ export function LiveScreen(props: LiveScreenProps) {
     [
       showBanner,
       identOf,
+      cardFor,
       refreshDays,
       startAt,
       endAir,
@@ -1688,7 +1703,7 @@ export function LiveScreen(props: LiveScreenProps) {
       switchToken.current = tuneToken.current;
       // The tune banner says what is being switched, over the snow, and the Select banner reopens on the chip at the picture.
       if (air !== null) {
-        showBanner(air, true, false, false, at);
+        showBanner(air, true, false, at);
         setBanner((b) => (b === null ? b : { ...b, label }));
       }
       const kept = new Promise<boolean>((resolve) => {
@@ -2084,7 +2099,7 @@ export function LiveScreen(props: LiveScreenProps) {
       fill.current = null;
       endAir();
       latest.current.playback.release?.();
-      setStatus(identOf(f.dead));
+      setStatus(cardFor(identOf(f.dead), f.dead));
       return "ident";
     }
     const { piece, positionMs } = step;
@@ -2119,7 +2134,7 @@ export function LiveScreen(props: LiveScreenProps) {
       }
     }, piece.endMs - at);
     return "play";
-  }, [vnow, endAir, identOf, showBanner, startAt]);
+  }, [vnow, endAir, identOf, cardFor, showBanner, startAt]);
   fillStepRef.current = fillStep;
 
   // A tune is dead (Fire `deadItem`, and `fillIn` when a stand-in is): after the slate's hold, move on to the next show when 30 minutes or
@@ -2137,7 +2152,10 @@ export function LiveScreen(props: LiveScreenProps) {
     }
     cancelDead();
     // The slate's hold shows the card for what comes next (Fire `deadItem`: `TechnicalDifficulties(upNext(onAir))`).
-    if (air.blockEndMs > vnow()) showBanner(air, false, false, true);
+    if (air.blockEndMs > vnow()) {
+      if (bannerRef.current?.channel === air.channel) clearBanner();
+      setStatus((s) => cardFor(s, air));
+    }
     afterDeadItem(
       air.blockEndMs - vnow(),
       (ms) =>
@@ -3089,6 +3107,10 @@ export function LiveScreen(props: LiveScreenProps) {
     [askToSignOut, armDoor, onChannels],
   );
 
+  // A card's own banner stays under any banner shown over it, and is back when that one has gone.
+  const drawnBanner =
+    banner ?? (status.kind === "card" ? (status.banner ?? null) : null);
+
   return (
     <View
       style={[
@@ -3156,7 +3178,7 @@ export function LiveScreen(props: LiveScreenProps) {
       {status.kind === "card" && !guideOpen && status.station !== undefined && (
         <StationCard
           spec={status.station}
-          bannerShown={banner !== null && entry === null}
+          bannerShown={drawnBanner !== null && entry === null}
         />
       )}
       {status.kind === "card" && !guideOpen && status.station === undefined && (
@@ -3180,11 +3202,11 @@ export function LiveScreen(props: LiveScreenProps) {
           </View>
         </View>
       )}
-      {banner !== null && entry === null && !guideOpen && (
+      {drawnBanner !== null && entry === null && !guideOpen && (
         <TuneBanner
-          banner={banner}
+          banner={drawnBanner}
           nowMs={vnow()}
-          row={rowViewOf(transport.current?.behind === true, banner.row)}
+          row={rowViewOf(transport.current?.behind === true, drawnBanner.row)}
         />
       )}
       {!guideOpen && (
