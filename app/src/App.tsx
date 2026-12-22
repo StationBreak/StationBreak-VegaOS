@@ -1017,6 +1017,10 @@ const AppScreens = ({
     );
   };
 
+  // The last lineup that fetch swapped in, and the one it replaced.
+  const refreshSwap = useRef<{ from: LineupResult; to: LineupResult } | null>(
+    null,
+  );
   // The fetch behind a launch from stored data. It stores the new lineup and library itself; here the result only replaces the lineup in
   // use. It never shows an error: offline, or any failure, keeps what plays (only a refused token signs out, as any load does). The swap
   // changes `run` under a live screen that keeps its key, so nothing is retuned: the programme on air plays on from the days it was
@@ -1049,6 +1053,7 @@ const AppScreens = ({
           now.view === "live" &&
           now.run === shown
         ) {
+          refreshSwap.current = { from: shown, to: fresh };
           setScreen({
             ...now,
             run: fresh,
@@ -1325,17 +1330,21 @@ const AppScreens = ({
                 store={choicesKeeperFor(run, holder)}
                 mustStore={run.source === "server"}
                 // A replan runs behind the live screen, which keeps playing: when it lands the lineup is swapped in (no re-key), unless the
-                // viewer has moved on from the lineup it was made from (Channels, still or again open, gets it too).
+                // viewer has moved on from the lineup it was made from (Channels, still or again open, gets it too). The fetch behind the
+                // launch is not the viewer moving on: an edit with nothing newer is shown over the lineup that fetch swapped in.
                 onReplanning={(replanning) => {
                   // It also overtakes an update still out, which planned without the change.
-                  newestBuild.current++;
+                  const mine = ++newestBuild.current;
                   alsoChanging(replanning.catch(() => undefined));
                   replanning.then(
                     (fresh) => {
                       setScreen((now) =>
                         now.kind === "channels" &&
                         (now.view === "live" || now.view === "manage") &&
-                        now.run === run
+                        (now.run === run ||
+                          (newestBuild.current === mine &&
+                            refreshSwap.current?.from === run &&
+                            refreshSwap.current.to === now.run))
                           ? {
                               ...now,
                               run: fresh,

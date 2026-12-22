@@ -2981,6 +2981,56 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    it("a channel edit is shown when the fetch behind the launch swaps its lineup in first", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await act(async () => mockLive.props?.onChannels?.());
+      let land: (run: unknown) => void = () => undefined;
+      const replanning = new Promise<unknown>((resolve) => (land = resolve));
+      await act(async () => {
+        mockChannels.props?.onReplanning?.(replanning);
+        mockChannels.props?.onDone?.(mockChannels.props.run, null);
+      });
+      await behind();
+      await act(async () => {
+        mockLoads[0].settle({ kind: "ok", value: FRESH_RUN });
+      });
+      expect(mockLive.props?.run).toBe(FRESH_RUN);
+      const edited = { ...FRESH_RUN, nowMs: 3n };
+      await act(async () => land(edited));
+      expect(mockLive.props?.run).toBe(edited);
+      expect(mockLive.mounts).toBe(1);
+      act(() => tree.unmount());
+    });
+
+    it("an older edit's lineup is not shown over the fetched one once a newer edit is made", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await act(async () => mockLive.props?.onChannels?.());
+      let land: (run: unknown) => void = () => undefined;
+      await act(async () => {
+        mockChannels.props?.onReplanning?.(
+          new Promise<unknown>((resolve) => (land = resolve)),
+        );
+        mockChannels.props?.onDone?.(mockChannels.props.run, null);
+      });
+      await behind();
+      await act(async () => {
+        mockLoads[0].settle({ kind: "ok", value: FRESH_RUN });
+      });
+      await act(async () => mockLive.props?.onChannels?.());
+      await act(async () =>
+        mockChannels.props?.onReplanning?.(new Promise(() => undefined)),
+      );
+      await act(async () => land({ ...STORED_RUN, nowMs: 3n }));
+      expect(mockChannels.props?.run).toBe(FRESH_RUN);
+      act(() => tree.unmount());
+    });
+
     it("a fetch that fails (offline) keeps playing from the stored data and shows no error", async () => {
       held();
       mockStored.answer = STORED_RUN;
