@@ -2307,19 +2307,19 @@ export function LiveScreen(props: LiveScreenProps) {
       const positionMs = controller.current?.positionMs() ?? null;
       switch (command) {
         case "toggle":
-          applyTransport(t.toggle(now, positionMs));
+          applyTransport(t.toggle(vnow(), positionMs));
           break;
         case "play":
-          applyTransport(t.play(now, positionMs));
+          applyTransport(t.play(vnow(), positionMs));
           break;
         case "pause":
-          applyTransport(t.pause(now, positionMs));
+          applyTransport(t.pause(vnow(), positionMs));
           break;
         case "ahead":
         case "back":
           applyTransport([
-            ...t.stepKey(command, now, positionMs, false),
-            ...t.stepReleased(now),
+            ...t.stepKey(command, vnow(), positionMs, false),
+            ...t.stepReleased(vnow()),
           ]);
           break;
       }
@@ -2728,7 +2728,7 @@ export function LiveScreen(props: LiveScreenProps) {
         (key === "stepBack" || key === "stepAhead") &&
         transport.current !== null
       ) {
-        applyTransport(transport.current.stepReleased(now));
+        applyTransport(transport.current.stepReleased(vnow()));
       }
       return;
     }
@@ -2743,7 +2743,7 @@ export function LiveScreen(props: LiveScreenProps) {
       applyTransport(
         transport.current.stepKey(
           key === "stepBack" ? "back" : "ahead",
-          now,
+          vnow(),
           positionMs,
           repeat,
         ),
@@ -2753,10 +2753,10 @@ export function LiveScreen(props: LiveScreenProps) {
         const t = transport.current;
         applyTransport(
           key === "play"
-            ? t.play(now, positionMs)
+            ? t.play(vnow(), positionMs)
             : key === "pause"
-              ? t.pause(now, positionMs)
-              : t.toggle(now, positionMs),
+              ? t.pause(vnow(), positionMs)
+              : t.toggle(vnow(), positionMs),
         );
       }
     } else {

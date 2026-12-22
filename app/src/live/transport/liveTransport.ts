@@ -56,7 +56,7 @@ export class LiveTransport {
   // The strip while playing behind goes this long after Play or a step (Fire `bannerLinger`, `BehindPlay.show`).
   private shownUntilMs = 0;
 
-  // When the pending steps were last pressed: their words hold the offset as of then (Fire `scrubAtMs`).
+  // When the first of the pending steps was pressed: their words hold the offset as of then (Fire `scrubAtMs`).
   private steppedAtMs = 0;
 
   constructor(
@@ -141,8 +141,8 @@ export class LiveTransport {
     }
     this.clockMs = nowMs;
     if (!this.settle.key(repeat, nowMs)) return [];
-    this.steppedAtMs = nowMs;
     const pending = this.settle.target;
+    if (pending === null) this.steppedAtMs = nowMs;
     const fromMs =
       pending !== null ? pending.toMs : this.mediaAt(nowMs, playerMs);
     const liveMs = TransportMath.liveMs(this.block, nowMs);

@@ -4194,6 +4194,18 @@ describe("LiveScreen", () => {
       expect(pending[2].offsetMs).toBe(0);
     });
 
+    it("on a sitting that runs ahead of the clock, the strip counts from the sitting's time", async () => {
+      const { pending } = open(40);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      press("playpause");
+      await wait(60_000);
+      press("playpause");
+      expect(shown()).toContain("1 minute behind");
+    });
+
     it("with more than 30 min left: a stand-in joins at the clock's place in the dead block", async () => {
       const { pending } = open(10);
       await kill(pending);

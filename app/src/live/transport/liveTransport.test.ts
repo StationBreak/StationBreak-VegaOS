@@ -87,9 +87,9 @@ describe("LiveTransport", () => {
     const t = new LiveTransport(block());
     t.stepKey("back", now, 20 * MIN);
     expect(t.line(now, 20 * MIN)).toBe("10 seconds behind");
-    t.stepKey("back", now + 100, 20 * MIN);
-    // As of the last press: 20 s back plus the 0.1 s the schedule has run.
-    expect(t.line(now + 300, 20 * MIN)).toBe("20 seconds behind");
+    t.stepKey("back", now + 900, 20 * MIN);
+    // As of the first press, however long the later ones take.
+    expect(t.line(now + 900, 20 * MIN)).toBe("20 seconds behind");
   });
 
   it("adds two back presses into one seek on release, and stops at the in-point", () => {
