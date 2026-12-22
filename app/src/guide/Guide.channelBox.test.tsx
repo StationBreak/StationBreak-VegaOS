@@ -3,10 +3,13 @@ import React from "react";
 import * as ReactNative from "react-native";
 import { Image, StyleSheet } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { StarterCatalog } from "@stationbreak/core";
+import { tagLineOf } from "./channelBox";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import { BandFlag } from "../layout/BandFlag";
 import { Guide } from "./Guide";
+import { TagRow } from "./TagRow";
 
 // The channel box's identity block (Fire `IdentityBlock`, GuideChannelPanel.kt). Synthetic channel.
 
@@ -27,16 +30,12 @@ jest.mock("../debugTrace", () => ({
 }));
 
 /** The guide with the focus on the channel column. */
-function onChannel(): ReactTestRenderer {
+function onChannel(
+  source: unknown = { kind: "starter", recipeKey: "little-farm" },
+): ReactTestRenderer {
   const base = dayOf(40, [[0, 60, "a", 0]]);
   const days = [
-    {
-      ...base,
-      channel: {
-        ...base.channel,
-        source: { kind: "starter", recipeKey: "little-farm" },
-      },
-    },
+    { ...base, channel: { ...base.channel, source } },
   ] as unknown as React.ComponentProps<typeof Guide>["days"];
   let tree!: ReactTestRenderer;
   act(() => {
@@ -94,6 +93,55 @@ describe("Guide channel box identity", () => {
       "KIDS · 34-66",
       "Channel 40",
     ]);
+    const nodes = box.findAll(() => true);
+    expect(nodes.indexOf(mark)).toBeLessThan(
+      nodes.findIndex((n) => n.children.join("") === "CHANNEL 40"),
+    );
+  });
+
+  it("falls back to the channel's initials in the large box when it has no mark", () => {
+    const box = onChannel({ kind: "custom" }).root.find(
+      (n) =>
+        n.props.testID === "channel-identity" && n.type === ReactNative.View,
+    );
+    expect(box.findAllByType(Image)).toHaveLength(0);
+    const mark = box.find((n) => n.props.box !== undefined);
+    expect(mark.props.box).toEqual({ width: 200, height: 112 });
+    expect(mark.props.initials).toBe("C4");
+    expect(
+      mark
+        .findAll((n) => (n.type as unknown) === "Text")
+        .map((n) => n.children.join("")),
+    ).toEqual(["C4"]);
+  });
+
+  it("draws the channel's tags through TagRow", () => {
+    const row = onChannel().root.findByType(TagRow);
+    expect(row.props.tags).toEqual([
+      { kind: "plain", text: expect.stringMatching(/^KIDS/) },
+      { kind: "plain", text: "BUILT-IN" },
+    ]);
+  });
+
+  it("sizes the tag line at Fire's 13 sp on 15, and On now / Next at 11 sp", () => {
+    const tree = onChannel();
+    const little = StarterCatalog.recipes.find((r) => r.key === "little-farm");
+    const tagLine = tagLineOf({
+      kind: "starter",
+      kid: true,
+      ceiling: null,
+      personality: little?.personality ?? null,
+    });
+    const style = textStyle(tree, tagLine?.text ?? "");
+    expect(style.fontSize).toBe(26);
+    expect(style.lineHeight).toBe(30);
+    const onNow = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .filter((n) => /^On now: | min left/.test(n.children.join("")));
+    expect(onNow).toHaveLength(2);
+    for (const part of onNow) {
+      expect(StyleSheet.flatten(part.props.style).fontSize).toBe(22);
+    }
   });
 
   it("sizes the words as Fire's 11, 20 and 10 sp", () => {
