@@ -3184,6 +3184,18 @@ describe("LiveScreen", () => {
       return { pending };
     };
 
+    it("a seek turns the strip's arc until its picture is up", async () => {
+      const { pending } = await playing();
+      expect(shown()).not.toContain("Seeking");
+      press("rewind");
+      settle();
+      expect(shown()).toContain("Seeking");
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      settle();
+      expect(shown()).not.toContain("Seeking");
+    });
+
     it("OK plays a paused picture, and shows no banner of its own", async () => {
       await playing();
       press("playpause");
@@ -8164,6 +8176,13 @@ describe("LiveScreen", () => {
         expect(labelNow()).toBe("NOW");
         expect(chosen.keep).toHaveBeenCalledTimes(1);
         expect(chosen.revert).not.toHaveBeenCalled();
+      });
+
+      it("a track switch is no seek: the strip shows no arc", async () => {
+        await open();
+        choose(0, 1);
+        expect(labelNow()).toBe("SWITCHING AUDIO");
+        expect(shown()).not.toContain("Seeking");
       });
 
       it("the Switching banner says how far in the switch was made, as well as the minutes left (Fire retuneAt: joined at the place)", async () => {

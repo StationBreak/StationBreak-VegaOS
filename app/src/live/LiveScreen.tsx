@@ -536,6 +536,8 @@ export function LiveScreen(props: LiveScreenProps) {
   // A seek the transport made that has not landed yet: where it was aimed. Reported to the reporter when the new picture
   // plays (#87).
   const pendingSeek = useRef<number | null>(null);
+  // The tune of a track switch's describe: it seeks to the place the viewer is at, which is not the viewer's seek (Fire retunes there).
+  const switchToken = useRef(0);
   // The token of the tune that started the player now playing: a player's failure is the current tune's only while it still
   // equals `tuneToken`.
   const playerToken = useRef(-1);
@@ -1661,6 +1663,7 @@ export function LiveScreen(props: LiveScreenProps) {
       const { chip, label } = switchOf(choice.kind);
       const air = onAirNow.current;
       applyTransport([{ kind: "seek", toMs: at }]);
+      switchToken.current = tuneToken.current;
       // The tune banner says what is being switched, over the snow, and the Select banner reopens on the chip at the picture.
       if (air !== null) {
         showBanner(air, true, false, false, at);
@@ -1954,6 +1957,7 @@ export function LiveScreen(props: LiveScreenProps) {
     controller.current?.stop();
     applyTransport([{ kind: "seek", toMs: sw.atMs }]);
     sw.token = tuneToken.current;
+    switchToken.current = tuneToken.current;
     return true;
   };
 
@@ -3164,7 +3168,10 @@ export function LiveScreen(props: LiveScreenProps) {
       {!guideOpen && (
         <TransportStrip
           line={transportLine}
-          seeking={pendingSeek.current !== null}
+          seeking={
+            pendingSeek.current !== null &&
+            switchToken.current !== tuneToken.current
+          }
         />
       )}
       {testStream === true && !guideOpen && (
