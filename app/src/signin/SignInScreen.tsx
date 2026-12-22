@@ -358,6 +358,7 @@ export const SignInScreen = ({
                 hint={SIGNIN_TEXT.usernameHint}
                 value={username}
                 onChangeText={(text) => {
+                  if (text === username) return;
                   onNoticeDone?.();
                   setUsername(text);
                 }}
@@ -375,6 +376,7 @@ export const SignInScreen = ({
                     value={password}
                     inputRef={passwordInput}
                     onChangeText={(text) => {
+                      if (text === password) return;
                       onNoticeDone?.();
                       setPassword(text);
                     }}

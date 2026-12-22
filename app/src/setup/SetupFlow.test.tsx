@@ -5,6 +5,7 @@
 import React from "react";
 import { act } from "react-test-renderer";
 import { serverAddress } from "@stationbreak/core";
+import { SIGN_OUT_NOT_TOLD } from "../live/SignOutQuestion";
 import type { ProbeOutcome } from "../session";
 import { SetupFlow, type SetupStart } from "./SetupFlow";
 import {
@@ -261,6 +262,41 @@ describe("the sign-in screen's notice", () => {
       act(() => tree.unmount());
     },
   );
+
+  it.each(["Username", "Password"])(
+    "stays on a %s change event that changes nothing",
+    async (field) => {
+      const tree = await open();
+      typeInto(tree, field, "");
+      expect(drawn(tree)).toContain(LINE);
+      act(() => tree.unmount());
+    },
+  );
+
+  it("keeps the not-told line through typing, Sign in and Edit address", async () => {
+    const back = captureBack();
+    const { tree } = flow({
+      initialAddress: "media.example",
+      notice: SIGN_OUT_NOT_TOLD,
+    });
+    await settle();
+    typeInto(tree, "Username", "a");
+    typeInto(tree, "Password", "a");
+    await act(async () => {
+      press(tree, "Sign in");
+    });
+    expect(drawn(tree)).toContain(SIGN_OUT_NOT_TOLD);
+    act(() => {
+      back.pressBack();
+    });
+    await act(async () => {
+      press(tree, "Test");
+    });
+    press(tree, "Continue");
+    expect(drawn(tree)).toContain(SIGN_OUT_NOT_TOLD);
+    act(() => tree.unmount());
+    back.restore();
+  });
 
   it("goes on Sign in", async () => {
     const tree = await open();
