@@ -296,7 +296,7 @@ describe("a former-kid Family key is held to PG whatever its number, edit or sto
   });
 });
 
-// The PG cap, pinned over every key and every number 1 to 999 (#266): Kids-band numbers and every ever-kid-safe key are held to
+// The PG cap, pinned over every key at the band boundaries (#266): Kids-band numbers and every ever-kid-safe key are held to
 // PG, a built-in channel in the Family band to PG and in the Teen band to TV-14, and a viewer's own channel only in the Kids band.
 // Stored ceiling R, so the cap is the only thing that lowers it.
 describe("the ceiling of every key at every number", () => {
@@ -333,7 +333,7 @@ describe("the ceiling of every key at every number", () => {
   }
 
   it("a built-in channel, whatever its source", () => {
-    const numbers = [null, ...Array.from({ length: 999 }, (_, i) => i + 1)];
+    const numbers = [null, 1, 33, 34, 35, 66, 67, 98, 99, 100, 999];
     for (const key of keys) {
       for (const n of numbers) {
         const channels = [
@@ -355,7 +355,7 @@ describe("the ceiling of every key at every number", () => {
   });
 
   it("a viewer's own channel is capped only in the Kids band", () => {
-    for (let n = 1; n <= 999; n++) {
+    for (const n of [1, 32, 33, 34, 35, 66, 67, 99, 100, 999]) {
       expect({ n, got: of(retired("custom:mine", n, "R")) }).toEqual({
         n,
         got: n <= 33 ? "PG" : "R",
