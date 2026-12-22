@@ -3078,6 +3078,11 @@ describe("LiveScreen", () => {
       expect(source.release).toHaveBeenCalledTimes(1);
       expect(leave.mock.calls.length).toBe(leaves + 1);
       expect(shown()).toContain("GONE TO BED");
+      // The card's banner outlasts the banner's time (Fire CardBanner).
+      act(() => {
+        jest.advanceTimersByTime(3 * BANNER_MS);
+      });
+      expect(shown()).toContain("Channel 1");
       // A second ended (the on-air state is cleared) does nothing more.
       act(() => ended());
       expect(source.release).toHaveBeenCalledTimes(1);
@@ -4175,6 +4180,14 @@ describe("LiveScreen", () => {
         jest.advanceTimersByTime(ms);
       });
 
+    it("with no stand-in, the dead programme's ident card keeps its UP NEXT banner while it is up (Fire CardBanner)", async () => {
+      const { pending } = open(10, AB, []);
+      await kill(pending);
+      await wait(3 * BANNER_MS);
+      expect(shown()).toContain("UP NEXT");
+      expect(shown()).toContain("Show b");
+    });
+
     it("with 30 min or less left: the slate holds 3 s, then the next show plays from its start", async () => {
       const { pending } = open(40);
       await kill(pending);
@@ -4400,7 +4413,7 @@ describe("LiveScreen", () => {
       expect(shown()).not.toContain("min left");
     });
 
-    it("the slate's UP NEXT banner stays as long as its card, then goes with the banner's time (Fire CardBanner)", async () => {
+    it("the slate's UP NEXT banner stays as long as its card, then goes with the card (Fire CardBanner)", async () => {
       open(70, [
         [0, 60, "a", 0],
         [60, 90, null],

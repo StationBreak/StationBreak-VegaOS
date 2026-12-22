@@ -1169,9 +1169,9 @@ export function LiveScreen(props: LiveScreenProps) {
         air.itemId !== f.dead.itemId
           ? f.dead
           : null;
-      // A slate, or a dead programme's "Technical difficulties" hold (`dead`), with a program coming up is a card for it ("Up next", Fire
+      // A slate or a gap, or a dead programme's "Technical difficulties" hold (`dead`), with a program coming up is a card for it ("Up next", Fire
       // `upNext`): the program's names and slot, none of its minutes. A dead programme with none coming up shows the channel only.
-      const upNext = air.kind === "slate" || dead ? follows(air) : null;
+      const upNext = air.kind !== "program" || dead ? follows(air) : null;
       const shown = upNext ?? (dead ? null : air);
       const label: BannerLabel | null =
         upNext !== null
@@ -1235,8 +1235,8 @@ export function LiveScreen(props: LiveScreenProps) {
     [seriesTitle, timeLine, fireSlot, airAllowed, vnow, followsOf],
   );
 
-  // A station card for `air` with its banner: a slate or a gap is what `bannerOf` says of it; a programme that cannot play, or that ended
-  // early, is what comes next (Fire `deadItem`, `holdIdent`).
+  // A station card for `air` with its banner: what comes next, else the channel, whether it is a slate, a gap, or a programme that cannot
+  // play or ended early (Fire `deadItem`, `holdIdent`).
   const cardFor = useCallback(
     (card: Status, air: OnAir): Status =>
       card.kind === "card"
