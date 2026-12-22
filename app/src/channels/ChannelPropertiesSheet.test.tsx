@@ -5,7 +5,20 @@ import { act, create } from "react-test-renderer";
 import { withTheme } from "../layout/testing";
 import { runEngine } from "../runEngine";
 import { ChannelPropertiesSheet, statusLine } from "./ChannelPropertiesSheet";
+import { ChannelsScreen } from "./ChannelsScreen";
 import { channelsKey, openChannels, type ChannelRow } from "./channelsModel";
+
+const mockKeys: ((event: unknown) => void)[] = [];
+jest.mock(
+  "@amazon-devices/react-native-kepler",
+  () => ({
+    useTVEventHandler: (handler: (event: unknown) => void) => {
+      mockKeys.push(handler);
+    },
+  }),
+  { virtual: true },
+);
+jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
 
 // The channel properties sheet: who the channel is, its status and its actions. Synthetic data.
 
@@ -42,19 +55,25 @@ describe("statusLine (Fire `Status`)", () => {
   const since = new Date(2026, 11, 22, 12).getTime();
 
   it("says since when a channel is on and whether it is in today's guide", () => {
-    expect(statusLine(row({}), since)).toBe(
+    expect(statusLine(row({}), since, false)).toBe(
       "On since Dec 22, 2026  ·  in today's guide",
     );
-    expect(statusLine(row({ reason: "AllExcluded" }), since)).toBe(
+    expect(statusLine(row({ reason: "AllExcluded" }), since, false)).toBe(
       "On since Dec 22, 2026  ·  not in today's guide: Everything that fits is excluded",
+    );
+  });
+
+  it("claims nothing about today's guide for a channel just switched on", () => {
+    expect(statusLine(row({}), since, true)).toBe(
+      "On since Dec 22, 2026  ·  Getting ready",
     );
   });
 
   it("says why a channel is not on, or off", () => {
     expect(
-      statusLine(row({ group: "shelf", shelfReason: "optIn" }), since),
+      statusLine(row({ group: "shelf", shelfReason: "optIn" }), since, false),
     ).toBe("Not switched on  ·  Only on if you switch it on");
-    expect(statusLine(row({ group: "off" }), since)).toBe(
+    expect(statusLine(row({ group: "off" }), since, false)).toBe(
       "Off  ·  you switched it off",
     );
   });
@@ -77,6 +96,7 @@ describe("ChannelPropertiesSheet", () => {
         withTheme(
           <ChannelPropertiesSheet
             screen={screen}
+            planned={CTX.lineup}
             s={(px) => px}
             choiceStyle={() => ({})}
           />,
@@ -93,6 +113,39 @@ describe("ChannelPropertiesSheet", () => {
     expect(texts).toContain("Change number");
     expect(texts).not.toContain("About this channel");
     expect(texts).toContain("BACK  Return to Channels");
+    act(() => tree.unmount());
+  });
+});
+
+describe("the Channels screen", () => {
+  it("opens the sheet when the remote picks About this channel", async () => {
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(
+        withTheme(
+          <ChannelsScreen
+            ctx={CTX}
+            choices={[]}
+            onSave={jest.fn()}
+            onReset={jest.fn()}
+            onHousehold={jest.fn()}
+            onWatch={jest.fn()}
+            onClose={jest.fn()}
+          />,
+          null,
+        ),
+      );
+    });
+    const sheet = () =>
+      tree.root.findAll((n) => n.props.testID === "channel-properties");
+    const press = (eventType: string) =>
+      act(() => mockKeys[mockKeys.length - 1]({ eventType }));
+    press("select");
+    // About is the panel's last choice.
+    for (let i = 0; i < 9; i++) press("down");
+    expect(sheet()).toHaveLength(0);
+    press("select");
+    expect(sheet().length).toBeGreaterThan(0);
     act(() => tree.unmount());
   });
 });

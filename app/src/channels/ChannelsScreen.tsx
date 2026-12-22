@@ -797,6 +797,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
       {screen.about !== null && (
         <ChannelPropertiesSheet
           screen={screen}
+          planned={ctx.lineup}
           s={s}
           choiceStyle={(focused) => focusStyle(palette, s, focused, 6)}
         />

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { StarterCatalog } from "@stationbreak/core";
+import { StarterCatalog, type Lineup } from "@stationbreak/core";
 import React from "react";
 import { StyleSheet, View, type ViewStyle } from "react-native";
 import { channelIdentityOf, channelTagsOf } from "../guide/channelBox";
@@ -47,14 +47,23 @@ function dateText(ms: number): string {
   return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 }
 
-/** The status line: the state, then why (Fire `Status`). */
-export function statusLine(row: ChannelRow, onSinceMs: number): string {
+/**
+ * The status line: the state, then why (Fire `Status`). `gettingReady`: switched on since the screen opened, so no day
+ * is planned for it yet and nothing can be said of today's guide.
+ */
+export function statusLine(
+  row: ChannelRow,
+  onSinceMs: number,
+  gettingReady: boolean,
+): string {
   let parts: readonly string[];
   if (row.group === "on") {
     const why = reasonText(row.reason);
+    const today =
+      why === "" ? "in today's guide" : `not in today's guide: ${why}`;
     parts = [
       `On since ${dateText(onSinceMs)}`,
-      why === "" ? "in today's guide" : `not in today's guide: ${why}`,
+      gettingReady ? "Getting ready" : today,
     ];
   } else if (row.group === "shelf") {
     parts = ["Not switched on", shelfText(row.shelfReason)];
@@ -66,11 +75,13 @@ export function statusLine(row: ChannelRow, onSinceMs: number): string {
 
 export function ChannelPropertiesSheet(props: {
   readonly screen: ChannelsScreen;
+  /** The lineup the screen opened over, the one today's days were planned from. */
+  readonly planned: Lineup;
   readonly s: (px: number) => number;
   /** The ring of a choice, focused or not (the Channels screen's own). */
   readonly choiceStyle: (focused: boolean) => ViewStyle;
 }): React.JSX.Element | null {
-  const { screen, s, choiceStyle } = props;
+  const { screen, planned, s, choiceStyle } = props;
   const colors = useGuideColors();
   const insets = useSafeInsets();
   const channel = screen.lineup.channels.find(
@@ -78,6 +89,9 @@ export function ChannelPropertiesSheet(props: {
   );
   const row = screen.rows[screen.rowIndex.get(screen.about ?? "") ?? -1];
   if (channel === undefined || row === undefined) return null;
+  const wasOn = planned.channels.some(
+    (c) => c.id.value === screen.about && c.state === "on",
+  );
 
   const identity = channelIdentityOf(channel, StarterCatalog);
   // The kind first, then the kids tag (Fire's order here; the guide's channel box has them the other way round).
@@ -161,7 +175,7 @@ export function ChannelPropertiesSheet(props: {
         )}
         <View style={{ flex: 1 }}>
           <Text accessibilityLiveRegion="polite" numberOfLines={3} style={body}>
-            {statusLine(row, Number(channel.onSinceMs))}
+            {statusLine(row, Number(channel.onSinceMs), !wasOn)}
           </Text>
         </View>
         <View style={{ rowGap: s(8) }}>
