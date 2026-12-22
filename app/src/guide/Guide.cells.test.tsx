@@ -239,9 +239,25 @@ describe("the progress line of a cell on now", () => {
       expect(style).toMatchObject({
         position: "absolute",
         height: 3,
-        bottom: -1,
-        left: -1,
+        bottom: 0,
+        left: 0,
       });
+      // A wrapper the cell's outer size, with its corners, clips the line's square ends.
+      const [clip] = hosts(tree, "guide-cell-progress-clip");
+      const cell = cellOf(tree, "Series A");
+      expect(styleOf(clip!)).toEqual({
+        position: "absolute",
+        left: -1,
+        top: -1,
+        width: cell.width,
+        height: cell.height,
+        borderRadius: cell.borderRadius,
+        overflow: "hidden",
+      });
+      expect(cell.borderRadius).toBe(8);
+      expect(
+        clip!.findAll((n) => n.props.testID === "guide-cell-progress"),
+      ).not.toHaveLength(0);
       // The grid is 90 minutes wide and the cell 30, less the 6 px gap.
       const perMinute = ((style.width as number) + 6) / 30;
       const [done] = hosts(tree, "guide-cell-progress-done");

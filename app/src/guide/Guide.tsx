@@ -493,33 +493,47 @@ function CellView(props: {
       )}
       {onAir && (
         // Fire's `drawProgress`: 1.5 dp along the bottom edge, filled to the now line.
+        // Clipped to the card's outer corners here, not by the cell, whose 1 px border would cost the line a row.
         <View
-          testID="guide-cell-progress"
+          testID="guide-cell-progress-clip"
           style={{
             position: "absolute",
             left: -border,
-            bottom: -border,
+            top: -border,
             width,
-            height: s(3),
-            backgroundColor: focused
-              ? palette.focusTrack
-              : palette.progressTrack,
+            height,
+            borderRadius: s(8),
+            overflow: "hidden",
           }}
         >
           <View
-            testID="guide-cell-progress-done"
+            testID="guide-cell-progress"
             style={{
+              position: "absolute",
+              left: 0,
+              bottom: 0,
+              width,
               height: s(3),
-              width: Math.min(
-                width,
-                Math.max(
-                  0,
-                  timeX(nowMs, viewportStartMs, spanMs, gridWidth) - left,
-                ),
-              ),
-              backgroundColor: focused ? palette.focusText : palette.focus,
+              backgroundColor: focused
+                ? palette.focusTrack
+                : palette.progressTrack,
             }}
-          />
+          >
+            <View
+              testID="guide-cell-progress-done"
+              style={{
+                height: s(3),
+                width: Math.min(
+                  width,
+                  Math.max(
+                    0,
+                    timeX(nowMs, viewportStartMs, spanMs, gridWidth) - left,
+                  ),
+                ),
+                backgroundColor: focused ? palette.focusText : palette.focus,
+              }}
+            />
+          </View>
         </View>
       )}
       {!focused && earlier && (
