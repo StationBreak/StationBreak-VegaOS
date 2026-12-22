@@ -35,15 +35,28 @@ jest.mock(
 );
 
 // The list is the library's: here it draws every item through the panel's own `renderItem`, so the rows themselves are looked at.
+const mockScrollToIndex = jest.fn(async (_to: { index: number }) => undefined);
+let mockListProps: {
+  onContentSizeChange?: () => void;
+  onLayout?: (e: unknown) => void;
+} = {};
 jest.mock("@shopify/flash-list", () => {
-  const { Fragment, createElement } = jest.requireActual("react");
+  const { Fragment, createElement, useImperativeHandle } =
+    jest.requireActual("react");
   return {
     FlashList: (props: {
+      ref?: unknown;
+      onContentSizeChange?: () => void;
+      onLayout?: (e: unknown) => void;
       data: readonly unknown[];
       ItemSeparatorComponent?: () => unknown;
       renderItem: (info: { item: unknown; index: number }) => unknown;
-    }) =>
-      createElement(
+    }) => {
+      mockListProps = props;
+      useImperativeHandle(props.ref, () => ({
+        scrollToIndex: mockScrollToIndex,
+      }));
+      return createElement(
         Fragment,
         null,
         props.data.map((item, index) =>
@@ -56,7 +69,8 @@ jest.mock("@shopify/flash-list", () => {
             props.renderItem({ item, index }) as never,
           ),
         ),
-      ),
+      );
+    },
   };
 });
 
@@ -200,6 +214,23 @@ describe("Settings, Libraries", () => {
         flatStyle(n.props.style).height === s(4),
     );
     expect(gaps).toHaveLength(2);
+    act(() => tree.unmount());
+  });
+
+  it("scrolls to the focused row again when the content or the list changes size", async () => {
+    const { element } = setup();
+    const tree = await mount(element);
+    key("down");
+    key("select");
+    const layout = { nativeEvent: { layout: { width: 1, height: 1 } } };
+    for (const resized of [
+      () => mockListProps.onContentSizeChange?.(),
+      () => mockListProps.onLayout?.(layout),
+    ]) {
+      mockScrollToIndex.mockClear();
+      act(resized);
+      expect(mockScrollToIndex.mock.calls.map(([to]) => to.index)).toEqual([1]);
+    }
     act(() => tree.unmount());
   });
 

@@ -2,7 +2,13 @@
 
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import { addBackListener, unlessOpening } from "../stan/openingGate";
-import React, { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { traceFields } from "../debugTrace";
@@ -106,7 +112,8 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
       panelh: Math.round(panel.height),
     });
   }, [state.phase, state.rows.length, state.focus, panel.width, panel.height]);
-  useEffect(() => {
+  // Also run on a size change: a row's "Saving…" line or a header note can push the focused row out without a move.
+  const keepFocus = useCallback(() => {
     if (state.rows.length === 0) return;
     try {
       list.current
@@ -117,9 +124,10 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
         })
         .catch(() => undefined);
     } catch {
-      // Not laid out yet; the next move scrolls to it.
+      // Not laid out yet; the next move or size change scrolls to it.
     }
   }, [state.focus, state.rows.length]);
+  useEffect(keepFocus, [keepFocus]);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
@@ -182,12 +190,14 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
           // The list clips: room at its sides for the focused row's growth, taken back so the rows keep the panel's width.
           style={[styles.list, { marginHorizontal: -s(12) }]}
           contentContainerStyle={{ paddingHorizontal: s(12) }}
-          onLayout={(e) =>
+          onContentSizeChange={keepFocus}
+          onLayout={(e) => {
+            keepFocus();
             traceFields("libraries:list", {
               listw: Math.round(e.nativeEvent.layout.width),
               listh: Math.round(e.nativeEvent.layout.height),
-            })
-          }
+            });
+          }}
         />
       </View>
     </View>
