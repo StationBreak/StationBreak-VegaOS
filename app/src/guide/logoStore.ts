@@ -67,15 +67,19 @@ export function createLogoStore(
     parseIndex(await kv.getItem(INDEX));
   const writeIndex = (index: Index): Promise<void> =>
     kv.setItem(INDEX, JSON.stringify(index));
-  // Every logo the index names or the device lists. Each removal is tried; with any failed the index stays, for the next try.
+  // Every logo the index names or the device lists. Each removal is tried; with any failed, or an index that could not be read,
+  // the index stays, for the next try.
   const removeAll = async (): Promise<boolean> => {
-    const index = await readIndex().catch(() => null);
+    let all = true;
+    const index = await readIndex().catch(() => {
+      all = false;
+      return null;
+    });
     const listed = await listKeys().catch(() => []);
     const keys = new Set([
       ...(index?.entries ?? []).map(([name]) => PREFIX + name),
       ...listed.filter((key) => LOGO_KEY.test(key)),
     ]);
-    let all = true;
     for (const key of keys) {
       await kv.removeItem(key).catch(() => {
         all = false;
