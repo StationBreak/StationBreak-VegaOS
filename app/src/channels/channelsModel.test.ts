@@ -40,6 +40,7 @@ import {
   numberBandOf,
   kidsBandText,
   lastOnText,
+  needsText,
   noNumberText,
   openChannels,
   optInText,
@@ -1082,6 +1083,13 @@ describe("channelsKey changing a number", () => {
       expect(asked.screen.message).toBe(text);
     },
   );
+
+  // No key press reaches the family line: everything under 34 is the Tots band, whose refusal comes first.
+  it("words the Kids floor as Fire does", () => {
+    expect(needsText("family")).toBe(
+      "Kids channels start at channel 34. Please use a channel in a higher tier.",
+    );
+  });
 
   it("refuses 000 with the range copy", () => {
     const { ctx, screen } = twoOn();

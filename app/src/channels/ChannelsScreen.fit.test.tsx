@@ -226,6 +226,21 @@ describe("the Channels screen's margins follow the screen fit", () => {
     act(() => tree.unmount());
   });
 
+  it("with both, the refused edit's line comes after the could-not-be-saved warning", async () => {
+    mockMessage = "A synthetic status line";
+    const tree = await open(SLOW, null);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(STORE_CALL_LIMIT_MS + 1);
+    });
+    const texts = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    const warning = texts.findIndex((t) => t.includes("could not be saved"));
+    expect(warning).toBeGreaterThanOrEqual(0);
+    expect(texts.indexOf(mockMessage)).toBeGreaterThan(warning);
+    act(() => tree.unmount());
+  });
+
   it("the route's loading line and its could-not-be-saved note (under the title) keep to the fit too", async () => {
     for (const [stored] of FIT_CASES) {
       const insets = safeInsets(
