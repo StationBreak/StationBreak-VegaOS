@@ -7,8 +7,6 @@ describe("the Channels screen's palette", () => {
   it("Dark: the warm ink, field by field", () => {
     expect(paletteFor(GUIDE_COLORS.dark)).toEqual({
       scrim: "#1C1B19",
-      panel: "#262320",
-      row: "#262320",
       ring: "#E8642C",
       noRing: "transparent",
       text: "#F3EEE3",
@@ -26,8 +24,6 @@ describe("the Channels screen's palette", () => {
   it("Light: the paper, field by field", () => {
     expect(paletteFor(GUIDE_COLORS.light)).toEqual({
       scrim: "#F5F1E7",
-      panel: "#FBF8F1",
-      row: "#E6DFD0",
       ring: "#AE400C",
       noRing: "transparent",
       text: "#1C1B19",

@@ -1,5 +1,4 @@
 import React from "react";
-import * as ReactNative from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { LineupResult } from "../data/lineupSource";
 import { ChannelsRoute } from "./ChannelsRoute";
@@ -98,7 +97,7 @@ const titleStyle = (tree: ReactTestRenderer, top: number) =>
   );
 
 describe("the Channels screen's margins follow the screen fit", () => {
-  it("the title keeps to the sides and the top; the list to the sides and, at the bottom, to the larger of its own 24 and the fit's", async () => {
+  it("the title keeps to the sides and the top; the list to the left and ends at the safe area's bottom", async () => {
     for (const [stored, share] of FIT_CASES) {
       const tree = await open(KEEPER, stored);
       const insets = safeInsets(
@@ -108,18 +107,33 @@ describe("the Channels screen's margins follow the screen fit", () => {
       );
       expect(share).toBeGreaterThan(0);
       const s = scaleOf(TEST_WINDOW.width);
-      const content = listStyle(tree);
-      // The list is the column left of the picture: the safe margin on its left, a small gap on its right.
-      expect([content.paddingLeft, content.paddingRight]).toEqual([
-        insets.left,
-        s(12),
-      ]);
-      expect(content.paddingBottom).toBe(Math.max(s(24), insets.bottom));
+      // Fire's column: the safe margin on its left, nothing more on its right, and it ends where the safe area does.
+      expect(listStyle(tree)).toEqual({ paddingLeft: insets.left });
       const title = titleStyle(tree, insets.top);
       expect([title.paddingLeft, title.paddingRight]).toEqual([
         insets.left,
-        s(12),
+        undefined,
       ]);
+      const column = tree.root.find(
+        (n) =>
+          (n.type as unknown) === "View" &&
+          flatStyle(n.props.style).left === 0 &&
+          flatStyle(n.props.style).width !== undefined,
+      );
+      const hole = pictureRect(TEST_WINDOW.width, insets);
+      // Fire's 16 dp gap to the picture, and its header's 12 and 4 dp.
+      expect(flatStyle(column.props.style)).toMatchObject({
+        width: hole.left - s(32),
+        paddingBottom: insets.bottom,
+      });
+      expect(
+        tree.root.findAll(
+          (n) =>
+            (n.type as unknown) === "View" &&
+            flatStyle(n.props.style).paddingHorizontal === s(24) &&
+            flatStyle(n.props.style).paddingVertical === s(8),
+        ),
+      ).toHaveLength(1);
       act(() => tree.unmount());
     }
   });
@@ -190,18 +204,6 @@ describe("the Channels screen's margins follow the screen fit", () => {
       expect(clear).toBe(true);
     }
     act(() => tree.unmount());
-  });
-
-  it("where the window is so short that the fit's bottom margin is under the list's own 24, the 24 stays (Edge never shrinks the list)", async () => {
-    const window = { width: 1920, height: 200, scale: 1, fontScale: 1 };
-    ReactNative.Dimensions.set({ window, screen: window });
-    const tree = await open(KEEPER, null);
-    const insets = safeInsets(1920, 200, "safe");
-    expect(insets.bottom).toBeLessThan(24);
-    expect(listStyle(tree).paddingBottom).toBe(24);
-    act(() => tree.unmount());
-    const back = { ...TEST_WINDOW, scale: 1, fontScale: 1 };
-    ReactNative.Dimensions.set({ window: back, screen: back });
   });
 
   it("a refused edit's words are a note line under the title, in Fire's bodyMedium, inside the header", async () => {
@@ -281,7 +283,7 @@ describe("the Channels screen's margins follow the screen fit", () => {
       expect([
         flatStyle(header.props.style).paddingLeft,
         flatStyle(header.props.style).paddingRight,
-      ]).toEqual([insets.left, scaleOf(TEST_WINDOW.width)(12)]);
+      ]).toEqual([insets.left, undefined]);
       act(() => tree.unmount());
     }
   });

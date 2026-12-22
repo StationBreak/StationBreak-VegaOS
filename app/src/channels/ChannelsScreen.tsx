@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import { Text } from "../layout/Text";
 import { BandFlag } from "../layout/BandFlag";
-import { guideFigures, guideText, setupType } from "../layout/typography";
+import { guideText, setupType } from "../layout/typography";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import {
   channelsKey,
@@ -89,8 +89,10 @@ const RING = 6;
 /** The stripe of a row's band: 3 dp wide, 4 dp in from the row's edge (Fire `STRIPE_WIDTH`, `STRIPE_INSET`). */
 const STRIPE_WIDTH = 6;
 const STRIPE_INSET = 8;
-/** The height of one item of the list, before scaling: a group heading, a row, or the Reset channels row. */
-const ITEM_HEIGHT = 88;
+/** About the height of a row, before scaling (Fire: a 24 sp line in 4 dp of padding); sizes the list's draw distance. */
+const ITEM_HEIGHT = 64;
+/** Fire's `PanelGap`, 16 dp: between the list and the picture's column, and between the picture and the panel. */
+const PANEL_GAP = 32;
 /** How much of a dimmed (unavailable) row's number, mark and name shows through (Fire `DIMMED_ALPHA`). */
 const DIMMED_ALPHA = 0.7;
 
@@ -201,21 +203,45 @@ function panelLabels(screen: ChannelsScreenState): readonly string[] {
   return [confirmText(panel), choiceText("cancel")];
 }
 
+// Fire's tv-material slots, in sp (size, line, tracking), each sp two design pixels.
+const TYPE = {
+  bodyLarge: [16, 24, 0.5],
+  bodyMedium: [14, 20, 0.2],
+  titleMedium: [16, 24, 0.2],
+  headlineMedium: [28, 36, 0],
+  // `channelsSecondaryLine`: bodyMedium at 16 on 24.
+  secondary: [16, 24, 0.2],
+} as const;
+
+function typeOf(slot: keyof typeof TYPE, s: (px: number) => number) {
+  const [size, line, tracking] = TYPE[slot];
+  return {
+    fontSize: s(size * 2),
+    lineHeight: s(line * 2),
+    // Not rounded: a whole pixel would be far off at a fifth of a dp.
+    letterSpacing: tracking * (s(2000) / 1000),
+  };
+}
+
 // --- drawing the list -------------------------------------------------------------------------------------------------
 
-/** A row's card: the ring of the focus is always laid out (transparent when not focused), so a move never shifts the row (Fire `panelFocus`). */
-function cardStyle(
+/**
+ * Fire's `panelFocus` round a line: a 3 dp ring, always laid out (transparent when not focused) so a move never shifts
+ * anything, and no fill. The padding is Fire's (12 dp across, `vertical` dp down) less the ring, which Compose draws
+ * over the padding and React Native lays out beside it.
+ */
+function focusStyle(
   palette: ChannelsPalette,
   s: (px: number) => number,
   focused: boolean,
+  vertical: number,
 ) {
   return {
-    minHeight: s(ITEM_HEIGHT) - s(8),
     borderRadius: s(8),
-    paddingHorizontal: s(24),
-    backgroundColor: palette.row,
     borderWidth: s(RING),
     borderColor: focused ? palette.ring : palette.noRing,
+    paddingHorizontal: s(24 - RING),
+    paddingVertical: s(vertical * 2 - RING),
   };
 }
 
@@ -227,18 +253,17 @@ const HeadingLine = React.memo(function HeadingLine(props: {
   const palette = useChannelsPalette();
   const { title, s } = props;
   return (
-    <View
-      accessibilityRole="header"
-      style={{ paddingTop: s(24), paddingBottom: s(8) }}
-    >
-      <View style={{ height: 1, backgroundColor: palette.line }} />
+    <View accessibilityRole="header" style={{ paddingHorizontal: s(24) }}>
+      <View style={{ height: s(2), backgroundColor: palette.line }} />
       <Text
         numberOfLines={1}
         style={{
-          marginTop: s(12),
-          fontSize: s(24),
+          marginTop: s(16),
+          marginBottom: s(8),
+          fontSize: s(20),
+          lineHeight: s(32),
           fontFamily: "SpaceMono-Bold",
-          letterSpacing: s(24) * 0.13,
+          letterSpacing: s(20) * 0.13,
           color: palette.dim,
         }}
       >
@@ -261,11 +286,13 @@ const BandLine = React.memo(function BandLine(props: {
       style={{
         flexDirection: "row",
         alignItems: "center",
+        paddingLeft: s(24),
         paddingTop: s(12),
         paddingBottom: s(4),
       }}
     >
       <BandFlag
+        lineHeight={s(32)}
         text={bandFlagText(band)}
         accent={palette.band[band]}
         color={palette.dim}
@@ -292,69 +319,54 @@ const ChannelLine = React.memo(function ChannelLine(props: {
   const dim = status !== "" ? { opacity: DIMMED_ALPHA } : null;
   const stripe = stripeBandOf(row.number);
   return (
-    <View style={{ minHeight: s(ITEM_HEIGHT), justifyContent: "center" }}>
-      <View style={[styles.line, cardStyle(palette, s, focused)]}>
-        {stripe !== null && (
-          // Inside the ring, which is drawn round the card: the inset is measured from the card's outer edge.
-          <View
-            style={{
-              position: "absolute",
-              left: s(STRIPE_INSET - RING),
-              top: s(STRIPE_INSET - RING),
-              bottom: s(STRIPE_INSET - RING),
-              width: s(STRIPE_WIDTH),
-              backgroundColor: palette.band[stripe],
-            }}
-          />
-        )}
-        <Text
-          style={[
-            dim,
-            {
-              width: s(140),
-              fontSize: s(34),
-              ...guideFigures("700"),
-              color: palette.text,
-            },
-          ]}
-        >
-          {row.number === null ? "\u2014" : String(row.number)}
-        </Text>
-        {/* Fire's ChannelsList RowLine: the initials are markInitialsOf(row.name) per row, not the guide's unique-per-band
+    <View style={[styles.line, focusStyle(palette, s, focused, 4)]}>
+      {stripe !== null && (
+        // Inside the ring, which is drawn round the card: the inset is measured from the card's outer edge.
+        <View
+          style={{
+            position: "absolute",
+            left: s(STRIPE_INSET - RING),
+            top: s(STRIPE_INSET - RING),
+            bottom: s(STRIPE_INSET - RING),
+            width: s(STRIPE_WIDTH),
+            backgroundColor: palette.band[stripe],
+          }}
+        />
+      )}
+      <Text
+        style={[
+          dim,
+          {
+            minWidth: s(72),
+            marginRight: s(20),
+            ...typeOf("bodyLarge", s),
+            color: palette.text,
+          },
+        ]}
+      >
+        {row.number === null ? "\u2014" : String(row.number)}
+      </Text>
+      {/* Fire's ChannelsList RowLine: the initials are markInitialsOf(row.name) per row, not the guide's unique-per-band
             assignInitials. The box is Fire's 40 by 22 dp row mark (the guide's tile is 50 by 28); 2x for density 2. */}
-        <View style={[dim, { marginRight: s(20) }]}>
-          <ChannelMark
-            markKey={row.markKey}
-            initials={markInitialsOf(row.name)}
-            box={markBox}
-            fontSize={s(24)}
-            color={palette.text}
-            tint={tint}
-          />
-        </View>
-        <View style={{ flexShrink: 1, paddingVertical: s(8) }}>
-          <Text
-            numberOfLines={1}
-            style={[
-              dim,
-              {
-                fontSize: s(36),
-                ...guideText("500"),
-                color: palette.text,
-              },
-            ]}
-          >
-            {row.labels === "" ? row.name : `${row.name}  ${row.labels}`}
+      <View style={[dim, { marginRight: s(20) }]}>
+        <ChannelMark
+          markKey={row.markKey}
+          initials={markInitialsOf(row.name)}
+          box={markBox}
+          fontSize={s(24)}
+          color={palette.text}
+          tint={tint}
+        />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[dim, { ...typeOf("bodyLarge", s), color: palette.text }]}>
+          {row.labels === "" ? row.name : `${row.name}  ${row.labels}`}
+        </Text>
+        {status !== "" && (
+          <Text style={{ ...typeOf("secondary", s), color: palette.dim }}>
+            {status}
           </Text>
-          {status !== "" && (
-            <Text
-              numberOfLines={2}
-              style={{ fontSize: s(28), color: palette.dim }}
-            >
-              {status}
-            </Text>
-          )}
-        </View>
+        )}
       </View>
     </View>
   );
@@ -373,38 +385,18 @@ const HouseholdLine = React.memo(function HouseholdLine(props: {
   const palette = useChannelsPalette();
   const styles = useThemedStyles(stylesFor);
   const { on, changesAtMs, focused, s } = props;
+  const label = { ...typeOf("bodyLarge", s), color: palette.text };
   return (
-    <View style={{ minHeight: s(ITEM_HEIGHT), justifyContent: "center" }}>
-      <View style={[styles.column, cardStyle(palette, s, focused)]}>
-        <View style={{ flexDirection: "row", alignItems: "center" }}>
-          {/* The label takes the room the state leaves, so the two never run together. */}
-          <Text
-            numberOfLines={1}
-            style={{
-              flex: 1,
-              fontSize: s(36),
-              ...guideText("500"),
-              color: palette.text,
-            }}
-          >
-            Use my collections
-          </Text>
-          <Text
-            style={{
-              marginLeft: s(24),
-              fontSize: s(36),
-              ...guideText("600"),
-              color: palette.text,
-            }}
-          >
-            {on ? "On" : "Off"}
-          </Text>
-        </View>
-        {/* The hint wraps inside the card (Fire's own wraps): it is longer than the list is wide. */}
-        <Text style={{ fontSize: s(28), color: palette.dim }}>
-          {`Built-in channels can use collections you made. Changes start at ${formatClock(changesAtMs)} tomorrow.`}
-        </Text>
+    <View style={[styles.column, focusStyle(palette, s, focused, 8)]}>
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        {/* The label takes the room the state leaves, so the two never run together. */}
+        <Text style={[label, { flex: 1 }]}>Use my collections</Text>
+        <Text style={[label, guideText("600")]}>{on ? "On" : "Off"}</Text>
       </View>
+      {/* The hint wraps inside the row (Fire's own wraps): it is longer than the list is wide. */}
+      <Text style={{ ...typeOf("bodyMedium", s), color: palette.dim }}>
+        {`Built-in channels can use collections you made. Changes start at ${formatClock(changesAtMs)} tomorrow.`}
+      </Text>
     </View>
   );
 });
@@ -415,22 +407,12 @@ const ResetLine = React.memo(function ResetLine(props: {
   readonly s: (px: number) => number;
 }): React.JSX.Element {
   const palette = useChannelsPalette();
-  const styles = useThemedStyles(stylesFor);
   const { focused, s } = props;
   return (
-    <View style={{ height: s(ITEM_HEIGHT), justifyContent: "center" }}>
-      <View style={[styles.line, cardStyle(palette, s, focused)]}>
-        <Text
-          numberOfLines={1}
-          style={{
-            fontSize: s(36),
-            ...guideText("500"),
-            color: palette.text,
-          }}
-        >
-          Reset channels
-        </Text>
-      </View>
+    <View style={focusStyle(palette, s, focused, 8)}>
+      <Text style={{ ...typeOf("bodyLarge", s), color: palette.text }}>
+        Reset channels
+      </Text>
     </View>
   );
 });
@@ -454,79 +436,55 @@ function PanelView(props: {
   const showingPicker =
     screen.panel !== null && screen.panel.kind === "number" && picker !== null;
   const title = panelTitle(screen);
+  // Fire's `ChannelsPanelView`: a column on the page's ground, 16 dp of padding and 8 dp between its parts.
   return (
     <View style={place}>
-      <View
-        style={[
-          styles.panel,
-          {
-            padding: s(32),
-            borderRadius: s(16),
-            borderWidth: s(RING),
-            borderColor: palette.ring,
-          },
-        ]}
-      >
+      <View style={[styles.panel, { padding: s(32), rowGap: s(16) }]}>
         {title !== "" && (
           <Text
-            numberOfLines={2}
             style={{
-              fontSize: s(40),
-              ...guideText("700"),
+              ...typeOf("titleMedium", s),
+              ...guideText("500"),
               color: palette.text,
-              marginBottom: s(16),
             }}
           >
             {title}
           </Text>
         )}
         {showingPicker && picker !== null ? (
-          <View
-            style={{
-              flexDirection: "row",
-              justifyContent: "center",
-              marginTop: s(24),
-            }}
-          >
+          <View style={{ flexDirection: "row", columnGap: s(16) }}>
             {picker.digits.map((digit, at) => (
-              <Text
+              // A ring, not only a colour change, marks the focus; always drawn so the digits never shift.
+              <View
                 key={at}
                 style={{
-                  fontSize: s(72),
-                  ...guideText("800"),
-                  marginHorizontal: s(12),
-                  paddingHorizontal: s(28),
-                  paddingVertical: s(4),
-                  borderRadius: s(10),
-                  backgroundColor: palette.row,
-                  // A ring, not only a colour change, marks the focus (Vega accessibility guidance); always drawn so
-                  // the digits never shift.
-                  borderWidth: s(4),
+                  width: s(96),
+                  height: s(128),
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: s(8),
+                  borderWidth: s(RING),
                   borderColor: at === picker.at ? palette.ring : palette.noRing,
-                  color: palette.text,
                 }}
               >
-                {String(digit)}
-              </Text>
+                <Text
+                  style={{
+                    ...typeOf("headlineMedium", s),
+                    color: palette.text,
+                  }}
+                >
+                  {String(digit)}
+                </Text>
+              </View>
             ))}
           </View>
         ) : (
           panelLabels(screen).map((label, at) => (
             <Text
               key={`${at}:${label}`}
-              numberOfLines={1}
               style={{
-                fontSize: s(38),
-                ...guideText("500"),
-                marginTop: s(12),
-                paddingHorizontal: s(24),
-                paddingVertical: s(16),
-                borderRadius: s(8),
-                backgroundColor: palette.row,
-                // As for the digits: a ring marks the focus, and is always drawn so the choices never shift.
-                borderWidth: s(4),
-                borderColor:
-                  at === screen.choice ? palette.ring : palette.noRing,
+                ...typeOf("bodyLarge", s),
+                ...focusStyle(palette, s, at === screen.choice, 8),
                 color: palette.text,
               }}
             >
@@ -657,15 +615,15 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   // The picture keeps its place in the top-right (Fire's `pictureHole`): the list is the band to its left, the open panel is under it,
   // and the page colour fills the rest, so the live picture shows only through the hole.
   const hole = pictureRect(width, insets);
-  const gap = s(32);
+  const gap = s(PANEL_GAP);
   const listWidth = Math.max(0, hole.left - gap);
   const underTop = hole.top + hole.height;
   const panelPlace: ViewStyle = {
     position: "absolute",
     left: hole.left,
-    top: underTop + s(16),
+    top: underTop + gap,
     right: insets.right,
-    maxHeight: Math.max(0, height - underTop - s(16) - insets.bottom),
+    maxHeight: Math.max(0, height - underTop - gap - insets.bottom),
   };
 
   return (
@@ -697,38 +655,47 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
       <View
         style={[
           styles.ground,
-          { left: 0, top: 0, width: listWidth, bottom: 0 },
+          // Fire's column ends at the safe area's bottom, the list with it.
+          {
+            left: 0,
+            top: 0,
+            width: listWidth,
+            bottom: 0,
+            paddingBottom: insets.bottom,
+          },
         ]}
       >
         <View
           style={{
             paddingLeft: insets.left,
-            paddingRight: s(12),
             paddingTop: insets.top,
           }}
         >
-          <Text
-            style={{
-              ...setupType("tagline", width),
-              ...guideText("400"),
-              color: palette.text,
-            }}
-          >
-            Channels
-          </Text>
-          {/* Under the title, outside the list, so they never land on a row (Fire's `Header` note lines, in its order: why
+          {/* Fire's `Header`: 12 dp in from the list's edges, 4 dp above and below. */}
+          <View style={{ paddingHorizontal: s(24), paddingVertical: s(8) }}>
+            <Text
+              style={{
+                ...setupType("tagline", width),
+                ...guideText("400"),
+                color: palette.text,
+              }}
+            >
+              Channels
+            </Text>
+            {/* Under the title, outside the list, so they never land on a row (Fire's `Header` note lines, in its order: why
               nothing can be changed, the save warning, why the last edit was refused). */}
-          {[readOnly, props.notice, screen.message].map((note, at) =>
-            note ? (
-              <Text
-                key={at}
-                accessibilityLiveRegion="polite"
-                style={{ ...noteType(width), color: palette.dim }}
-              >
-                {note}
-              </Text>
-            ) : null,
-          )}
+            {[readOnly, props.notice, screen.message].map((note, at) =>
+              note ? (
+                <Text
+                  key={at}
+                  accessibilityLiveRegion="polite"
+                  style={{ ...noteType(width), color: palette.dim }}
+                >
+                  {note}
+                </Text>
+              ) : null,
+            )}
+          </View>
         </View>
         <FlashList
           ref={listRef}
@@ -743,12 +710,9 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
           drawDistance={s(ITEM_HEIGHT) * LIST_DRAW_ROWS}
           showsVerticalScrollIndicator={false}
           style={styles.list}
-          contentContainerStyle={{
-            paddingLeft: insets.left,
-            paddingRight: s(12),
-            paddingTop: s(24),
-            paddingBottom: Math.max(s(24), insets.bottom),
-          }}
+          // Fire's `spacedBy(2.dp)`.
+          ItemSeparatorComponent={gapOf(s(4))}
+          contentContainerStyle={{ paddingLeft: insets.left }}
         />
       </View>
       {(screen.panel !== null || screen.confirmingReset) && (
@@ -756,6 +720,17 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
       )}
     </View>
   );
+}
+
+/** The list's spacing: one component per height, so a render does not remount the separators. */
+const gaps = new Map<number, () => React.JSX.Element>();
+function gapOf(height: number): () => React.JSX.Element {
+  let gap = gaps.get(height);
+  if (gap === undefined) {
+    gap = () => <View style={{ height }} />;
+    gaps.set(height, gap);
+  }
+  return gap;
 }
 
 /** How many rows beyond the visible ones FlashList draws ahead, each way (#124). */
@@ -768,8 +743,8 @@ const stylesFor = (c: GuideColors) => {
     ground: { position: "absolute", backgroundColor: palette.scrim },
     list: { flex: 1 },
     line: { flexDirection: "row", alignItems: "center" },
-    // The household card stacks the label row over its hint, so the hint wraps inside the card instead of running off its right edge.
+    // The household row stacks the label over its hint, so the hint wraps instead of running off the right edge.
     column: { flexDirection: "column", alignItems: "stretch" },
-    panel: { backgroundColor: palette.panel },
+    panel: { backgroundColor: palette.scrim },
   });
 };
