@@ -1324,25 +1324,23 @@ const AppScreens = ({
                 run={run}
                 store={choicesKeeperFor(run, holder)}
                 mustStore={run.source === "server"}
-                // A replan runs behind the live screen, which keeps playing: when it lands the lineup is swapped in (no re-key), unless the
-                // viewer has moved on from the lineup it was made from (Channels, still or again open, gets it too).
+                // A replan runs behind the live screen, which keeps playing: when it lands the lineup is swapped in (no re-key), also over
+                // one the fetch behind the launch swapped in meanwhile. Not after a newer change, load or sign-out.
                 onReplanning={(replanning) => {
                   // It also overtakes an update still out, which planned without the change.
-                  newestBuild.current++;
+                  const mine = ++newestBuild.current;
+                  const loadAt = loadId.current;
+                  const session = holder.current();
                   alsoChanging(replanning.catch(() => undefined));
                   replanning.then(
                     (fresh) => {
-                      setScreen((now) =>
-                        now.kind === "channels" &&
-                        (now.view === "live" || now.view === "manage") &&
-                        now.run === run
-                          ? {
-                              ...now,
-                              run: fresh,
-                              liveKey: now.liveKey ?? String(run.nowMs),
-                            }
-                          : now,
-                      );
+                      if (
+                        newestBuild.current === mine &&
+                        loadId.current === loadAt &&
+                        holder.current() === session
+                      ) {
+                        adopt(fresh);
+                      }
                     },
                     () => undefined,
                   );
