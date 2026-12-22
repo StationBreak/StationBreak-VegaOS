@@ -18,6 +18,9 @@ const toml = jest.requireActual<{
 }>("toml");
 
 const appRoot = path.join(__dirname, "..");
+const repoVersion = fs
+  .readFileSync(path.join(appRoot, "..", "version.txt"), "utf8")
+  .trim();
 const read = (file: string) =>
   fs.readFileSync(path.join(appRoot, file), "utf8");
 const manifest = toml.parse(read("manifest.toml")) as {
@@ -37,6 +40,8 @@ describe("the app's version", () => {
     expect(lock.version).toBe(v);
     expect(lock.packages[""].version).toBe(v);
     expect(APP_VERSION).toBe(v);
+    // version.txt is main's version: the bump workflow raises it and the copies together.
+    expect(repoVersion).toBe(v);
   });
 
   it("has a build number that is a whole number of at least 1", () => {
