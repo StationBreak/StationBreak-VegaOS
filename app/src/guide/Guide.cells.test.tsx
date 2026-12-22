@@ -5,6 +5,7 @@ import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
 import { GuideThemeProvider } from "../layout/GuideThemeContext";
 import type { GuideTheme } from "../layout/guideTheme";
+import { CHANNEL_COLUMN_WIDTH } from "./ChannelTile";
 import { Guide } from "./Guide";
 import type { ProgramInfo } from "./guideModel";
 
@@ -245,8 +246,37 @@ describe("the progress line of a cell on now", () => {
       const perMinute = ((style.width as number) + 6) / 30;
       const [done] = hosts(tree, "guide-cell-progress-done");
       expect(styleOf(done!).width).toBeCloseTo(now * perMinute);
+      // The now line's tip is its 12 px triangle's middle; the first cell starts where the column ends.
+      const nowLine = styleOf(hosts(tree, "guide-now")[0]!);
+      expect(styleOf(done!).width).toBeCloseTo(
+        (nowLine.left as number) + 6 - CHANNEL_COLUMN_WIDTH,
+      );
+      // Nothing clips the line where it lies over the cell's border.
+      expect(cellOf(tree, "Series A").overflow).toBeUndefined();
     },
   );
+
+  const widths = (tree: ReactTestRenderer) =>
+    ["guide-cell-progress", "guide-cell-progress-done"].map(
+      (id) => styleOf(hosts(tree, id)[0]!).width as number,
+    );
+
+  it("stops at the drawn cell's end when now is in the gap after it", () => {
+    const [track, done] = widths(mount(ROW, 29.9));
+    expect(done).toBe(track);
+  });
+
+  it("is empty, never negative, when the page has moved past now", () => {
+    const tree = mount(
+      [
+        [0, 100, "film"],
+        [100, 130, "number"],
+      ],
+      10,
+    );
+    press("right");
+    expect(widths(tree)[1]).toBe(0);
+  });
 
   it("moves to the next cell with the clock and is not drawn on a plate", () => {
     const later = mount(ROW, 45);

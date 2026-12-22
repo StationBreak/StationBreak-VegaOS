@@ -1494,8 +1494,6 @@ const stylesFor = (c: GuideColors) => {
       position: "absolute",
       top: 4,
       justifyContent: "center",
-      // The progress line follows the card's rounded corners.
-      overflow: "hidden",
     },
     now: { position: "absolute", bottom: 0 },
   });
