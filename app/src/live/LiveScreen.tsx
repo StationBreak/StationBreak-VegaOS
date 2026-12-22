@@ -599,6 +599,13 @@ export function LiveScreen(props: LiveScreenProps) {
     rowFocus.current = null;
     setBanner(null);
   }, []);
+  // Drops `channel`'s banner, picker and all, when a card takes over from what it said; another channel's (a flip in hand) stays.
+  const clearBannerOf = useCallback(
+    (channel: number) => {
+      if (bannerRef.current?.channel === channel) clearBanner();
+    },
+    [clearBanner],
+  );
   const armBanner = useCallback(
     (ms = BANNER_MS) => {
       if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
@@ -984,7 +991,7 @@ export function LiveScreen(props: LiveScreenProps) {
     // The transport is gone, so nothing recomputes its line: a "Paused" or "behind" label would stay over the card (the slate branch clears it too).
     setTransportLine("");
     // The banner of what was playing is not the card's.
-    if (bannerRef.current?.channel === air.channel) clearBanner();
+    clearBannerOf(air.channel);
     setStatus(cardFor(identOf(air), air));
   };
 
@@ -1169,9 +1176,9 @@ export function LiveScreen(props: LiveScreenProps) {
         air.itemId !== f.dead.itemId
           ? f.dead
           : null;
-      // A slate or a gap, or a dead programme's "Technical difficulties" hold (`dead`), with a program coming up is a card for it ("Up next", Fire
+      // A slate, or a dead programme's "Technical difficulties" hold (`dead`), with a program coming up is a card for it ("Up next", Fire
       // `upNext`): the program's names and slot, none of its minutes. A dead programme with none coming up shows the channel only.
-      const upNext = air.kind !== "program" || dead ? follows(air) : null;
+      const upNext = air.kind === "slate" || dead ? follows(air) : null;
       const shown = upNext ?? (dead ? null : air);
       const label: BannerLabel | null =
         upNext !== null
@@ -1235,8 +1242,8 @@ export function LiveScreen(props: LiveScreenProps) {
     [seriesTitle, timeLine, fireSlot, airAllowed, vnow, followsOf],
   );
 
-  // A station card for `air` with its banner: what comes next, else the channel, whether it is a slate, a gap, or a programme that cannot
-  // play or ended early (Fire `deadItem`, `holdIdent`).
+  // A station card for `air` with its banner: what comes next, else the channel, for a slate or a programme that cannot play or ended
+  // early (Fire `deadItem`, `holdIdent`).
   const cardFor = useCallback(
     (card: Status, air: OnAir): Status =>
       card.kind === "card"
@@ -1511,6 +1518,7 @@ export function LiveScreen(props: LiveScreenProps) {
         // Nothing plays here, so the source frees what it holds elsewhere (the last stream's transcode) and overtakes a
         // describe in flight.
         latest.current.playback.release?.();
+        clearBannerOf(air.channel);
         setStatus(cardFor(identOf(air), air));
       } else {
         airing.current = { channel: number, blockStartMs: air.blockStartMs };
@@ -1584,6 +1592,7 @@ export function LiveScreen(props: LiveScreenProps) {
       showBanner,
       identOf,
       cardFor,
+      clearBannerOf,
       refreshDays,
       startAt,
       endAir,
@@ -2099,6 +2108,7 @@ export function LiveScreen(props: LiveScreenProps) {
       fill.current = null;
       endAir();
       latest.current.playback.release?.();
+      clearBannerOf(f.dead.channel);
       setStatus(cardFor(identOf(f.dead), f.dead));
       return "ident";
     }
@@ -2134,7 +2144,7 @@ export function LiveScreen(props: LiveScreenProps) {
       }
     }, piece.endMs - at);
     return "play";
-  }, [vnow, endAir, identOf, cardFor, showBanner, startAt]);
+  }, [vnow, endAir, identOf, cardFor, clearBannerOf, showBanner, startAt]);
   fillStepRef.current = fillStep;
 
   // A tune is dead (Fire `deadItem`, and `fillIn` when a stand-in is): after the slate's hold, move on to the next show when 30 minutes or
@@ -2153,7 +2163,7 @@ export function LiveScreen(props: LiveScreenProps) {
     cancelDead();
     // The slate's hold shows the card for what comes next (Fire `deadItem`: `TechnicalDifficulties(upNext(onAir))`).
     if (air.blockEndMs > vnow()) {
-      if (bannerRef.current?.channel === air.channel) clearBanner();
+      clearBannerOf(air.channel);
       setStatus((s) => cardFor(s, air));
     }
     afterDeadItem(
@@ -2880,7 +2890,12 @@ export function LiveScreen(props: LiveScreenProps) {
         if (!repeat) moveRowFocus(key);
       } else if (key === "actions" && rowFocus.current !== null) {
         if (!repeat) pressRowButton(now);
-      } else if ((key === "banner" || key === "actions") && tuned !== null) {
+      } else if (
+        (key === "banner" || key === "actions") &&
+        tuned !== null &&
+        // Select does nothing on a station card: its banner is up already (Fire `Overlays.showBanner`: only over a picture).
+        !(status.kind === "card" && status.station !== undefined)
+      ) {
         const air = onAirAt(refreshDays(now), tuned, now);
         // On a stand-in the banner is the piece's, not the dead programme's (as a guide Select of this channel shows it).
         if (air !== null)

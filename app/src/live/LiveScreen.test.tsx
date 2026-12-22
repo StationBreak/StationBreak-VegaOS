@@ -3088,6 +3088,16 @@ describe("LiveScreen", () => {
       expect(source.release).toHaveBeenCalledTimes(1);
     });
 
+    it("a Select banner up when the file ends gives way to the card's banner, and Select does nothing on the card", async () => {
+      await playing();
+      press("select");
+      act(() => ended());
+      expect(shown()).not.toMatch(/\bNOW\b/);
+      press("select");
+      expect(shown()).not.toMatch(/\bNOW\b/);
+      expect(shown()).toContain("GONE TO BED");
+    });
+
     it("the card stays until the block timer, which then tunes the next block; the source was freed once, up to that tune", async () => {
       const { pending, source } = await playing();
       act(() => ended());
@@ -4439,6 +4449,21 @@ describe("LiveScreen", () => {
       await wait(2 * BANNER_MS);
       guideKey();
       expect(shown()).toContain("UP NEXT");
+    });
+
+    it("a Select banner up when the block ends into a slate gives way to the slate's", async () => {
+      const { pending } = open(59, [
+        [0, 60, "a", 0],
+        [60, 90, null],
+        [90, 24 * 60, "b", 0],
+      ]);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      await wait(MIN - 1000);
+      act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 0 }));
+      await wait(2000);
+      expect(shown()).toContain("UP NEXT");
+      expect(shown()).not.toMatch(/\bNOW\b/);
     });
 
     it("with nothing coming up the slate's banner names the channel only", async () => {
