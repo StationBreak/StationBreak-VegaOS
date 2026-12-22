@@ -298,7 +298,7 @@ function ChannelBox(props: {
             s={s}
             color={palette.text}
             quiet={palette.dim}
-            stroke={palette.dim}
+            stroke={colors.keyCapStroke}
           />
         </View>
       )}
@@ -829,7 +829,7 @@ export function Guide(props: GuideProps) {
                                 s={s}
                                 color={palette.text}
                                 quiet={palette.dim}
-                                stroke={palette.dim}
+                                stroke={colors.keyCapStroke}
                               />
                             ),
                           },

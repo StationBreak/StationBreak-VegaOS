@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { View } from "react-native";
 import { Text } from "../layout/Text";
-import { guideText } from "../layout/typography";
+import { guideFigures, guideText } from "../layout/typography";
 import { tagsThatFit, tagText, type PanelTag } from "./panelTags";
 
 // One row of outlined tags in the details panel (Fire `TagRow`, PanelTagRow.kt): as many as fit the width, in order, the rest left out whole.
@@ -36,20 +36,23 @@ export function TagRow({
           room,
         )
       : tags.length;
+  // Fire's sizes at 2 px to the dp. React Native adds the border to the padding, where Fire draws it inside, so the padding is 2 px less.
   const tagView = (tag: PanelTag) => (
     <View
       style={{
         flexShrink: 0,
+        minHeight: s(28),
+        justifyContent: "center",
         borderWidth: s(2),
         borderColor: stroke,
         borderRadius: s(4),
-        paddingHorizontal: s(8),
+        paddingHorizontal: s(6),
         paddingVertical: s(2),
       }}
     >
       <Text
         numberOfLines={1}
-        style={{ fontSize: s(24), ...guideText("600"), color }}
+        style={{ fontSize: s(20), ...guideFigures("600"), color }}
       >
         {tag.kind === "score" && (
           <Text style={{ ...guideText("400"), color: quiet }}>

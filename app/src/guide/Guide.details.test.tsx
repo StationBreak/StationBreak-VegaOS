@@ -1,8 +1,10 @@
 import React from "react";
 import * as ReactNative from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { GUIDE_COLORS } from "../layout/guideTheme";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { Guide } from "./Guide";
+import { TagRow } from "./TagRow";
 import { DETAILS_DWELL_MS } from "./useItemDetails";
 
 // The details panel's meta line and overview from the server, once the focus has rested (Fire `restOn`, GuidePanel.kt). Synthetic details.
@@ -135,6 +137,9 @@ describe("the details panel's server details", () => {
       "Critics 68%",
       "Audience 7.8",
     ]);
+    expect(tree.root.findByType(TagRow).props.stroke).toBe(
+      GUIDE_COLORS.dark.keyCapStroke,
+    );
   });
 
   it("asks nothing for a slate, and a guide with no way to ask shows what the lineup holds", async () => {

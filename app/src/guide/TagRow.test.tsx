@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import React from "react";
+import { StyleSheet } from "react-native";
 import { act, create } from "react-test-renderer";
 import type { PanelTag } from "./panelTags";
 import { TagRow } from "./TagRow";
@@ -58,6 +59,31 @@ describe("TagRow", () => {
     expect(drawn()).toEqual(["PG", "HD"]);
     measure([40, 40, 120], 300);
     expect(drawn()).toEqual(["PG", "HD", "Critics 68%"]);
+  });
+
+  it("sizes a tag as Fire's: 10 sp SemiBold tabular figures, at least 14 dp tall, 4 dp to its outer edge", () => {
+    const { tree } = mount();
+    const chip = tree.root.findAll(
+      (n) => typeof n.type === "string" && n.props.testID === "panel-tag",
+    )[0];
+    const style = (type: string) =>
+      StyleSheet.flatten(
+        chip.findAll((n) => (n.type as unknown) === type).at(-1)!.props.style,
+      );
+    // `s` is the identity here, so these are design px: 2 to the dp. The border adds to the padding in React Native.
+    expect(style("View")).toMatchObject({
+      minHeight: 28,
+      justifyContent: "center",
+      borderWidth: 2,
+      borderRadius: 4,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+    });
+    expect(style("Text")).toMatchObject({
+      fontSize: 20,
+      fontFamily: "Manrope-SemiBold",
+      fontVariant: ["tabular-nums"],
+    });
   });
 
   it("draws nothing for no tags", () => {
