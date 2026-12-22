@@ -3,7 +3,7 @@
 import React from "react";
 import { View } from "react-native";
 import { Text } from "../layout/Text";
-import { guideText } from "../layout/typography";
+import { guideProse, guideText } from "../layout/typography";
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import type { PickerView } from "./actionsRow";
 
@@ -118,8 +118,7 @@ export function TrackPickerSheet(props: {
               numberOfLines={2}
               style={{
                 flex: 1,
-                fontSize: s(24),
-                ...guideText(row.current ? "600" : "500"),
+                ...guideProse(s(24), row.current ? "600" : "500"),
                 color: ink,
               }}
             >

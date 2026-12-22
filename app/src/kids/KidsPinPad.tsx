@@ -6,7 +6,7 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { KeyHintRow } from "../layout/KeyHintRow";
 import { backHint, okHint } from "../layout/keyHints";
 import { Text } from "../layout/Text";
-import { guideText } from "../layout/typography";
+import { guideProse, guideText } from "../layout/typography";
 import { FAMILY_CAP_CHANNELS } from "@stationbreak/core";
 import { scaleFor } from "../layout/designScale";
 import { leftPanelStyle } from "../layout/fitLayout";
@@ -299,11 +299,14 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       backgroundColor: colors.sheet,
     },
     title: { color: colors.textPrimary, fontSize: s(44), ...guideText("700") },
-    cap: { color: colors.textSecondary, fontSize: s(24), marginTop: s(12) },
+    cap: {
+      color: colors.textSecondary,
+      ...guideProse(s(24)),
+      marginTop: s(12),
+    },
     prompt: {
       color: colors.textPrimary,
-      fontSize: s(28),
-      ...guideText("500"),
+      ...guideProse(s(28), "500"),
       marginTop: s(24),
       textAlign: "center",
     },
@@ -332,7 +335,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     },
     notice: {
       color: colors.textPrimary,
-      fontSize: s(24),
+      ...guideProse(s(24)),
       textAlign: "center",
     },
     pad: { alignItems: "center" },
