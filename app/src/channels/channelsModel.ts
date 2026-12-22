@@ -516,7 +516,7 @@ export function resetText(): string {
 }
 
 /** The line for a number below the lowest band the channel may use (Fire `needsText`). */
-function needsText(
+export function needsText(
   needs: Extract<EditRefusal, { kind: "belowBand" }>["needs"],
 ): string {
   const first = BAND_NUMBERS[needs].first;
