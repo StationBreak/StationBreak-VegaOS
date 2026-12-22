@@ -280,11 +280,12 @@ describe("the sign-in screen's notice", () => {
       notice: SIGN_OUT_NOT_TOLD,
     });
     await settle();
-    typeInto(tree, "Username", "a");
-    typeInto(tree, "Password", "a");
+    // A blank username: the attempt is refused on the form, so the line can still be read.
     await act(async () => {
       press(tree, "Sign in");
     });
+    typeInto(tree, "Username", "a");
+    typeInto(tree, "Password", "a");
     expect(drawn(tree)).toContain(SIGN_OUT_NOT_TOLD);
     act(() => {
       back.pressBack();
