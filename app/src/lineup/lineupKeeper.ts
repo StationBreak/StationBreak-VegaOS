@@ -187,6 +187,11 @@ export class LineupKeeper {
     );
   }
 
+  /** Whether the account was saved or forgotten since `revision`: for giving a plan up early. `save`'s own check is the guard. */
+  changedSince(server: string, user: string, revision: number): boolean {
+    return (this.entries.get(`${server}.${user}`)?.revision ?? 0) !== revision;
+  }
+
   /** Deletes the account's lineup, its upgrade copies and its aside copies. True when none remains. Never throws. */
   forget(server: string, user: string): Promise<boolean> {
     return this.locked(

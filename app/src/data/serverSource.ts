@@ -74,6 +74,7 @@ export interface StoredLineups {
     pause?: YieldNow,
     since?: number,
   ): Promise<boolean | "changed">;
+  changedSince(server: string, user: string, revision: number): boolean;
 }
 
 /** The kept library snapshot (lineup/snapshotKeeper.ts), handed in so this file names no storage API (noStorage.test.ts). */
@@ -124,7 +125,7 @@ const COLLECTION_CONCURRENCY = 4;
 /** Collection members over all collections together. */
 export const MAX_COLLECTION_MEMBERS_TOTAL = 200_000;
 
-/** Plans in one load while the stored lineup keeps changing under it; after the last, the newer one is left for the next refresh. */
+/** Plans in one load while the stored lineup keeps changing under it; after the last the load fails and the newer one stays. */
 export const MAX_PLAN_ATTEMPTS = 3;
 
 // Fixed errors: nothing the server sent goes into either.
@@ -579,6 +580,11 @@ export class ServerLineupSource implements LineupSource {
         }
       }
       if (!live()) return CANCELLED;
+      // A change stored while this plan is made: it stops at its next step, before the days are built for nothing.
+      const outdated = (): boolean =>
+        canSave &&
+        start !== null &&
+        this.lineups?.changedSince(serverId, userId, start.revision) === true;
       // The days are built channel by channel with a pause between them, so the JS thread answers while a big library plans.
       // A load given up meanwhile stops at its next step, and nothing it throws then reaches a newer load.
       try {
@@ -611,9 +617,13 @@ export class ServerLineupSource implements LineupSource {
                 : (lineup, atMs, days) =>
                     this.noteDays(dayContext, lineup, atMs, days),
           },
-          { ...pacing, isLive: live },
+          { ...pacing, isLive: () => live() && !outdated() },
         );
       } catch (e) {
+        if (isStepsCancelled(e) && live() && outdated()) {
+          if (attempt < MAX_PLAN_ATTEMPTS) continue;
+          return CANCELLED;
+        }
         if (isStepsCancelled(e) || !live()) {
           // Debug builds only: why a build ended without a lineup (fixed words).
           trace(
@@ -638,7 +648,11 @@ export class ServerLineupSource implements LineupSource {
           start.revision,
         );
         // Edited since it was read (a channel change, Reset channels): plan again from what is stored now.
-        if (saved === "changed" && attempt < MAX_PLAN_ATTEMPTS) continue;
+        if (saved === "changed") {
+          if (attempt < MAX_PLAN_ATTEMPTS) continue;
+          // An outdated plan nobody stored is not a result: the caller keeps what it has, and Settings does not say "Saved".
+          return CANCELLED;
+        }
       }
       break;
     }

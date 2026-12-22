@@ -107,6 +107,27 @@ describe("LineupKeeper", () => {
     expect(await store.load(server, user)).toEqual({ kind: "absent" });
   });
 
+  it("counts a save that failed to write: the file may have changed", async () => {
+    const { files, keeper } = setup();
+    const { revision } = await keeper.start(server, user);
+    files.failWrite = true;
+    expect(await keeper.save(server, user, lineup(), refreshMeta())).toBe(
+      false,
+    );
+    files.failWrite = false;
+    expect(keeper.changedSince(server, user, revision)).toBe(true);
+    expect(
+      await keeper.save(
+        server,
+        user,
+        lineup(),
+        refreshMeta(),
+        undefined,
+        revision,
+      ),
+    ).toBe("changed");
+  });
+
   it("a write for one account does not refuse another's save", async () => {
     const { keeper } = setup();
     const otherUser = "0".repeat(32);
