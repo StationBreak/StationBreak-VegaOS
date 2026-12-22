@@ -1,6 +1,8 @@
 import React from "react";
+import { ScrollView } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { LineupResult } from "../data/lineupSource";
+import { openChannels } from "./channelsModel";
 import { ChannelsRoute } from "./ChannelsRoute";
 import { STORE_CALL_LIMIT_MS, type ChoicesKeeper } from "./choicesWriter";
 import { GUIDE_COLORS, type GuideTheme } from "../layout/guideTheme";
@@ -430,6 +432,75 @@ describe("the Channels screen takes each colour from its role in the palette", (
       paddingHorizontal: s(18),
       paddingVertical: s(10),
     });
+    act(() => tree.unmount());
+  });
+
+  it("the actions and number panels are headed by the channel's mark and name, with no range line (Fire)", async () => {
+    const px = (v: number) => Math.round((v * TEST_WINDOW.width) / 1920);
+    const name = openChannels(
+      {
+        lineup: RUN.lineup,
+        hidden: new Map(),
+        nowMs: RUN.nowMs,
+        boundaryMs: RUN.boundaryMs,
+      },
+      [],
+    ).rows[0]!.name;
+    const tree = await open(KEEPER, null);
+    const press = (eventType: string) =>
+      act(() => mockKey?.({ eventType, eventKeyAction: 0 }));
+    // The panel is the View with the 8 dp row gap.
+    const head = () => {
+      const panel = tree.root.find(
+        (n) =>
+          (n.type as unknown) === "View" &&
+          flatStyle(n.props.style).rowGap !== undefined &&
+          flatStyle(n.props.style).padding !== undefined,
+      );
+      const words = panel
+        .findAll((n) => (n.type as unknown) === "Text")
+        .map((n) => [n.props.children].flat(Infinity).join(""));
+      const marks = panel.findAll(
+        (n) =>
+          (n.type as unknown) === "View" &&
+          flatStyle(n.props.style).width === px(100) &&
+          flatStyle(n.props.style).height === px(56),
+      );
+      return { words, marks: marks.length };
+    };
+    press("select");
+    expect(head().words).toContain(name);
+    expect(head().marks).toBe(1);
+    press("down");
+    press("select");
+    expect(head().words).toContain(name);
+    expect(head().words.join()).not.toContain("Choose a number");
+    expect(head().marks).toBe(1);
+    act(() => tree.unmount());
+  });
+
+  it("a focused choice below a short panel's edge is scrolled into view", async () => {
+    const tree = await open(KEEPER, null);
+    const press = (eventType: string) =>
+      act(() => mockKey?.({ eventType, eventKeyAction: 0 }));
+    press("select");
+    const list = tree.root.findByType(ScrollView);
+    const scrollTo = jest.fn();
+    list.instance.scrollTo = scrollTo;
+    const layout = (y: number, height: number) => ({
+      nativeEvent: { layout: { x: 0, y, width: 100, height } },
+    });
+    act(() => {
+      list.props.onLayout(layout(0, 100));
+      list
+        .findAll((n) => (n.type as unknown) === "Text")
+        .forEach((n, at) => n.props.onLayout(layout(at * 96, 80)));
+    });
+    expect(scrollTo).not.toHaveBeenCalled();
+    press("down");
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 76, animated: false });
+    press("up");
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: false });
     act(() => tree.unmount());
   });
 });
