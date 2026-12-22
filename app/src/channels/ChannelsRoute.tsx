@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { addBackListener } from "../stan/openingGate";
+import { StepsCancelled } from "@stationbreak/core";
 import React, {
   useCallback,
   useEffect,
@@ -16,7 +17,7 @@ import { useSafeInsets } from "../layout/ScreenFitContext";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import { ChannelsScreen } from "./ChannelsScreen";
-import type { ChannelsContext } from "./channelsModel";
+import { failedText, type ChannelsContext } from "./channelsModel";
 import { numberOfChannel, replanned } from "./replanned";
 import type { ViewerChoices } from "./viewerChoices";
 import {
@@ -72,9 +73,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     [],
   );
   // Why changes are not being stored: a write failed ("save"), or what is stored could not be read, so nothing may be
-  // changed or written over it: the read failed ("unread", Fire's read-only lineup) or took too long ("slow"). Null while
-  // all is well.
-  const [failed, setFailed] = useState<"save" | "unread" | "slow" | null>(null);
+  // changed or written over it: the read failed ("unread", Fire's read-only lineup) or took too long ("slow"). Or a
+  // replan was rejected with the screen up ("replan", Fire's `Failed`). Null while all is well.
+  const [failed, setFailed] = useState<
+    "save" | "replan" | "unread" | "slow" | null
+  >(null);
   // Read once, when the screen opens: the caller may hand in a new keeper object on every render.
   const opening = useRef(props.store);
   // Made before the read, so the read's answer can always reach it; a new one for every opening of the screen.
@@ -82,9 +85,9 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   writer.current ??= new ChoicesWriter(opening.current, mustStore, () =>
     setFailed((was) => (was === "unread" || was === "slow" ? was : "save")),
   );
-  // A new change, or a row opened, takes the last save warning down (Fire clears its message then).
-  const clearSaveFailed = useCallback(() => {
-    setFailed((was) => (was === "save" ? null : was));
+  // A new change, or a row opened, takes the last failure's line down (Fire clears its message then).
+  const clearFailed = useCallback(() => {
+    setFailed((was) => (was === "save" || was === "replan" ? null : was));
   }, []);
 
   useEffect(() => {
@@ -135,18 +138,23 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       latest.current = choices;
       changed.current = true;
       reset.current = false;
-      clearSaveFailed();
+      clearFailed();
       writer.current?.save(choices);
     },
-    [clearSaveFailed],
+    [clearFailed],
   );
 
   const onReset = useCallback(() => {
+    const before = {
+      choices: latest.current,
+      changed: changed.current,
+      reset: reset.current,
+    };
     latest.current = [];
     changed.current = true;
     reset.current = true;
     // Fire's reset clears the message; before the write, so a failure of this one still shows.
-    clearSaveFailed();
+    clearFailed();
     writer.current?.reset();
     // After the stored record is gone, so forgetting it cannot take the new lineup with it.
     const next = choicesSettled().then(() =>
@@ -160,16 +168,26 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       resetting.current = null;
       onDone(run, null);
     };
-    next.then(close, close);
-  }, [run, onDone, onReplanning, clearSaveFailed]);
+    next.then(close, () => {
+      if (resetting.current !== next) return;
+      resetting.current = null;
+      setChoosing(false);
+      setFailed("replan");
+      // "Nothing was changed": the choices the reset forgot are stored again.
+      latest.current = before.choices;
+      changed.current = before.changed;
+      reset.current = before.reset;
+      writer.current?.save(before.choices);
+    });
+  }, [run, onDone, onReplanning, clearFailed]);
 
   const onHousehold = useCallback(
     (on: boolean) => {
       household.current = on;
       changed.current = true;
-      clearSaveFailed();
+      clearFailed();
     },
-    [clearSaveFailed],
+    [clearFailed],
   );
 
   const onWatch = useCallback((channelId: string) => {
@@ -182,6 +200,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     if (resetting.current !== null) {
       resetting.current = null;
       onDone(run, null);
+      return;
+    }
+    // Fire's Back takes the line down first; the next one closes.
+    if (failed === "replan") {
+      setFailed(null);
       return;
     }
     if (!changed.current) {
@@ -203,9 +226,13 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     // A replan a later close superseded is that close's to hand back.
     next.then(
       (planned) => onDone(planned, numberOfChannel(planned, id)),
-      () => undefined,
+      (error: unknown) => {
+        if (error instanceof StepsCancelled) return;
+        watchId.current = null;
+        setFailed("replan");
+      },
     );
-  }, [run, onDone, onReplanning]);
+  }, [run, onDone, onReplanning, failed]);
 
   // Back while the stored choices are read closes the screen with nothing changed (the screen itself is not up yet).
   useEffect(() => {
@@ -243,7 +270,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         onWatch={onWatch}
         onClose={onClose}
         notice={
-          failed === "save" ? "Couldn't save that change. Try again." : null
+          failed === "save"
+            ? "Couldn't save that change. Try again."
+            : failed === "replan"
+              ? failedText()
+              : null
         }
         readOnly={
           failed === "unread"
@@ -252,7 +283,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
               ? "Channels are still getting ready. Try again in a moment."
               : null
         }
-        onSelectRow={clearSaveFailed}
+        onSelectRow={clearFailed}
       />
     </View>
   );

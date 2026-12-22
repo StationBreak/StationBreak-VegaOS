@@ -1,4 +1,5 @@
 import React from "react";
+import { StepsCancelled } from "@stationbreak/core/src/engine/stepping";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { LineupResult } from "../data/lineupSource";
 import { ChannelsRoute } from "./ChannelsRoute";
@@ -264,6 +265,33 @@ describe("ChannelsRoute close", () => {
     expect(onReplanning).toHaveBeenCalledTimes(1);
     expect(onDone).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [new Error("synthetic"), "Something went wrong. Nothing was changed."],
+    // Superseded by a later close: that one's to answer for.
+    [new StepsCancelled(), null],
+  ])("a Watch whose replan is rejected (%s)", async (error, line) => {
+    mockReplanned.mockImplementationOnce(() => Promise.reject(error));
+    const onDone = jest.fn();
+    open(
+      {
+        read: () => Promise.resolve([]),
+        write: () => Promise.resolve(true),
+        forget: () => Promise.resolve(true),
+      },
+      { onDone },
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      screen()?.onSave(ON);
+      screen()?.onWatch("starter:example-one");
+      screen()?.onClose();
+    });
+    expect(screen()?.notice).toBe(line);
+    expect(onDone).not.toHaveBeenCalled();
+  });
 });
 
 describe("ChannelsRoute reset", () => {
@@ -299,14 +327,35 @@ describe("ChannelsRoute reset", () => {
     return { onDone, land: () => land(), fail: () => fail() };
   }
 
-  it.each(["land", "fail"] as const)(
-    "stays up while it plans, and closes when the plan ends (%s)",
-    async (end) => {
-      const reset = await resetting();
-      await act(async () => reset[end]());
-      expect(reset.onDone.mock.calls).toEqual([[RUN, null]]);
-    },
-  );
+  it("stays up while it plans, and closes when the plan lands", async () => {
+    const reset = await resetting();
+    await act(async () => reset.land());
+    expect(reset.onDone.mock.calls).toEqual([[RUN, null]]);
+  });
+
+  it("a rejected plan keeps the screen up with Fire's words and the stored choices; Back takes the line down, then closes", async () => {
+    const write = jest.spyOn(keeper, "write");
+    const reset = await resetting();
+    await act(async () => reset.fail());
+    await settle();
+    expect(screen()?.notice).toBe("Something went wrong. Nothing was changed.");
+    expect(screen()?.choosing).toBe(false);
+    expect(write).toHaveBeenLastCalledWith(ON);
+    act(() => screen()?.onClose());
+    expect(screen()?.notice).toBeNull();
+    expect(reset.onDone).not.toHaveBeenCalled();
+    act(() => screen()?.onClose());
+    expect(reset.onDone.mock.calls).toEqual([[RUN, null]]);
+    expect(mockReplanned).toHaveBeenCalledTimes(1);
+    write.mockRestore();
+  });
+
+  it("opening a row takes the rejected plan's line down", async () => {
+    const reset = await resetting();
+    await act(async () => reset.fail());
+    act(() => screen()?.onSelectRow());
+    expect(screen()?.notice).toBeNull();
+  });
 
   it("Back meanwhile closes at once, without planning twice or closing again", async () => {
     const reset = await resetting();
