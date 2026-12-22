@@ -67,15 +67,17 @@ const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
       alignItems: "center",
       justifyContent: "center",
     },
+    // Fire's card: tv-material's `surface` (ink, the page colour) inside a `surfaceVariant` (panel) edge, 16 dp corners.
     card: {
       width: "100%",
       maxWidth: dp(720),
       padding: dp(32),
-      gap: dp(24),
-      backgroundColor: c.sheet,
+      gap: dp(20),
+      backgroundColor: c.page,
+      borderRadius: dp(16),
       borderWidth: dp(2),
-      borderColor: c.line,
+      borderColor: c.card,
     },
     title: { color: c.textPrimary },
-    buttons: { flexDirection: "row", gap: dp(24) },
+    buttons: { flexDirection: "row", gap: dp(20) },
   });
