@@ -146,6 +146,20 @@ describe("StationCard", () => {
     });
   });
 
+  it("caps every line's font scale at Fire's 1.2", () => {
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(<StationCard spec={TROUBLE_SPEC} bannerShown={false} />);
+    });
+    const texts = tree.root.findAll((n) => (n.type as unknown) === "Text");
+    // Both headline lines, the status, the detail, the sign-off and the clock.
+    expect(texts).toHaveLength(6);
+    for (const text of texts) {
+      expect(text.props.maxFontSizeMultiplier).toBe(1.2);
+    }
+    act(() => tree.unmount());
+  });
+
   describe("the headline's shrink", () => {
     it("is 1 when the widest line fits the column, else the share that fits", () => {
       expect(headlineFit(3, 1000)).toBe(1);
