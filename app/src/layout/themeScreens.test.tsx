@@ -254,14 +254,14 @@ describe("each screen takes each colour from its role in the palette", () => {
         c.textSecondary,
       );
       expect(textStyle(tree, "Next").color).toBe(c.textSecondary);
-      // The first row is focused: the ring and the page colour.
+      // The first row is focused: the ring, and no fill (Fire `panelFocus`).
       const rows = tree.root.findAll(
         (n) =>
           (n.type as unknown) === "View" &&
           flatStyle(n.props.style).borderColor === c.focusFill,
       );
       expect(rows).toHaveLength(1);
-      expect(flatStyle(rows[0].props.style).backgroundColor).toBe(c.page);
+      expect(flatStyle(rows[0].props.style).backgroundColor).toBeUndefined();
       act(() => tree.unmount());
     }
   });

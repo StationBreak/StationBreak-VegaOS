@@ -876,3 +876,79 @@ describe("the values and keys at the end of a row (Fire `ChoiceValue`, `KeyCap`)
     expect(hasOk("appearance")).toBe(false);
   });
 });
+
+describe("SettingsSheet: Fire's row looks (GuideSettingsSheet.kt, CapRow.kt at 2bb2001c)", () => {
+  const family: FamilyView = {
+    known: true,
+    enabled: false,
+    pinSet: true,
+    // The middle cap, worded "Kids".
+    cap: "family",
+  };
+  const s = scaleFor(Dimensions.get("window").width);
+  const textNode = (tree: ReactTestRenderer, words: string) =>
+    tree.root.find(
+      (n) =>
+        (n.type as unknown) === "Text" &&
+        [n.props.children].flat(Infinity).join("") === words,
+    );
+  const styleOf = (tree: ReactTestRenderer, words: string) =>
+    flatStyle(textNode(tree, words).props.style);
+  const lineOf = (tree: ReactTestRenderer, id: string) =>
+    flatStyle(
+      tree.root
+        .find(
+          (n) =>
+            (n.type as unknown) === "View" &&
+            n.props.testID === `settings-row-${id}`,
+        )
+        .findAll((n) => (n.type as unknown) === "View")[1].props.style,
+    );
+
+  it("draws a link's chevron in the secondary colour", () => {
+    const { tree } = mount();
+    expect(styleOf(tree, "\u203A").color).toBe(GUIDE_COLORS.dark.textSecondary);
+  });
+
+  it("rings the focused row 3 dp wide, with no fill, in the room Fire's padding gives", () => {
+    const { tree } = mount();
+    const row = lineOf(tree, "appearance");
+    expect(row.borderWidth).toBe(s(6));
+    expect(row.borderColor).toBe(GUIDE_COLORS.dark.focusFill);
+    expect(row.backgroundColor).toBeUndefined();
+    // 6 by 10 dp less the ring.
+    expect(row.paddingVertical).toBe(s(6));
+    expect(row.paddingHorizontal).toBe(s(14));
+  });
+
+  it("draws the cap as Fire's segmented row: the chosen word filled, the others on the page colour", () => {
+    const { tree } = mount({ family, onFamily: jest.fn() });
+    const segment = (word: string) => {
+      let node = textNode(tree, word).parent!;
+      while ((node.type as unknown) !== "View") node = node.parent!;
+      return flatStyle(node.props.style);
+    };
+    const { textPrimary, page } = GUIDE_COLORS.dark;
+    expect(segment("Kids").backgroundColor).toBe(textPrimary);
+    expect(styleOf(tree, "Kids").color).toBe(page);
+    for (const word of ["Tots", "Teens"]) {
+      expect(segment(word).backgroundColor).toBe(page);
+      expect(styleOf(tree, word).color).toBe(textPrimary);
+    }
+    expect(segment("Tots").borderRadius).toBe(s(12));
+    // The label does not fill the row, so the words follow it; 4 dp above and below, less the ring.
+    expect(styleOf(tree, "Channels up to").flex).toBeUndefined();
+    expect(styleOf(tree, "Channels up to").flexShrink).toBe(1);
+    expect(lineOf(tree, "familyCap").paddingVertical).toBe(s(2));
+  });
+
+  it("dims the cap row and fills no word until the lock is known", () => {
+    const { tree } = mount({
+      family: { ...family, known: false },
+      onFamily: jest.fn(),
+    });
+    for (const words of ["Channels up to", "Tots", "Kids", "Teens"]) {
+      expect(styleOf(tree, words).opacity).toBe(0.7);
+    }
+  });
+});
