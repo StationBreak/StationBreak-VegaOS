@@ -1,4 +1,5 @@
 import React from "react";
+import { StyleSheet } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { Guide } from "./Guide";
 import { paletteFor } from "./guidePalette";
@@ -140,7 +141,15 @@ describe("the guide takes each colour from its role in the palette", () => {
         true,
       );
       // A cell that is not focused is the card fill.
-      expect(v.some((s) => s.backgroundColor === c.card)).toBe(true);
+      const resting = tree.root.findAll(
+        (n) => typeof n.type === "string" && n.props["aria-selected"] === false,
+      );
+      expect(resting.length).toBeGreaterThan(0);
+      expect(
+        resting.some(
+          (n) => StyleSheet.flatten(n.props.style).backgroundColor === c.card,
+        ),
+      ).toBe(true);
       act(() => tree.unmount());
     }
   });

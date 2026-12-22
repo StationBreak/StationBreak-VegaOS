@@ -116,6 +116,36 @@ const cellOf = (tree: ReactTestRenderer, s: string) => {
   return styleOf(node);
 };
 
+// The row's cells: the time columns, and on to the screen's edge (Fire's `bleed`).
+const rowOf = (tree: ReactTestRenderer) => {
+  let node = cellText(tree, "Film D")!.parent!;
+  while (
+    (node.type as unknown) !== "View" ||
+    styleOf(node).overflow !== "hidden"
+  ) {
+    node = node.parent!;
+  }
+  return styleOf(node);
+};
+const bleed = (tree: ReactTestRenderer) =>
+  styleOf(
+    tree.root.find(
+      (n) => (n.type as unknown) === "View" && n.props.testID === "guide-grid",
+    ),
+  ).paddingRight as number;
+const gridWidth = (tree: ReactTestRenderer) =>
+  (rowOf(tree).width as number) - bleed(tree);
+const textInsets = (tree: ReactTestRenderer, s: string) => {
+  const { left, width, paddingLeft, paddingRight } = cellOf(tree, s) as Record<
+    string,
+    number
+  >;
+  return [
+    Math.round(left! + paddingLeft!),
+    Math.round(gridWidth(tree) - (left! + width! - paddingRight!)),
+  ];
+};
+
 const C = GUIDE_COLORS.dark;
 const ROW: [number, number, string | null][] = [
   [0, 30, "both"],
@@ -289,7 +319,9 @@ describe("the progress line of a cell on now", () => {
       10,
     );
     press("right");
-    expect(widths(tree)[1]).toBe(0);
+    // Whatever is filled ends left of the time columns, where the row clips it.
+    const card = cellOf(tree, "Film D").left as number;
+    expect(card + widths(tree)[1]!).toBeLessThanOrEqual(0);
   });
 
   it("moves to the next cell with the clock and is not drawn on a plate", () => {
@@ -367,10 +399,8 @@ describe("the chevrons of a cell running past the page", () => {
   ];
   const path = (tree: ReactTestRenderer, id: string) =>
     hosts(tree, id)[0]!.findByType("Path" as never).props;
-  const pads = (tree: ReactTestRenderer) => {
-    const cell = cellOf(tree, "Film D");
-    return [cell.paddingLeft, cell.paddingRight];
-  };
+  // From the page's left edge to the text, and from the text to its right edge.
+  const pads = (tree: ReactTestRenderer) => textInsets(tree, "Film D");
 
   it("is a 5 by 10 dp, 1.5 dp chevron 6 dp in from the edge, with 14 dp of room for it", () => {
     const tree = mount(LONG);
@@ -380,14 +410,19 @@ describe("the chevrons of a cell running past the page", () => {
       strokeWidth: 3,
       fill: "none",
     });
-    // 86 px tall, the tip 12 px from the viewport's edge: 11 from the card's, at the 34 px wide drawing's right.
-    expect(path(tree, "guide-cell-later").d).toBe("M13 33L23 43L13 53");
+    // 86 px tall, the tip 12 px from the viewport's edge, at the 34 px wide drawing's right.
+    expect(path(tree, "guide-cell-later").d).toBe("M12 33L22 43L12 53");
     expect(styleOf(hosts(tree, "guide-cell-later")[0]!)).toMatchObject({
       position: "absolute",
-      right: 0,
       top: 0,
     });
-    expect(pads(tree)).toEqual([24, 28]);
+    const card = cellOf(tree, "Film D");
+    expect(
+      styleOf(hosts(tree, "guide-cell-later")[0]!).right as number,
+    ).toBeCloseTo(
+      (card.left as number) + (card.width as number) - gridWidth(tree),
+    );
+    expect(pads(tree)[1]).toBe(28);
     expect(JSON.stringify(tree.toJSON())).not.toMatch(/[\u25c0\u25b6]/);
   });
 
@@ -395,7 +430,7 @@ describe("the chevrons of a cell running past the page", () => {
     const tree = mount(LONG);
     press("right");
     expect(hosts(tree, "guide-cell-later")).toHaveLength(0);
-    expect(pads(tree)).toEqual([24, 28]);
+    expect(pads(tree)[1]).toBe(28);
   });
 
   it("points back once the page has moved past the cell's start, not at the grid's", () => {
@@ -407,7 +442,64 @@ describe("the chevrons of a cell running past the page", () => {
     expect(hosts(tree, "guide-cell-earlier")).toHaveLength(0);
     press("right");
     press("right");
-    expect(path(tree, "guide-cell-earlier").d).toBe("M21 33L11 43L21 53");
+    expect(path(tree, "guide-cell-earlier").d).toBe("M22 33L12 43L22 53");
     expect(pads(tree)[0]).toBe(52);
+    // The tip stays at the page's edge, not the card's.
+    expect(
+      styleOf(hosts(tree, "guide-cell-earlier")[0]!).left as number,
+    ).toBeCloseTo(-(cellOf(tree, "Film D").left as number));
+  });
+});
+
+describe("a cell the page cuts", () => {
+  it("runs on to the screen's edge on the right, its text kept to the page", () => {
+    const tree = mount([
+      [0, 30, "both"],
+      [30, 150, "film"],
+    ]);
+    expect(bleed(tree)).toBeGreaterThan(0);
+    const card = cellOf(tree, "Film D");
+    expect((card.left as number) + (card.width as number)).toBeGreaterThan(
+      rowOf(tree).width as number,
+    );
+    expect(textInsets(tree, "Film D")[1]).toBe(28);
+  });
+
+  it("is clipped flush at the time columns' left edge, its text 12 dp from it", () => {
+    // Two moves right put the focus past the film: the page has moved on, and the film draws its chevron.
+    const tree = mount([
+      [0, 30, "both"],
+      [30, 105, "film"],
+      [105, 180, "number"],
+    ]);
+    press("right");
+    press("right");
+    expect(cellOf(tree, "Film D").left as number).toBeLessThan(0);
+    expect(textInsets(tree, "Film D")[0]).toBe(52);
+  });
+
+  it("keeps its rounded end at the grid's start, as Fire", () => {
+    const tree = mount([
+      [-30, 45, "film"],
+      [45, 90, "number"],
+    ]);
+    expect(cellOf(tree, "Film D").left).toBe(1);
+    expect(textInsets(tree, "Film D")[0]).toBe(25);
+  });
+
+  it("shows the next page's cell past the columns as a bare card", () => {
+    const tree = mount([
+      [0, 90, "film"],
+      [90, 150, "number"],
+    ]);
+    const next = tree.root.find(
+      (n) =>
+        (n.type as unknown) === "View" &&
+        String(n.props.accessibilityLabel).startsWith("Series B"),
+    );
+    expect(styleOf(next).left).toBeCloseTo(gridWidth(tree) + 1);
+    expect(styleOf(next).paddingLeft).toBeUndefined();
+    expect(styleOf(next).paddingRight).toBeUndefined();
+    expect(cellText(tree, "Series B")).toBeUndefined();
   });
 });

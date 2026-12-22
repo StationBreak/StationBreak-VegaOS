@@ -355,17 +355,18 @@ function ChannelBox(props: {
 
 /**
  * The mark of a cell that runs on past one side of the page (Fire `cellLook`): 5 dp deep and 10 dp tall, 1.5 dp
- * stroke, the tip 6 dp in from the viewport's edge, which the card stops `CELL_INSET` short of.
+ * stroke, the tip 6 dp in from the viewport's edge, which is `at` in from that side of the card.
  */
 function Chevron(props: {
   side: "left" | "right";
+  at: number;
   height: number;
   color: string;
   s: (px: number) => number;
 }) {
-  const { side, height, color, s } = props;
+  const { side, at, height, color, s } = props;
   const width = s(34);
-  const inset = s(CHEVRON_INSET - CELL_INSET);
+  const inset = s(CHEVRON_INSET);
   const tip = side === "left" ? inset : width - inset;
   const tail = side === "left" ? tip + s(10) : tip - s(10);
   const middle = height / 2;
@@ -375,7 +376,7 @@ function Chevron(props: {
       style={{
         position: "absolute",
         top: 0,
-        [side]: 0,
+        [side]: at,
       }}
     >
       <Svg width={width} height={height}>
@@ -412,7 +413,7 @@ function CellView(props: {
   const { nowMs, inRun } = props;
   const { s, gridWidth, rowHeight } = layout;
   const { left, width, compact } = cellBox(
-    cell.startMs,
+    Math.max(cell.startMs, originMs),
     cell.endMs,
     viewportStartMs,
     spanMs,
@@ -451,6 +452,9 @@ function CellView(props: {
   const earlier =
     !compact && viewportStartMs > originMs && cell.startMs < viewportStartMs;
   const later = !compact && cell.endMs > viewportStartMs + spanMs;
+  // How far the card runs past the viewport at each side.
+  const cutLeft = Math.max(0, -left);
+  const cutRight = Math.max(0, left + width - gridWidth);
   const onAir = !plate && cell.startMs <= nowMs && nowMs < cell.endMs;
   return (
     <View
@@ -466,9 +470,12 @@ function CellView(props: {
           width,
           height,
           borderRadius: s(CELL_RADIUS),
-          // 12 dp from the cell's edge to its text, focused or not (Fire `TextStart`, `TextEnd`).
-          paddingLeft: s(TEXT_INSET + (earlier ? CHEVRON_ROOM : 0)),
-          paddingRight: s(later ? CHEVRON_ROOM : TEXT_INSET),
+          // 12 dp from the card's edge, or the viewport's where it cuts the card, focused or not (Fire `placeText`).
+          // None on a compact cell: it writes nothing, and padding wider than the card would widen it.
+          ...(!compact && {
+            paddingLeft: cutLeft + s(TEXT_INSET + (earlier ? CHEVRON_ROOM : 0)),
+            paddingRight: cutRight + s(later ? CHEVRON_ROOM : TEXT_INSET),
+          }),
           // A fill alone, at rest and focused, plates too (Fire `drawGuideCard`).
           backgroundColor: focused ? palette.focus : palette.cell,
         },
@@ -548,10 +555,22 @@ function CellView(props: {
         </View>
       )}
       {!focused && earlier && (
-        <Chevron side="left" height={height} color={palette.dim} s={s} />
+        <Chevron
+          side="left"
+          at={cutLeft}
+          height={height}
+          color={palette.dim}
+          s={s}
+        />
       )}
       {!focused && later && (
-        <Chevron side="right" height={height} color={palette.dim} s={s} />
+        <Chevron
+          side="right"
+          at={left + width - gridWidth}
+          height={height}
+          color={palette.dim}
+          s={s}
+        />
       )}
     </View>
   );
@@ -845,6 +864,8 @@ export function Guide(props: GuideProps) {
     s,
   };
   const runs = useRowRuns(rows, gridView, layout.twoLines, fontScale);
+  // Cards run on past the time columns to the screen's right edge (Fire's `bleed`).
+  const bledMs = (insets.right / layout.gridWidth) * spanMs;
   const ticks: number[] = [];
   for (
     let t = state.viewportStartMs;
@@ -1172,14 +1193,18 @@ export function Guide(props: GuideProps) {
                   s={s}
                 />
                 <View
-                  style={{ width: layout.gridWidth, height: layout.rowHeight }}
+                  style={{
+                    width: layout.gridWidth + insets.right,
+                    height: layout.rowHeight,
+                    overflow: "hidden",
+                  }}
                 >
                   {row.cells
                     .map((cell, cellIndex) => ({ cell, cellIndex }))
                     .filter(
                       ({ cell }) =>
                         cell.endMs > state.viewportStartMs &&
-                        cell.startMs < state.viewportStartMs + spanMs,
+                        cell.startMs < state.viewportStartMs + spanMs + bledMs,
                     )
                     .map(({ cell, cellIndex }) => (
                       <CellView

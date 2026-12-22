@@ -16,8 +16,9 @@ export const CELL_RADIUS = 4;
 export const CHEVRON_INSET = 12;
 
 export interface CellBox {
+  /** From the viewport's left edge: negative for a cell that began before it, which the row clips. */
   readonly left: number;
-  /** The drawn width: the cell's width in view, never under `MIN_CELL_WIDTH`, less the inset at each side. */
+  /** The drawn width: the cell's whole width, never under `MIN_CELL_WIDTH`, less the inset at each side. */
   readonly width: number;
   /** Too narrow for a label (the cell is its fill and nothing else). */
   readonly compact: boolean;
@@ -68,7 +69,11 @@ export function timeX(
   return ((ms - viewportStartMs) / spanMs) * gridWidth;
 }
 
-/** Where a cell from `startMs` to `endMs` stands in a viewport of `spanMs` from `viewportStartMs`, `gridWidth` wide; `s` scales design pixels. */
+/**
+ * Where a cell from `startMs` (no earlier than the grid's start) to `endMs` stands in a viewport of `spanMs` from
+ * `viewportStartMs`, `gridWidth` wide; `s` scales design pixels. Its true place, past the viewport too (Fire
+ * `CellPlace`): the row clips it at the columns' left edge and the screen's right.
+ */
 export function cellBox(
   startMs: number,
   endMs: number,
@@ -77,12 +82,15 @@ export function cellBox(
   gridWidth: number,
   s: (px: number) => number,
 ): CellBox {
-  const from = Math.max(startMs, viewportStartMs);
-  const to = Math.min(endMs, viewportStartMs + spanMs);
-  const inView = timeX(to, from, spanMs, gridWidth);
+  const x = timeX(startMs, viewportStartMs, spanMs, gridWidth);
+  const length = Math.max(
+    timeX(endMs, startMs, spanMs, gridWidth),
+    s(MIN_CELL_WIDTH),
+  );
+  const inView = Math.min(x + length, gridWidth) - Math.max(x, 0);
   return {
-    left: timeX(from, viewportStartMs, spanMs, gridWidth) + s(CELL_INSET),
-    width: Math.max(inView, s(MIN_CELL_WIDTH)) - s(CELL_GAP),
+    left: x + s(CELL_INSET),
+    width: length - s(CELL_GAP),
     compact: inView < s(COMPACT_BELOW),
   };
 }

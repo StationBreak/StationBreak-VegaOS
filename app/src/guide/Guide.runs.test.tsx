@@ -155,8 +155,8 @@ it("marks only the focused cell selected, as Fire", () => {
 it("counts the whole run, not only the cells in view", () => {
   const tree = mount(20);
   measure(tree);
-  // The 90 minutes in view hold 9 of the 20.
-  expect(runCells(tree)).toHaveLength(9);
+  // The 90 minutes in view hold 9 of the 20; the next is drawn past the columns, to the screen's edge.
+  expect(runCells(tree)).toHaveLength(10);
   expect(gridTexts(tree)).toContain(" \u00B7 20");
   act(() => tree.unmount());
 });
