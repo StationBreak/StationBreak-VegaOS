@@ -99,6 +99,8 @@ import {
 import { PanelTitle } from "./PanelTitle";
 import { PanelBody } from "./PanelBody";
 import { ProgressLine } from "./ProgressLine";
+import { FocusFill } from "./FocusFill";
+import { useReducedMotion } from "../stan/useLoop";
 import { MetaRow } from "./MetaRow";
 import { ChannelLine } from "./ChannelLine";
 import type { GuideLogos } from "./guideLogos";
@@ -394,7 +396,10 @@ function Chevron(props: {
 function CellView(props: {
   cell: GuideCell;
   focused: boolean;
-  selected: boolean;
+  /** Reduced motion: the focus fill switches at once (Fire `snap`). */
+  still: boolean;
+  /** The row was on screen already, so a cell of it that gains the focus fades in; a new row's is just there. */
+  rowShown: boolean;
   originMs: number;
   viewportStartMs: number;
   spanMs: number;
@@ -410,7 +415,14 @@ function CellView(props: {
   const styles = useThemedStyles(stylesFor);
   const { cell, focused, originMs, viewportStartMs, spanMs, layout, wording } =
     props;
-  const { nowMs, inRun } = props;
+  const { nowMs, inRun, still } = props;
+  // The focus fill stays up after the focus has gone, until it has faded.
+  const [lit, setLit] = useState(focused);
+  if (focused && !lit) {
+    setLit(true);
+  }
+  const filled = focused || (lit && !still);
+  const unlight = useCallback(() => setLit(false), []);
   const { s, gridWidth, rowHeight } = layout;
   const { left, width, compact } = cellBox(
     Math.max(cell.startMs, originMs),
@@ -456,12 +468,51 @@ function CellView(props: {
   const cutLeft = Math.max(0, -left);
   const cutRight = Math.max(0, left + width - gridWidth);
   const onAir = !plate && cell.startMs <= nowMs && nowMs < cell.endMs;
+  // Over the whole card, whatever its padding.
+  const corners = {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    width,
+    height,
+    borderRadius: s(CELL_RADIUS),
+  } as const;
+  // Fire's `drawProgress`: 1.5 dp along the bottom edge, filled to the now line.
+  const progress = (testID: string, track: string, done: string) => (
+    <View
+      testID={testID}
+      style={{
+        position: "absolute",
+        left: 0,
+        bottom: 0,
+        width,
+        height: s(3),
+        backgroundColor: track,
+      }}
+    >
+      <View
+        testID={`${testID}-done`}
+        style={{
+          height: s(3),
+          width: Math.min(
+            width,
+            Math.max(
+              0,
+              timeX(nowMs, viewportStartMs, spanMs, gridWidth) - left,
+            ),
+          ),
+          backgroundColor: done,
+        }}
+      />
+    </View>
+  );
   return (
     <View
       // Every cell, titled or not, says Fire's description in place of its drawn text.
       accessible
       accessibilityLabel={cellSpokenLabel(cell, nowMs, props.playing, wording)}
-      aria-selected={props.selected}
+      // Fire's `focusOf` is null under the menu, so nothing is focused or selected there.
+      aria-selected={focused}
       style={[
         styles.cell,
         {
@@ -476,11 +527,43 @@ function CellView(props: {
             paddingLeft: cutLeft + s(TEXT_INSET + (earlier ? CHEVRON_ROOM : 0)),
             paddingRight: cutRight + s(later ? CHEVRON_ROOM : TEXT_INSET),
           }),
-          // A fill alone, at rest and focused, plates too (Fire `drawGuideCard`).
-          backgroundColor: focused ? palette.focus : palette.cell,
+          // A fill alone, at rest and focused (`FocusFill`, over it), plates too (Fire `drawGuideCard`).
+          backgroundColor: palette.cell,
         },
       ]}
     >
+      {onAir && (
+        // Clipped to the card's corners.
+        <View
+          testID="guide-cell-progress-clip"
+          style={[corners, { overflow: "hidden" }]}
+        >
+          {progress(
+            "guide-cell-progress",
+            palette.progressTrack,
+            palette.focus,
+          )}
+        </View>
+      )}
+      {filled && (
+        <FocusFill
+          focused={focused}
+          from={still || !props.rowShown ? 1 : 0}
+          onGone={unlight}
+          style={{
+            ...corners,
+            overflow: "hidden",
+            backgroundColor: palette.focus,
+          }}
+        >
+          {onAir &&
+            progress(
+              "guide-cell-focus-progress",
+              palette.focusTrack,
+              palette.focusText,
+            )}
+        </FocusFill>
+      )}
       <Text
         numberOfLines={1}
         style={{
@@ -509,52 +592,8 @@ function CellView(props: {
           {second}
         </Text>
       )}
-      {onAir && (
-        // Fire's `drawProgress`: 1.5 dp along the bottom edge, filled to the now line.
-        // Clipped to the card's corners.
-        <View
-          testID="guide-cell-progress-clip"
-          style={{
-            position: "absolute",
-            left: 0,
-            top: 0,
-            width,
-            height,
-            borderRadius: s(CELL_RADIUS),
-            overflow: "hidden",
-          }}
-        >
-          <View
-            testID="guide-cell-progress"
-            style={{
-              position: "absolute",
-              left: 0,
-              bottom: 0,
-              width,
-              height: s(3),
-              backgroundColor: focused
-                ? palette.focusTrack
-                : palette.progressTrack,
-            }}
-          >
-            <View
-              testID="guide-cell-progress-done"
-              style={{
-                height: s(3),
-                width: Math.min(
-                  width,
-                  Math.max(
-                    0,
-                    timeX(nowMs, viewportStartMs, spanMs, gridWidth) - left,
-                  ),
-                ),
-                backgroundColor: focused ? palette.focusText : palette.focus,
-              }}
-            />
-          </View>
-        </View>
-      )}
-      {!focused && earlier && (
+      {/* Fire draws none while the fill has any opacity. */}
+      {!filled && earlier && (
         <Chevron
           side="left"
           at={cutLeft}
@@ -563,7 +602,7 @@ function CellView(props: {
           s={s}
         />
       )}
-      {!focused && later && (
+      {!filled && later && (
         <Chevron
           side="right"
           at={left + width - gridWidth}
@@ -864,6 +903,12 @@ export function Guide(props: GuideProps) {
     s,
   };
   const runs = useRowRuns(rows, gridView, layout.twoLines, fontScale);
+  const still = useReducedMotion();
+  // The rows of the last frame drawn: Fire composes a row's cells together, so only a new row's cells start filled.
+  const shownRows = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    shownRows.current = new Set(rows.map((row) => row.channelId));
+  });
   // Cards run on past the time columns to the screen's right edge (Fire's `bleed`).
   const bledMs = (insets.right / layout.gridWidth) * spanMs;
   const ticks: number[] = [];
@@ -1162,7 +1207,8 @@ export function Guide(props: GuideProps) {
         <View>
           {rows.map((row, i) => {
             const rowIndex = state.firstRow + i;
-            const rowFocused = focus?.row === rowIndex;
+            // Nothing of the grid is focused under the menu (Fire `focusOf`, `channelFocusOf`).
+            const rowFocused = state.menu === null && focus?.row === rowIndex;
             const channelFocused = rowFocused && state.onChannel;
             const focusedIndex =
               rowFocused && !state.onChannel ? focus?.cellIndex : undefined;
@@ -1211,10 +1257,8 @@ export function Guide(props: GuideProps) {
                         key={cell.startMs}
                         cell={cell}
                         focused={cellIndex === focusedIndex}
-                        // Fire's `focusOf` is null under the menu: nothing is selected, whatever is drawn.
-                        selected={
-                          state.menu === null && cellIndex === focusedIndex
-                        }
+                        still={still}
+                        rowShown={shownRows.current.has(row.channelId)}
                         originMs={model.startMs}
                         viewportStartMs={state.viewportStartMs}
                         spanMs={spanMs}

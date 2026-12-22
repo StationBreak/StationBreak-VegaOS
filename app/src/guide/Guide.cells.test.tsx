@@ -1,5 +1,11 @@
 import React from "react";
-import { StyleSheet, Text } from "react-native";
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  StyleSheet,
+  Text,
+} from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
@@ -310,7 +316,7 @@ describe("the progress line of a cell on now", () => {
     expect(done).toBe(track);
   });
 
-  it("is empty, never negative, when the page has moved past now", () => {
+  it("is filled to the exact time on a card the page cuts on the left, out of sight", () => {
     const tree = mount(
       [
         [0, 100, "film"],
@@ -319,9 +325,13 @@ describe("the progress line of a cell on now", () => {
       10,
     );
     press("right");
-    // Whatever is filled ends left of the time columns, where the row clips it.
     const card = cellOf(tree, "Film D").left as number;
-    expect(card + widths(tree)[1]!).toBeLessThanOrEqual(0);
+    expect(card).toBeLessThan(0);
+    // The card is 100 minutes less the 2 px gap and starts 1 px after its time.
+    const [width, done] = widths(tree);
+    expect(done).toBeCloseTo((10 * (width! + 2)) / 100 - 1);
+    // Whatever is filled ends left of the time columns, where the row clips it.
+    expect(card + done!).toBeLessThanOrEqual(0);
   });
 
   it("moves to the next cell with the clock and is not drawn on a plate", () => {
@@ -348,13 +358,18 @@ describe("the progress line of a cell on now", () => {
     (theme) => {
       const c = GUIDE_COLORS[theme];
       const tree = mount(ROW, 10, theme);
-      const colours = () =>
-        ["guide-cell-progress", "guide-cell-progress-done"].map(
+      const colours = (of: string) =>
+        [of, `${of}-done`].map(
           (id) => styleOf(hosts(tree, id)[0]!).backgroundColor,
         );
-      expect(colours()).toEqual([withAlpha(c.focusText, 0.2), c.focusText]);
-      press("right");
-      expect(colours()).toEqual([c.progressTrack, c.focusFill]);
+      expect(colours("guide-cell-progress")).toEqual([
+        c.progressTrack,
+        c.focusFill,
+      ]);
+      expect(colours("guide-cell-focus-progress")).toEqual([
+        withAlpha(c.focusText, 0.2),
+        c.focusText,
+      ]);
     },
   );
 
@@ -367,7 +382,12 @@ describe("the progress line of a cell on now", () => {
 describe("a cell at rest", () => {
   it("is a fill alone, as is the focus: no outline on either", () => {
     const tree = mount(ROW);
-    expect(cellOf(tree, "Series A").backgroundColor).toBe(C.focusFill);
+    // The focus fill lies over the card's own.
+    expect(cellOf(tree, "Series A").backgroundColor).toBe(C.card);
+    expect(styleOf(hosts(tree, "guide-cell-focus")[0]!)).toMatchObject({
+      backgroundColor: C.focusFill,
+      borderRadius: 4,
+    });
     for (const title of ["Series A", "Series B"]) {
       const cell = cellOf(tree, title);
       expect(cell.borderWidth).toBeUndefined();
@@ -434,6 +454,7 @@ describe("the chevrons of a cell running past the page", () => {
   });
 
   it("points back once the page has moved past the cell's start, not at the grid's", () => {
+    jest.useFakeTimers();
     const tree = mount([
       [-30, 30, "both"],
       [30, 105, "film"],
@@ -442,12 +463,16 @@ describe("the chevrons of a cell running past the page", () => {
     expect(hosts(tree, "guide-cell-earlier")).toHaveLength(0);
     press("right");
     press("right");
+    act(() => {
+      jest.advanceTimersByTime(500);
+    });
     expect(path(tree, "guide-cell-earlier").d).toBe("M22 33L12 43L22 53");
     expect(pads(tree)[0]).toBe(52);
     // The tip stays at the page's edge, not the card's.
     expect(
       styleOf(hosts(tree, "guide-cell-earlier")[0]!).left as number,
     ).toBeCloseTo(-(cellOf(tree, "Film D").left as number));
+    jest.useRealTimers();
   });
 });
 
@@ -501,5 +526,113 @@ describe("a cell the page cuts", () => {
     expect(styleOf(next).paddingLeft).toBeUndefined();
     expect(styleOf(next).paddingRight).toBeUndefined();
     expect(cellText(tree, "Series B")).toBeUndefined();
+  });
+});
+
+describe("the focus fade", () => {
+  type Fade = {
+    to: number;
+    config: Animated.TimingAnimationConfig;
+    end: () => void;
+    stopped: boolean;
+  };
+  let fades: Fade[];
+  let reduced = false;
+  beforeEach(() => {
+    fades = [];
+    reduced = false;
+    jest.spyOn(Animated, "timing").mockImplementation((_value, config) => {
+      const fade: Fade = {
+        to: config.toValue as number,
+        config,
+        end: () => undefined,
+        stopped: false,
+      };
+      return {
+        start: (done?: Animated.EndCallback) => {
+          fade.end = () => done?.({ finished: true });
+          // The panel's logo cross-fade has its own, shorter one.
+          if (config.duration !== 120) {
+            fades.push(fade);
+          }
+        },
+        stop: () => {
+          fade.stopped = true;
+        },
+        reset: () => undefined,
+      };
+    });
+    jest
+      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+      .mockImplementation(() => Promise.resolve(reduced));
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  const lit = (tree: ReactTestRenderer) => hosts(tree, "guide-cell-focus");
+  const finish = () => act(() => fades.forEach((f) => !f.stopped && f.end()));
+  const opacity = (tree: ReactTestRenderer) =>
+    lit(tree).map((n) => Number(JSON.stringify(styleOf(n).opacity)));
+
+  it("is there at once when the guide opens", () => {
+    const tree = mount(ROW);
+    expect(opacity(tree)).toEqual([1]);
+  });
+
+  it("fades out of one cell and into the next over 160 ms ease-out, on the native driver", () => {
+    const tree = mount(ROW);
+    fades = [];
+    press("right");
+    expect(lit(tree)).toHaveLength(2);
+    // Only the cell left and the cell reached animate.
+    expect(fades.map((f) => f.to).sort()).toEqual([0, 1]);
+    for (const f of fades) {
+      expect(f.config).toMatchObject({ duration: 160, useNativeDriver: true });
+      expect(f.config.easing!(0.5)).toBeCloseTo(
+        Easing.bezier(0, 0, 0.58, 1)(0.5),
+      );
+    }
+    finish();
+    expect(lit(tree)).toHaveLength(1);
+  });
+
+  it("keeps the chevron off the cell it left until the fill has gone", () => {
+    const tree = mount([
+      [0, 30, "both"],
+      [30, 150, "film"],
+    ]);
+    press("right");
+    finish();
+    press("left");
+    expect(hosts(tree, "guide-cell-later")).toHaveLength(0);
+    finish();
+    expect(hosts(tree, "guide-cell-later")).toHaveLength(1);
+  });
+
+  it("fades into a cell that paging has only just brought in, as Fire's composed row does", () => {
+    const tree = mount([
+      [0, 120, "film"],
+      [120, 180, "number"],
+    ]);
+    fades = [];
+    press("right");
+    expect(fades.map((f) => f.to)).toContain(1);
+    // The new cell starts clear of the fill.
+    expect(opacity(tree)).toContain(0);
+  });
+
+  it("draws no fill on any cell while the menu is open", () => {
+    const tree = mount(ROW);
+    press("menu");
+    finish();
+    expect(lit(tree)).toHaveLength(0);
+    expect(styleOf(cellText(tree, "Series A")!).color).toBe(C.textPrimary);
+  });
+
+  it("switches at once with reduced motion", async () => {
+    reduced = true;
+    const tree = mount(ROW);
+    await act(async () => undefined);
+    press("right");
+    expect(opacity(tree)).toEqual([1]);
   });
 });
