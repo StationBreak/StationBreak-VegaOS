@@ -162,7 +162,7 @@ describe("the guide's channel column", () => {
     expect(marks()).toEqual([C.line, C.textSecondary, true]);
     press("menu");
     press("left");
-    expect(marks()).toEqual([C.keyCapStroke, C.textPrimary, false]);
+    expect(marks()).toEqual([C.line, C.textSecondary, false]);
     press("menu");
     expect(marks()).toEqual([C.line, C.textSecondary, true]);
   });
@@ -176,8 +176,21 @@ describe("the guide's channel column", () => {
       borderColor: C.focusFill,
     });
     expect(flatStyle(tile(tree, 1).props.style).backgroundColor).toBe(C.card);
-    expect(numberStyle(tree, 1).color).toBe(C.textPrimary);
     expect(hosts(tree, "guide-tile-focus")).toHaveLength(1);
+  });
+
+  it("keeps the plain line and resting number with focus on the column, unless playing", () => {
+    // Fire's `focusOf` is null on the column: only the outline says where focus is.
+    // Focus opens on the playing channel's row.
+    const tree = mount(2);
+    press("left");
+    expect(part(tree, 2, "guide-tile-focus")).not.toBeNull();
+    expect(part(tree, 2, "guide-tile-line")?.borderColor).toBe(C.line);
+    expect(numberStyle(tree, 2).color).toBe(C.textPrimary);
+    press("up");
+    expect(part(tree, 1, "guide-tile-focus")).not.toBeNull();
+    expect(part(tree, 1, "guide-tile-line")?.borderColor).toBe(C.line);
+    expect(numberStyle(tree, 1).color).toBe(C.textSecondary);
   });
 
   it("gives the first visible row no divider when the row scrolled off above it is in another band", () => {
