@@ -1159,6 +1159,15 @@ describe("CatalogManifest", () => {
     );
   });
 
+  it("theKidsKeysNowFamilyAreAllEverKidSafe", () => {
+    expect(StarterCatalog.KIDS_KEYS_NOW_FAMILY.size).toBeGreaterThan(0);
+    for (const key of StarterCatalog.KIDS_KEYS_NOW_FAMILY) {
+      expect({ key, held: StarterCatalog.EVER_KID_SAFE_KEYS.has(key) }).toEqual(
+        { key, held: true },
+      );
+    }
+  });
+
   it("theEverKidSafeKeysAreStillTheVersionOneSet", () => {
     expect(StarterCatalog.EVER_KID_SAFE_KEYS).toEqual(
       new Set(keysOf(CATALOG_MANIFEST_V1)),
