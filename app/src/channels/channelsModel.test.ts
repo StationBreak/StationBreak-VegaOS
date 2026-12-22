@@ -479,6 +479,7 @@ describe("actionsOf", () => {
       "watch",
       "switchOff",
       "changeNumber",
+      "about",
     ]);
   });
 
@@ -486,6 +487,7 @@ describe("actionsOf", () => {
     expect(actionsOf(rowFor({ group: "on", reason: "EmptyToday" }))).toEqual([
       "switchOff",
       "changeNumber",
+      "about",
     ]);
   });
 
@@ -493,10 +495,12 @@ describe("actionsOf", () => {
     expect(actionsOf(rowFor({ group: "shelf" }))).toEqual([
       "switchOn",
       "changeNumber",
+      "about",
     ]);
     expect(actionsOf(rowFor({ group: "off" }))).toEqual([
       "switchOn",
       "changeNumber",
+      "about",
     ]);
   });
 
@@ -506,6 +510,7 @@ describe("actionsOf", () => {
       "switchOff",
       "changeNumber",
       "defaultNumber",
+      "about",
     ]);
   });
 });
@@ -573,6 +578,7 @@ describe("the copy", () => {
     expect(choiceText("switchOff")).toBe("Switch off");
     expect(choiceText("changeNumber")).toBe("Change number");
     expect(choiceText("defaultNumber")).toBe("Default number");
+    expect(choiceText("about")).toBe("About this channel");
     expect(choiceText("cancel")).toBe("Cancel");
     expect(choiceText("confirm")).toBe("");
     expect(choiceText("nope")).toBe("");
@@ -816,6 +822,7 @@ describe("channelsKey in the actions panel", () => {
       "watch",
       "switchOff",
       "changeNumber",
+      "about",
     ]);
     expect(channelsKey(screen, "down", ctx).screen.choice).toBe(1);
     expect(channelsKey(screen, "up", ctx).screen.choice).toBe(0);
@@ -840,6 +847,68 @@ describe("channelsKey in the actions panel", () => {
 });
 
 // --- switching off and on ---------------------------------------------------------------------------------------------
+
+describe("the properties sheet (Fire `ChannelPropertiesSheet`)", () => {
+  const lineup = lineupOf([
+    leftoversChannel("leftovers:one", 100),
+    leftoversChannel("leftovers:shelf", 200, { state: "shelf" }),
+  ]);
+  const ctx = context(lineup);
+  const about = (id: string, readOnly = false) => {
+    const screen = focusRow(ctx, openChannels(ctx, [], readOnly), id);
+    return channelsKey(choose(ctx, screen, "about"), "OK", ctx).screen;
+  };
+
+  it("opens from the actions panel with the row's actions but About", () => {
+    const screen = about("leftovers:one");
+    expect(screen.about).toBe("leftovers:one");
+    expect(screen.panel).toBeNull();
+    expect(panelChoices(screen)).toEqual([
+      "watch",
+      "switchOff",
+      "changeNumber",
+    ]);
+  });
+
+  it("goes back to the list on Back, the focus still on the row", () => {
+    const out = channelsKey(about("leftovers:shelf"), "back", ctx);
+    expect(out.effects).toEqual([]);
+    expect(out.screen.about).toBeNull();
+    expect(out.screen.focus).toBe("leftovers:shelf");
+  });
+
+  it("applies a change and stays open with the new actions", () => {
+    const out = channelsKey(about("leftovers:shelf"), "OK", ctx);
+    expect(out.effects.map((effect) => effect.kind)).toEqual(["save"]);
+    expect(out.screen.about).toBe("leftovers:shelf");
+    expect(panelChoices(out.screen)[0]).toBe("watch");
+  });
+
+  it("keeps the sheet under the number panel, and Back closes the panel only", () => {
+    let screen = about("leftovers:shelf");
+    screen = channelsKey(screen, "down", ctx).screen;
+    screen = channelsKey(screen, "OK", ctx).screen;
+    expect(screen.panel?.kind).toBe("number");
+    screen = channelsKey(screen, "back", ctx).screen;
+    expect(screen.panel).toBeNull();
+    expect(screen.about).toBe("leftovers:shelf");
+  });
+
+  it("watches and closes from the sheet", () => {
+    const out = channelsKey(about("leftovers:one"), "OK", ctx);
+    expect(out.effects).toEqual([
+      { kind: "watch", channelId: "leftovers:one" },
+      { kind: "close" },
+    ]);
+  });
+
+  it("offers only Watch on a read-only lineup, and Cancel where there is nothing to do", () => {
+    expect(panelChoices(about("leftovers:one", true))).toEqual(["watch"]);
+    const none = about("leftovers:shelf", true);
+    expect(panelChoices(none)).toEqual(["cancel"]);
+    expect(channelsKey(none, "OK", ctx).screen.about).toBeNull();
+  });
+});
 
 describe("channelsKey switching a channel off", () => {
   const lineup = () =>
@@ -884,6 +953,7 @@ describe("channelsKey switching a channel on", () => {
     expect(panelChoices(choose(ctx, screen, "switchOn"))).toEqual([
       "switchOn",
       "changeNumber",
+      "about",
     ]);
     screen = choose(ctx, screen, "switchOn");
     const outcome = channelsKey(screen, "OK", ctx);
@@ -1117,6 +1187,7 @@ describe("channelsKey changing a number", () => {
       "switchOff",
       "changeNumber",
       "defaultNumber",
+      "about",
     ]);
     const outcome = channelsKey(
       choose(ctx, moved.screen, "defaultNumber"),
@@ -1163,7 +1234,7 @@ describe("a read-only screen (Fire's LineupAccess.ReadOnly)", () => {
     const panel = channelsKey(open(), "OK", ctx).screen;
     expect(panel.panel?.kind).toBe("actions");
     for (const choice of panelChoices(panel)) {
-      expect(["watch", "cancel"]).toContain(choice);
+      expect(["watch", "about"]).toContain(choice);
     }
   });
 
