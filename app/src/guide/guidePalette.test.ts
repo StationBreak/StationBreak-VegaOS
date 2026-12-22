@@ -22,6 +22,8 @@ describe("the guide's palette", () => {
       // The rail through the grid: the now line at Fire's rail alpha (35%).
       now: "rgba(232, 100, 44, 0.35)",
       line: "#3D3832",
+      progressTrack: "#3D3832",
+      focusTrack: "rgba(28, 27, 25, 0.2)",
     });
   });
 
@@ -41,6 +43,8 @@ describe("the guide's palette", () => {
       // 60% on the paper, where 35% is lost.
       now: "rgba(174, 64, 12, 0.6)",
       line: "#D2CFC6",
+      progressTrack: "#D7D3CA",
+      focusTrack: "rgba(243, 238, 227, 0.2)",
     });
   });
 

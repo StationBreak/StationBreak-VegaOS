@@ -23,14 +23,17 @@ const SECOND_LINE_FROM = 220;
 export const TITLE_FONT = 26;
 export const SECOND_LINE_FONT = 22;
 
-/** A grid row, the space a cell leaves of it, and the focused cell's border, its widest. */
+/** Fire's `ChevronRoom` (14 dp): what a title keeps clear at an edge with a chevron. */
+export const CHEVRON_ROOM = 28;
+
+/** A grid row, the space a cell leaves of it, and a cell's border, focused or not. */
 export const ROW_HEIGHT = 88;
 export const ROW_GAP = 8;
-export const FOCUS_BORDER = 6;
+export const CELL_BORDER = 1;
 
-/** Whether both lines, budgeted at 1.2 times their size at `fontScale` (Fire's `twoLinesFit`), fit inside a focused cell. */
+/** Whether both lines, budgeted at 1.2 times their size at `fontScale` (Fire's `twoLinesFit`), fit inside a cell. */
 export function twoLinesFit(fontScale: number): boolean {
-  const inner = ROW_HEIGHT - ROW_GAP - 2 * FOCUS_BORDER;
+  const inner = ROW_HEIGHT - ROW_GAP - 2 * CELL_BORDER;
   return (TITLE_FONT + SECOND_LINE_FONT) * fontScale * 1.2 <= inner;
 }
 
