@@ -368,9 +368,9 @@ describe("what the builder cannot show", () => {
       keptOf({ ordering: { ...plain.ordering, repeatGapMinutes: 60 } }),
     ).toEqual(other);
     expect(keptOf({ filler: { mode: "none" } })).toEqual(other);
-    expect(keptOf({ filters: { episodeRuntime: { minMinutes: 20 } } })).toEqual(
-      other,
-    );
+    expect(
+      keptOf({ filters: { runtime: { episode: { minMinutes: 20 } } } }),
+    ).toEqual(other);
   });
 
   it("names a studio exclusion, filler and the grid", () => {
@@ -393,4 +393,56 @@ describe("what the builder cannot show", () => {
 
     expect(describeRules(rules, draft).showsCaps).toBe(false);
   });
+});
+
+describe("the description of what narrows and caps", () => {
+  const describedOf = (extra: object) => {
+    const rules = read(extra);
+    return describeRules(
+      rules,
+      draftFromRules(rules, (s) => s.key),
+    );
+  };
+
+  it("shows no limit for a kept uncapped shuffle", () => {
+    const { seriesCap, filmCap, kept } = describedOf({});
+
+    expect([seriesCap, filmCap]).toEqual([null, null]);
+    expect(kept).toContainEqual({ kind: "noCaps" });
+  });
+
+  it("reads tags, each kind's runtime and films only from the rules", () => {
+    const { narrowing } = describedOf({
+      filters: {
+        tags: ["cosy"],
+        kind: "movie",
+        runtime: {
+          episode: { minMinutes: 20 },
+          movie: { maxMinutes: 90 },
+        },
+      },
+    });
+
+    expect(narrowing).toMatchObject({
+      tags: ["cosy"],
+      only: "films",
+      runtime: null,
+      episodeRuntime: { min: 20, max: null },
+      movieRuntime: { min: null, max: 90 },
+    });
+  });
+
+  it.each(["graceHours", "gridMinutes", "minRuntimeSeconds"])(
+    "says other settings for a %s of its own",
+    (field) => {
+      const { kept } = describedOf({
+        timing: {
+          broadcastDay: { utcOffsetMinutes: 0, start: "06:00" },
+          [field]: field === "graceHours" ? 2 : 60,
+        },
+      });
+
+      expect(kept).toContainEqual({ kind: "otherSettings" });
+    },
+  );
 });

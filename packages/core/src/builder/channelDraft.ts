@@ -3,6 +3,8 @@ import { LineupDefaults } from "../engine/lineup/lineupDefaults";
 import { ADULT_MARK_KEY, isAdultMarked } from "../rules/adultMark";
 import type { JsonObject } from "../rules/strictJson";
 import {
+  DEFAULT_FILM_CAP,
+  DEFAULT_SERIES_CAP,
   effectiveAlignToGrid,
   effectiveBlockLength,
   effectiveCaps,
@@ -83,8 +85,6 @@ export interface ChannelDraft {
   readonly adult: boolean;
 }
 
-const DEFAULT_SERIES_CAP = 3;
-const DEFAULT_FILM_CAP = 1;
 const EPOCH_HOURS = 24;
 
 const hasKept = (draft: ChannelDraft, kind: KeptItem["kind"]) =>
