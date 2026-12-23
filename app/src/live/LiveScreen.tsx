@@ -155,6 +155,7 @@ import {
   LiveMediaControlHandler,
   type LiveCommand,
 } from "./player/liveMediaControls";
+import { TransportMath } from "./transport/transportMath";
 import { LiveTransport, type TransportAction } from "./transport/liveTransport";
 import { AudioFocusPolicy } from "./audioFocus";
 import { BackgroundGate } from "./backgroundGate";
@@ -758,7 +759,8 @@ export function LiveScreen(props: LiveScreenProps) {
         if (heldBroken.current === tuneToken.current) return;
         const seekTo = pendingSeek.current;
         if (kind === "timeout" && seekingInPlace.current && seekTo !== null) {
-          seekAnewRef.current(seekTo);
+          // A paused one holds instead, as any paused play that breaks (Fire `heldBroken`).
+          if (!holdRef.current()) seekAnewRef.current(seekTo);
           return;
         }
         // The tune's one fallback first (a failed copy goes to a forced transcode of the same version); the policy refuses a
@@ -831,7 +833,7 @@ export function LiveScreen(props: LiveScreenProps) {
         const seek = pendingSeek.current;
         if (seek !== null && playerToken.current === tuneToken.current) {
           pendingSeek.current = null;
-          // A switch's picture is back: a viewer behind gets the strip's words again (Fire `BehindPlay.shown`).
+          // A switch's picture, or a held one's, is back: a viewer behind gets the strip's words again (Fire `BehindPlay.shown`).
           if (switchToken.current === tuneToken.current) {
             transport.current?.show(vnow());
           }
@@ -1732,6 +1734,22 @@ export function LiveScreen(props: LiveScreenProps) {
         loseRef.current();
         return "lost";
       };
+      // Sought to live and played in the same player, as Fire `BehindPlay.goLive`; false when there is no such player.
+      const goLiveInPlace = (
+        air: ProgramAir,
+        toMs: number,
+        wasPaused?: true,
+      ): boolean => {
+        if (!seekInPlace(air, toMs)) return false;
+        goingLive.current = true;
+        if (wasPaused) {
+          reporting.current?.unpaused();
+          controller.current?.resume();
+        }
+        return true;
+      };
+      // Play on a held picture retunes its place: that seek takes the strip down until its picture.
+      let afterHold = false;
       const queue = [...actions];
       for (const action of queue) {
         // Debug builds only: which transport action ran, and a seek's target in whole seconds (#125).
@@ -1762,7 +1780,8 @@ export function LiveScreen(props: LiveScreenProps) {
               const toMs = t.mediaAt(vnow(), null);
               const then = unhold(air, toMs);
               // The place is tuned, as a seek to it.
-              if (then === "tune") queue.push({ kind: "seek", toMs });
+              afterHold = then === "tune";
+              if (afterHold) queue.push({ kind: "seek", toMs });
               else if (then === "live") queue.push({ kind: "catchUp" });
             }
             break;
@@ -1787,44 +1806,50 @@ export function LiveScreen(props: LiveScreenProps) {
             bannerAtPlay.current = null;
             reporting.current?.seeking(fromMs, action.toMs);
             pendingSeek.current = action.toMs;
+            // Fire `tuneAgain` publishes no strip; its picture brings the words back (`shown`).
+            if (afterHold) {
+              switchToken.current = token;
+              transport.current?.hide();
+            }
             startAt(air, action.toMs, token);
             break;
           }
           case "goLive":
           case "catchUp": {
-            const held = onAirNow.current;
-            if (
-              heldBroken.current === tuneToken.current &&
-              held !== null &&
-              unhold(held, null) === "lost"
-            ) {
-              break;
-            }
-            // On a stand-in, live is the piece on at the sitting's time (Fire `holdPiece`: CaughtUp -> the next pick), never the dead item.
-            if (
-              fill.current?.token === tuneToken.current &&
-              fillStepRef.current() !== "end"
-            ) {
-              break;
+            if (fill.current?.token === tuneToken.current) {
+              const piece = onAirNow.current;
+              const t = transport.current;
+              if (
+                !anew &&
+                action.kind === "goLive" &&
+                piece?.kind === "program" &&
+                t !== null
+              ) {
+                // On a stand-in, live is its piece at the sitting's time, never the dead item.
+                const toMs = TransportMath.liveMs(t.block, vnow());
+                if (
+                  !t.atCut(toMs) &&
+                  goLiveInPlace(piece, toMs, action.wasPaused)
+                ) {
+                  break;
+                }
+              }
+              // The piece is over, or nothing can be sought: the next pick (Fire `holdPiece`).
+              if (fillStepRef.current() !== "end") break;
             }
             const number = latest.current.channel;
             if (number === null) break;
             const now = vnow();
             const air = onAirAt(refreshDays(now), number, now);
             if (air === null) break;
-            // The block that is playing is sought to its live place and played, as Fire `BehindPlay.goLive`.
+            // The block that is playing is sought to its live place.
             if (
               !anew &&
               action.kind === "goLive" &&
               air.kind === "program" &&
               airing.current?.blockStartMs === air.blockStartMs &&
-              seekInPlace(air, air.offsetMs)
+              goLiveInPlace(air, air.offsetMs, action.wasPaused)
             ) {
-              goingLive.current = true;
-              if (action.wasPaused) {
-                reporting.current?.unpaused();
-                controller.current?.resume();
-              }
               break;
             }
             // Another block is on, or nothing can be sought: tuned at the schedule's position for it.
@@ -1856,9 +1881,7 @@ export function LiveScreen(props: LiveScreenProps) {
         signingOut.current ||
         !mountedRef.current ||
         guideOpenRef.current;
-      // Nothing is switched on a broken picture: only play, steps and Live are heard (Fire `heldBroken`).
-      const broken = heldBroken.current === tuneToken.current;
-      if (tracks === undefined || idle || broken || t === null) {
+      if (tracks === undefined || idle || t === null) {
         return {
           result: "ignored",
           retuned: false,
@@ -2384,7 +2407,7 @@ export function LiveScreen(props: LiveScreenProps) {
         f.token === tuneToken.current &&
         transport.current?.behind !== true
       ) {
-        fillStep();
+        fillStepRef.current();
       }
     }, piece.endMs - at);
     return "play";
@@ -2442,7 +2465,7 @@ export function LiveScreen(props: LiveScreenProps) {
           token,
           timer: null,
         };
-        fillStep();
+        fillStepRef.current();
       }
     });
   };

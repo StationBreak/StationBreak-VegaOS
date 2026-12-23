@@ -133,7 +133,6 @@ export class LiveTransport {
   goLive(): TransportAction[] {
     if (this.mode === "live" && !this.pausedNow) return [];
     this.settle.take();
-    this.broken = false;
     this.off = false;
     const wasPaused = this.pausedNow;
     this.mode = "live";
