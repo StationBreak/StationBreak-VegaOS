@@ -75,13 +75,12 @@ export const SetupFlow = (props: SetupFlowProps) => {
   const firstRun = "firstRun" in step && step.firstRun;
   useEffect(() => onFirstRun?.(firstRun), [firstRun, onFirstRun]);
 
-  // Launch with a stored server: ask it once, then sign in for it, or say why not on the server step.
-  const asked = useRef(false);
+  // Launch with a stored server: ask it once, then sign in for it, or say why not on the server step. `probe` is read through a
+  // ref: the app passes a new function on every draw, and asking again for that would drop the answer on its way.
+  const probeRef = useRef(probe);
+  probeRef.current = probe;
   useEffect(() => {
-    if (step.kind !== "checking" || asked.current || initialAddress === null) {
-      return;
-    }
-    asked.current = true;
+    if (step.kind !== "checking" || initialAddress === null) return;
     let live = true;
     const settle = (outcome: ProbeOutcome) => {
       if (!live) return;
@@ -105,13 +104,15 @@ export const SetupFlow = (props: SetupFlowProps) => {
         });
       }
     };
-    probe(initialAddress).then(settle, () =>
-      settle({ ok: false, error: { kind: "Unknown", causes: [] } }),
-    );
+    probeRef
+      .current(initialAddress)
+      .then(settle, () =>
+        settle({ ok: false, error: { kind: "Unknown", causes: [] } }),
+      );
     return () => {
       live = false;
     };
-  }, [step.kind, initialAddress, probe]);
+  }, [step.kind, initialAddress]);
 
   // Back from the server step of a flow that began at Welcome returns there; anywhere else the platform's Back applies.
   useEffect(() => {

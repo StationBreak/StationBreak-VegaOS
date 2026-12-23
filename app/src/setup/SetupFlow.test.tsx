@@ -231,6 +231,34 @@ describe("the setup flow", () => {
       act(() => tree.unmount());
     });
 
+    // The app passes a new `probe` on every draw, and it draws while the answer is on its way (a sign-out does).
+    it("a redraw during the launch check neither drops the answer nor asks again", async () => {
+      let answer: (o: ProbeOutcome) => void = () => undefined;
+      const probe = jest.fn(
+        (_typed: string) =>
+          new Promise<ProbeOutcome>((resolve) => (answer = resolve)),
+      );
+      const element = () => (
+        <SetupFlow
+          probe={(typed: string) => probe(typed)}
+          onSignIn={() => Promise.resolve({ ok: true })}
+          onLeave={() => undefined}
+          availability={() => BOTH}
+          onQuickConnect={() => ({
+            cancel: () => undefined,
+            finished: Promise.resolve(),
+          })}
+          initialAddress="https://media.example"
+        />
+      );
+      const tree = mount(element());
+      act(() => tree.update(element()));
+      await act(async () => answer(FOUND));
+      expect(drawn(tree)).toContain("Sign in to Synthetic");
+      expect(probe).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
+
     it("leaving during the launch check changes nothing when the answer comes", async () => {
       let answer: (o: ProbeOutcome) => void = () => undefined;
       const { tree } = flow({
