@@ -155,7 +155,12 @@ export function EditChannelScreen(props: {
           onDone={() => setPicking(null)}
         />
       ) : (
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.column}>
+        // A question is its own page, from the top: the sheet's scroll would leave it above the screen.
+        <ScrollView
+          key={asking === null ? "sheet" : "question"}
+          style={styles.scroll}
+          contentContainerStyle={styles.column}
+        >
           {asking !== null ? (
             <>
               <Text style={styles.text}>
