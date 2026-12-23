@@ -27,6 +27,7 @@ import {
 } from "../lineup";
 import { refreshMeta } from "../refreshMeta";
 import { RULES_LIMITS } from "../../../rules/vocabulary";
+import { checkChannelRules } from "../../../rules/types";
 
 // Ported from LineupCodecTest.kt (the 28 tests, same inputs and expected values) at the reference pin. `repairs` is not
 // ported (see lineupCodec.ts), so the Decoded.Loaded values carry no record.
@@ -298,6 +299,36 @@ const customWith = (rulesText: string) =>
     source: { kind: "custom", rules: rulesText },
   }));
 const version2Head = `{"formatVersion":2,"seed":"1","sources":[{"type":"genre","name":"Comedy"}]`;
+
+test.each([
+  ["-1", 18446744073709551615n],
+  ["-9223372036854775808", 9223372036854775808n],
+])(
+  "a stored channel saved with the signed seed %s is read with the same bits unsigned",
+  (signed, seed) => {
+    const t = `{"formatVersion":1,"seed":"${signed}","sources":[{"type":"genre","name":"Comedy"}],"timing":{"broadcastDay":{"utcOffsetMinutes":0}}}`;
+    const first = loadedOf(decode(customWith(t))).lineup;
+    const source = first.channels[0]?.source;
+    expect(source?.kind === "custom" && source.rules.seed).toBe(seed);
+    expect(loadedOf(decodeLineup(encodeLineup(first))).lineup).toEqual(first);
+  },
+);
+
+test.each(["-9223372036854775809", "-0", "-01", "- 1"])(
+  "a stored channel with the seed %s stays unusable",
+  (seed) => {
+    const t = `{"formatVersion":1,"seed":"${seed}","sources":[{"type":"genre","name":"Comedy"}],"timing":{"broadcastDay":{"utcOffsetMinutes":0}}}`;
+    const read = loadedOf(decode(customWith(t))).lineup;
+    expect(read.channels[0]?.source.kind).toBe("unusable");
+  },
+);
+
+test("checkChannelRules refuses a seed the reader could not read back", () => {
+  const good = rules("Mine", [tag("mine")]);
+  for (const seed of [-1n, 1n << 64n]) {
+    expect(() => checkChannelRules({ ...good, seed })).toThrow("seed must be");
+  }
+});
 
 test("rulesThatUseAVersion2FeatureAreUsableAndRoundTrip", () => {
   const utc = `"timing":{"broadcastDay":{"utcOffsetMinutes":0}}`;

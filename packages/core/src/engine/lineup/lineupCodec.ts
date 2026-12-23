@@ -373,7 +373,29 @@ function rulesOf(fields: JsonObject): ChannelRules | null {
   const text = stringOrNull(fields.get("rules"));
   if (text === null) return null;
   const result = readRulesText(text);
-  return result.kind === "ok" ? result.rules : null;
+  if (result.kind === "ok") return result.rules;
+  const repaired = withUnsignedSeed(text);
+  if (repaired === null) return null;
+  const again = readRulesText(repaired);
+  return again.kind === "ok" ? again.rules : null;
+}
+
+/**
+ * `text` with a negative 64-bit seed rewritten as the same bits unsigned, or null when it has none. The app once
+ * saved copies, new and reshuffled channels with a signed seed, which the rules reader refuses. The schedule is the same
+ * either way (`epochSeed` takes the low 64 bits). Only stored lineups are repaired: rule files stay strict.
+ */
+function withUnsignedSeed(text: string): string | null {
+  const root = parseJson(text);
+  if (root === undefined || !isObject(root)) return null;
+  const seed = root.get("seed");
+  if (typeof seed !== "string" || !/^-[1-9][0-9]{0,18}$/.test(seed)) {
+    return null;
+  }
+  const signed = BigInt(seed);
+  if (signed !== BigInt.asIntN(64, signed)) return null;
+  root.set("seed", BigInt.asUintN(64, signed).toString());
+  return compact(root);
 }
 
 function starterOf(fields: JsonObject): ChannelSource | null {
