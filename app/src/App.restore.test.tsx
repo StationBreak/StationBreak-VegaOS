@@ -3192,6 +3192,31 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    it.each([
+      ["gone", { channels: [] }],
+      ["off", { channels: [{ ...lineupWith(5).channels[0], state: "off" }] }],
+    ])(
+      "Watch does not retune a channel that is %s on the newer lineup (#778)",
+      async (_, lineup) => {
+        held();
+        mockStored.answer = STORED_RUN;
+        const tree = await mount(<App />);
+        await settle();
+        await act(async () => mockLive.props?.onChannels?.());
+        const { run: opened, onDone } = mockChannels.props!;
+        await act(async () =>
+          mockChannels.props?.onReplanning?.(Promise.resolve(EDITED)),
+        );
+        await behind();
+        await fetchSettles(0, { ...BOTH, lineup });
+        const before = mockLive.props?.startChannel;
+        await act(async () => onDone?.(opened, 1));
+        expect(mockLive.props?.startChannel).toBe(before);
+        expect(mockLive.mounts).toBe(1);
+        act(() => tree.unmount());
+      },
+    );
+
     // An edit still planning, then the Libraries panel, then the fetch behind the launch settles under it.
     const editThenLibraries = async () => {
       held();

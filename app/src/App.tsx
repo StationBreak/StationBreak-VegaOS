@@ -78,6 +78,7 @@ import {
 } from "./live/lastChannel";
 import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
+import { numberOfChannel } from "./channels/replanned";
 import { collectionsStartOf } from "./libraries/collectionsSetup";
 import { readForPlan } from "./channels/choicesWriter";
 import {
@@ -232,8 +233,10 @@ function renumbered(
 ): number | null {
   const id = from.lineup.channels.find((c) => channelNumber(c) === watch)?.id
     .value;
-  const there = to.lineup.channels.find((c) => c.id.value === id);
-  return there?.state === "on" ? channelNumber(there) : null;
+  const on = to.lineup.channels.some(
+    (c) => c.id.value === id && c.state === "on",
+  );
+  return on && id !== undefined ? numberOfChannel(to, id) : null;
 }
 
 /** How long Switch user waits for the stored library choice to be cleared before it signs out regardless. */
@@ -1401,7 +1404,7 @@ const AppScreens = ({
                 store={choicesKeeperFor(run, holder)}
                 mustStore={run.source === "server"}
                 // A replan runs behind the live screen, which keeps playing: when it lands the lineup is swapped in (no re-key), unless the
-                // viewer has moved on from the lineup it was made from (Channels, still or again open, gets it too). The fetch behind the
+                // viewer has moved on from the lineup it was made from (Channels, still or again open, and the Libraries panel get it too). The fetch behind the
                 // launch is not the viewer moving on: an edit with nothing newer is shown over the lineup that fetch swapped in.
                 onReplanning={(replanning) => {
                   // It also overtakes an update still out, which planned without the change.
