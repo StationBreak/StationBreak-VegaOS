@@ -601,12 +601,17 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   // Found once per channel asked about: the days may have to be built.
   const daysRef = useRef(props.days);
   daysRef.current = props.days;
+  // Only a channel that is on has a day to tell of (Fire: no holdings for one that is off).
+  const dayOf =
+    screen.rows[screen.rowIndex.get(screen.about ?? "") ?? -1]?.group === "on"
+      ? screen.about
+      : null;
   const sheetDay = useMemo(
     () =>
-      screen.about === null
+      dayOf === null
         ? undefined
-        : daysRef.current?.().find((d) => d.channel.id.value === screen.about),
-    [screen.about],
+        : daysRef.current?.().find((d) => d.channel.id.value === dayOf),
+    [dayOf],
   );
   const sheetScroll = useRef<((down: boolean) => void) | null>(null);
   const press = useCallback(

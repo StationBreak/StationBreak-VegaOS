@@ -246,7 +246,7 @@ function layoutFor(width: number, insets: Insets, fontScale: number): Layout {
 }
 
 // The channel box (reference GuideChannelPanel, #777): the mark beside the number, band flag, name and tag line; then the tags, and what is
-// on now and next on the row. Sizes are Fire's dp and sp at two design pixels each. The hours and "Home to:" / "Mostly:" lines are not ported (the port has no channel holdings).
+// on now and next on the row. Sizes are Fire's dp and sp at two design pixels each. The hours and "Home to:" / "Mostly:" lines are not ported yet (#504).
 function ChannelBox(props: {
   row: GuideRow;
   identity: ChannelIdentity | null;

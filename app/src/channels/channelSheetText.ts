@@ -5,6 +5,7 @@ import {
   type ChannelDay,
   type ChannelProperties,
   type ChannelWords,
+  type DraftSource,
   type PlaysItem,
   type PlaysKind,
   type RulesDescription,
@@ -26,10 +27,10 @@ export function sheetWords(
   day: ChannelDay | undefined,
   describe: Describe | undefined,
 ): ChannelWords {
-  const nameOf = (kind: string, key: string): string => {
+  const nameOf = (kind: DraftSource["kind"], key: string): string => {
     if (kind === "genre" || kind === "tag") return key;
-    if (kind !== "show" && kind !== "pick") return "";
     if (kind === "pick") return describe?.(key)?.title ?? "";
+    if (kind !== "show") return "";
     const item = day?.pool.find((i) => i.seriesId === key);
     const info = item === undefined ? null : describe?.(item.id);
     return info?.seriesName ?? "";
@@ -78,7 +79,7 @@ function narrowed(description: RulesDescription | null): string[] {
   const n = description?.narrowing;
   if (n === undefined) return [];
   const list = (prefix: string, names: readonly string[]) =>
-    names.length > 0 ? `${prefix} ${names.join(", ")}` : null;
+    names.length > 0 ? `${prefix} ${listed(names)}` : null;
   return [
     n.only === null ? null : n.only === "films" ? "Films only" : "Shows only",
     list("In", n.genres),

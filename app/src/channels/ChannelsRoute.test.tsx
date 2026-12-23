@@ -20,6 +20,8 @@ let mockScreen: {
   notice?: string | null;
   readOnly?: string | null;
   about?: string | null;
+  days?: () => unknown;
+  describe?: unknown;
 } | null = null;
 jest.mock("./ChannelsScreen", () => ({
   ChannelsScreen: (props: typeof mockScreen) => {
@@ -270,6 +272,9 @@ describe("ChannelsRoute from the guide", () => {
       await jest.advanceTimersByTimeAsync(0);
     });
     expect(screen()?.about).toBe("starter:example-one");
+    // What it holds needs the days and the names.
+    expect(screen()?.days?.()).toBe(RUN.days);
+    expect(screen()?.describe).toBe(RUN.describe);
   });
 });
 

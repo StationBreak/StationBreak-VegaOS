@@ -12,7 +12,7 @@ import { STATION_BREAK, type GuideCell } from "./guideModel";
 // line, its tags, and what is on now and next. Pure functions; the box itself is drawn by Guide.tsx.
 //
 // Not ported yet: a custom channel's tag line from the first row of the properties sheet's "What it plays" (the port
-// has no custom channel builder, and its sheet no such block), and the hours / "Home to:" / "Mostly:" lines (no holdings).
+// has no custom channel builder), and the box's hours / "Home to:" / "Mostly:" lines.
 
 export type ChannelKind = "starter" | "custom" | "leftovers";
 
