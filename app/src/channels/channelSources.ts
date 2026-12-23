@@ -4,6 +4,7 @@
 // ticking. No Libraries tab: a run holds no library names.
 
 import {
+  foldNameAscii,
   pickerCollections,
   pickerGenres,
   pickerTags,
@@ -62,12 +63,10 @@ export function sourceRows(
 }
 
 // A tag or genre is a name the rules match with ASCII case aside (Fire `sameAs`).
-const fold = (key: string) => key.replace(/[A-Z]/g, (c) => c.toLowerCase());
-
 export function sameSource(a: DraftSource, b: DraftSource): boolean {
   if (a.kind !== b.kind) return false;
   return a.kind === "tag" || a.kind === "genre"
-    ? fold(a.key) === fold(b.key)
+    ? foldNameAscii(a.key) === foldNameAscii(b.key)
     : a.key === b.key;
 }
 

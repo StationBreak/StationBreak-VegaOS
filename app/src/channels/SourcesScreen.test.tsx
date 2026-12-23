@@ -104,4 +104,44 @@ describe("SourcesScreen", () => {
     act(() => button("Choose shows and films").props.onPress());
     expect(tree!.root.findAllByType(SetupField)).toHaveLength(1);
   });
+
+  it("lists what is typed, shows as shows, and a ticked library to untick", () => {
+    const named = {
+      ...RUN.library,
+      snapshot: {
+        ...RUN.library.snapshot,
+        series: new Map(
+          [...RUN.library.snapshot.series]
+            .slice(0, 1)
+            .map(([id, series]) => [id, { ...series, name: "Zorro" }]),
+        ),
+      },
+    };
+    const library: DraftSource = { kind: "library", key: "L1", label: "Kids" };
+    const onChange = jest.fn();
+    act(() => {
+      tree = create(
+        <SourcesScreen
+          library={named}
+          sources={[library]}
+          onChange={onChange}
+          onDone={jest.fn()}
+        />,
+      );
+    });
+    act(() => button("✓ Kids").props.onPress());
+    expect(onChange).toHaveBeenLastCalledWith([]);
+    act(() => button("Choose shows and films").props.onPress());
+    act(() => tree!.root.findByType(SetupField).props.onChangeText("zor"));
+    const hit = tree!.root
+      .findAllByType(SetupButton)
+      .find((b) => b.props.label.startsWith("Zorro"))!;
+    // Names from the library never reach the log.
+    expect(hit.props.logAs).toBe("source");
+    act(() => hit.props.onPress());
+    expect(onChange).toHaveBeenLastCalledWith([
+      library,
+      expect.objectContaining({ kind: "show", label: "Zorro" }),
+    ]);
+  });
 });

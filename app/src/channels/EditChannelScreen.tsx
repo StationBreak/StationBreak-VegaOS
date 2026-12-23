@@ -50,12 +50,10 @@ function capsTurned(
 }
 
 // What the sheet can change, compared by value (Fire's `draft != opened`).
+const editable = (d: ChannelDraft) =>
+  JSON.stringify([d.name, d.order, d.seriesCap, d.filmCap, d.sources]);
 const changed = (a: ChannelDraft, b: ChannelDraft) =>
-  a.name !== b.name ||
-  a.order !== b.order ||
-  a.seriesCap !== b.seriesCap ||
-  a.filmCap !== b.filmCap ||
-  a.sources !== b.sources;
+  editable(a) !== editable(b);
 
 const orderName = (draft: ChannelDraft): string => {
   if (draft.order !== null) return ORDER_NAMES[draft.order];
@@ -82,6 +80,8 @@ export function EditChannelScreen(props: {
   const [draft, setDraft] = useState(props.draft);
   const [asking, setAsking] = useState<"delete" | "leave" | null>(null);
   const [picking, setPicking] = useState(false);
+  // The sheet comes back with the focus on the row that opened the page (Fire).
+  const [left, setLeft] = useState(false);
   const dirty = changed(draft, props.draft);
   const saving = props.message === SAVING;
   // What the last change came to says nothing of the draft once it is turned again (Fire clears it).
@@ -158,12 +158,17 @@ export function EditChannelScreen(props: {
               {library === undefined ? null : (
                 <SetupButton
                   label={`Sources: ${sourcesText(draft.sources)}`}
-                  onPress={() => setPicking(true)}
+                  preferred={left}
+                  logAs="sources"
+                  onPress={() => {
+                    setLeft(true);
+                    setPicking(true);
+                  }}
                 />
               )}
               <SetupButton
                 label={`Play order: ${orderName(draft)}`}
-                preferred
+                preferred={!left}
                 onPress={() =>
                   // A kept order turns from Shuffle, as Fire's.
                   change({ order: NEXT_ORDER[draft.order ?? "shuffle"] })
