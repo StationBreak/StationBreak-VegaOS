@@ -30,7 +30,13 @@ const base = dayOf(1, [
   [60, 120, "b", 0],
 ]);
 const DAYS = [
-  { ...base, channel: { ...base.channel, source: { kind: "custom" } } },
+  {
+    ...base,
+    channel: {
+      ...base.channel,
+      source: { kind: "custom", rules: { maxRating: null } },
+    },
+  },
 ] as unknown as React.ComponentProps<typeof Guide>["days"];
 
 const key = (eventType: string) =>
@@ -92,7 +98,13 @@ const SLATE_DAYS = (() => {
     [60, 120, "b", 0],
   ]);
   return [
-    { ...day, channel: { ...day.channel, source: { kind: "custom" } } },
+    {
+      ...day,
+      channel: {
+        ...day.channel,
+        source: { kind: "custom", rules: { maxRating: null } },
+      },
+    },
   ] as unknown as React.ComponentProps<typeof Guide>["days"];
 })();
 
@@ -228,7 +240,13 @@ describe("the panel's channel line says Playing for the channel live TV is on (F
   it("the channel line is one line even with a long channel name", () => {
     const long = dayOf(1, [[0, 60, "a", 0]], null, "N".repeat(200));
     const days = [
-      { ...long, channel: { ...long.channel, source: { kind: "custom" } } },
+      {
+        ...long,
+        channel: {
+          ...long.channel,
+          source: { kind: "custom", rules: { maxRating: null } },
+        },
+      },
     ] as unknown as React.ComponentProps<typeof Guide>["days"];
     const { tree } = mount({ currentChannel: 1 }, days);
     const line = tree.root
@@ -265,7 +283,13 @@ describe("the panel's time line for a programme that is over has no trailing sta
     [O + 25, O + 100, "b", 0],
   ]);
   const OVER = [
-    { ...day, channel: { ...day.channel, source: { kind: "custom" } } },
+    {
+      ...day,
+      channel: {
+        ...day.channel,
+        source: { kind: "custom", rules: { maxRating: null } },
+      },
+    },
   ] as unknown as React.ComponentProps<typeof Guide>["days"];
   const NOW = DAY_START + (O + 28) * MIN;
   const A = [DAY_START + O * MIN, DAY_START + (O + 25) * MIN] as const;
@@ -297,7 +321,13 @@ describe("the grid cell and the channel box say the same words as the panel (the
     [60, 120, "gone"],
   ]);
   const days = [
-    { ...day, channel: { ...day.channel, source: { kind: "custom" } } },
+    {
+      ...day,
+      channel: {
+        ...day.channel,
+        source: { kind: "custom", rules: { maxRating: null } },
+      },
+    },
   ] as unknown as React.ComponentProps<typeof Guide>["days"];
   const describeNone = () => null;
 

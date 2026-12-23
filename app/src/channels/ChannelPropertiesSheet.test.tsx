@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { channelId } from "@stationbreak/core";
+import { channelId, type ChannelRules } from "@stationbreak/core";
 import { ScrollView } from "react-native";
 import React from "react";
 import { act, create } from "react-test-renderer";
@@ -148,6 +148,58 @@ describe("ChannelPropertiesSheet", () => {
     expect(texts.some((t) => t.includes("in today's guide"))).toBe(true);
     expect(texts).not.toContain("About this channel");
     expect(texts).toContain("BACK  Return to Channels");
+    act(() => tree.unmount());
+  });
+});
+
+describe("the sheet on a viewer's own channel", () => {
+  it("opens with its ceiling and the Custom tag", async () => {
+    const screen = openChannels(CTX, []);
+    const id = screen.rows[0].id;
+    const planned: typeof CTX.lineup = {
+      ...CTX.lineup,
+      channels: CTX.lineup.channels.map((c) =>
+        c.id.value === id
+          ? {
+              ...c,
+              source: {
+                kind: "custom" as const,
+                rules: {
+                  ...(
+                    CTX.lineup.channels.find(
+                      (x) => x.source.kind === "starter",
+                    )!.source as { rules: ChannelRules }
+                  ).rules,
+                  maxRating: "PG",
+                },
+              },
+            }
+          : c,
+      ),
+    };
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(
+        withTheme(
+          <ChannelPropertiesSheet
+            screen={{ ...screen, about: id, lineup: planned }}
+            planned={planned}
+            notes={[]}
+            s={(px) => px}
+            choiceStyle={() => ({})}
+            day={undefined}
+            describe={undefined}
+            scroll={{ current: null }}
+          />,
+          null,
+        ),
+      );
+    });
+    const texts = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    expect(texts).toContain("CUSTOM");
+    expect(texts).toContain("KIDS · UP TO PG");
     act(() => tree.unmount());
   });
 });

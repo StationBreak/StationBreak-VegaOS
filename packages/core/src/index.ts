@@ -138,6 +138,7 @@ export { decodeUtf8StrictSteps } from "./primitives/utf8";
 export type { ChannelDraft, DraftSource, KeptItem, KeptOrder, OnlyKind, PlayOrder } from "./builder/channelDraft";
 export { playsRowsOf } from "./builder/rulesDescription";
 export type { MinuteWindow, Narrowing, PlaysItem, PlaysKind, PlaysRow, RulesDescription, ShownOrder } from "./builder/rulesDescription";
+export { ChannelCeilings } from "./engine/lineup/channelCeilings";
 export { channelPropertiesOf } from "./builder/channelProperties";
 export type { ChannelProperties, ChannelTiming, ChannelWords } from "./builder/channelProperties";
 export { channelHoldingsOf } from "./builder/channelHoldings";

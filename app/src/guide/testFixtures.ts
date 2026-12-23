@@ -43,6 +43,7 @@ export function dayOf(
   source?: {
     readonly kind: string;
     readonly recipeKey?: string;
+    readonly rules?: { readonly maxRating: string | null };
   },
 ): ChannelDay {
   return {

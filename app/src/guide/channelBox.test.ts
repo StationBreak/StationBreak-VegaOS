@@ -190,7 +190,13 @@ describe("channelIdentityOf", () => {
 
   it("tags the kid channels by key, the retired three included, and not an adult one", () => {
     const customOf = (key: string, number: number) => ({
-      ...channel({ kind: "custom" } as LineupChannel["source"], number),
+      ...channel(
+        {
+          kind: "custom",
+          rules: { maxRating: null },
+        } as LineupChannel["source"],
+        number,
+      ),
       id: { idKind: "ChannelId", value: `starter:${key}` },
     });
     for (const [key, number] of [
@@ -232,9 +238,29 @@ describe("channelIdentityOf", () => {
     ).toBeNull();
     expect(
       channelIdentityOf(
-        channel({ kind: "custom" } as LineupChannel["source"], 900),
+        channel(
+          {
+            kind: "custom",
+            rules: { maxRating: "R" },
+          } as LineupChannel["source"],
+          900,
+        ),
         StarterCatalog,
       ),
-    ).toEqual({ kind: "custom", kid: false, ceiling: null, personality: null });
+    ).toEqual({ kind: "custom", kid: false, ceiling: "R", personality: null });
+  });
+
+  it("gives a viewer's own channel in a kids band the ceiling it airs under", () => {
+    const identity = channelIdentityOf(
+      channel(
+        {
+          kind: "custom",
+          rules: { maxRating: "R" },
+        } as LineupChannel["source"],
+        5,
+      ),
+      StarterCatalog,
+    )!;
+    expect(channelTagsOf(identity)).toEqual(["KIDS · UP TO PG", "CUSTOM"]);
   });
 });
