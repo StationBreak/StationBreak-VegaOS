@@ -20,6 +20,7 @@ import {
   type Band,
   type Recipe,
 } from "@stationbreak/core/src/engine/lineup/recipe";
+import { withAdultMark } from "@stationbreak/core/src/rules/adultMark";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
 import type { ChannelRules } from "@stationbreak/core/src/rules/types";
 import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
@@ -1414,5 +1415,78 @@ describe("a row's labels (Fire labelsOf)", () => {
     expect(kid.kid).toBe(true);
     expect(kid.labels).toBe("(Tots)");
     expect(rowById(rows, "leftovers:example").labels).toBe("(Everything else)");
+  });
+});
+
+describe("custom channels in a lineup without Pro", () => {
+  const custom = (
+    n: number,
+    state: ChannelState,
+    adult = false,
+  ): LineupChannel =>
+    createLineupChannel({
+      id: channelId(`custom:${n}`),
+      defaultNumber: 620 + n,
+      numberOverride: null,
+      nameOverride: null,
+      state,
+      source: customSource(withAdultMark(rulesOf(kidRecipe()), adult)),
+      onSinceMs: NOW_MS - 3_600_000n,
+      chosenByViewer: true,
+    });
+  const six = [1, 2, 3, 4, 5, 6].map((n) => custom(n, "on"));
+
+  it("lists only the free number of them, the lowest IDs, and keeps the rest in the lineup", () => {
+    const lineup = lineupOf([...six].reverse());
+    expect(rowsOf(lineup, context(lineup)).map((r) => r.id)).toEqual(
+      [1, 2, 3, 4, 5].map((n) => `custom:${n}`),
+    );
+    expect(lineup.channels).toHaveLength(6);
+  });
+
+  it("says a number an unlisted one holds is taken, and offers no swap", () => {
+    const lineup = lineupOf([leftoversChannel("leftovers:one", 100), ...six]);
+    const ctx = context(lineup);
+    const screen = openChannels(ctx, [], false);
+    const picking = channelsKey(
+      choose(ctx, screen, "changeNumber"),
+      "OK",
+      ctx,
+    ).screen;
+    const asked = askNumber(ctx, picking, 626);
+    expect(asked.effects).toEqual([]);
+    expect(asked.screen.panel).toBeNull();
+    expect(asked.screen.message).toBe("That number is taken. Choose another.");
+  });
+
+  it("says it shorter when an unlisted one holds the default number", () => {
+    const lineup = lineupOf([
+      leftoversChannel("leftovers:one", 626, { numberOverride: 100 }),
+      ...six,
+    ]);
+    const ctx = context(lineup);
+    const asked = channelsKey(
+      choose(ctx, openChannels(ctx, []), "defaultNumber"),
+      "OK",
+      ctx,
+    );
+    expect(asked.screen.panel).toBeNull();
+    expect(asked.screen.message).toBe("That number is taken.");
+  });
+
+  it("asks before switching on a copy of an adult channel, and confirms it as consent", () => {
+    const lineup = lineupOf([custom(1, "userHidden", true), custom(2, "on")]);
+    const ctx = context(lineup);
+    expect(rowById(rowsOf(lineup, ctx), "custom:1").optIn).toBe(true);
+    expect(rowById(rowsOf(lineup, ctx), "custom:2").optIn).toBe(false);
+    // The one that is off is listed after the one that is on.
+    const below = channelsKey(openChannels(ctx, []), "down", ctx).screen;
+    const screen = choose(ctx, below, "switchOn");
+    const asked = channelsKey(screen, "OK", ctx).screen;
+    expect(asked.panel).toEqual({ kind: "confirmOptIn", id: "custom:1" });
+    const focused = channelsKey(asked, "up", ctx).screen;
+    expect(channelsKey(focused, "OK", ctx).effects).toMatchObject([
+      { kind: "save", edit: { kind: "switchOn", confirmedOptIn: true } },
+    ]);
   });
 });

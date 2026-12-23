@@ -100,7 +100,7 @@ export { lineupDayInputs } from "./engine/lineup/dayInputs";
 export { isKidChannel } from "./engine/lineup/kidStatus";
 export { isViewerMade, canHoldAddedMark, channelNumber, createLineup } from "./engine/lineup/lineup";
 export type { Lineup, LineupChannel, ShelfReason } from "./engine/lineup/lineup";
-export { LineupEdits, useMyCollectionsEdit, clearNumberEdit, setNumberEdit, switchOffEdit, switchOnEdit } from "./engine/lineup/lineupEdits";
+export { LineupEdits, isOptIn, useMyCollectionsEdit, clearNumberEdit, setNumberEdit, switchOffEdit, switchOnEdit } from "./engine/lineup/lineupEdits";
 export type { LineupEdit, ChannelEdit, EditOutcome, EditRefusal } from "./engine/lineup/lineupEdits";
 export { LineupPlanner } from "./engine/lineup/lineupPlanner";
 export { rolled } from "./engine/lineup/lineupRoll";

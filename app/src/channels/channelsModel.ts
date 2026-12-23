@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { channelId } from "@stationbreak/core";
+import { channelId, isOptIn } from "@stationbreak/core";
+import { proLockedIds } from "../kids/proGate";
 import {
   channelNumber,
   type Lineup,
@@ -190,17 +191,6 @@ function groupRank(group: ChannelGroup): number {
   return 1;
 }
 
-/**
- * Whether the channel needs the viewer's consent to be switched on: the same rule as the core's `isOptIn` (spec 21),
- * which the consent gate itself applies. Only a starter is ever opt-in; a leftovers source carries a recipe key of its
- * own, and borrows no consent with it.
- */
-function optInOf(channel: LineupChannel): boolean {
-  const source = channel.source;
-  if (source.kind !== "starter") return false;
-  return StarterCatalog.recipe(source.recipeKey)?.optIn ?? false;
-}
-
 /** Fire `labelsOf` (channels_label_*): Tots for a kids channel, then the kind when it is not a starter. "Custom" is left out: the app holds no custom channel until the builder (#90). */
 function labelsOf(channel: LineupChannel): string {
   const parts: string[] = [];
@@ -237,7 +227,7 @@ function rowOf(channel: LineupChannel, ctx: ChannelsContext): ChannelRow {
     group,
     kid: isKidChannel(channel),
     labels: labelsOf(channel),
-    optIn: optInOf(channel),
+    optIn: isOptIn(channel, StarterCatalog),
     reason: group === "on" ? (ctx.hidden.get(id) ?? null) : null,
     shelfReason: group === "off" ? null : channel.shelfReason,
     hasOverride:
@@ -253,10 +243,14 @@ function sortKeyOf(row: ChannelRow): number {
 
 /**
  * The rows of `lineup`: every channel, in its group, each group by number with a numberless channel last, and any two
- * that tie in the order the lineup holds them.
+ * that tie in the order the lineup holds them. Without Pro, the custom channels past the free number are kept in the
+ * lineup and not listed (Fire `ProLock.kt`).
  */
 export function rowsOf(lineup: Lineup, ctx: ChannelsContext): ChannelRow[] {
-  const rows = lineup.channels.map((channel) => rowOf(channel, ctx));
+  const locked = proLockedIds(lineup);
+  const rows = lineup.channels
+    .filter((channel) => !locked.has(channel.id.value))
+    .map((channel) => rowOf(channel, ctx));
   const keyed = rows.map((row, at) => ({ row, at, key: sortKeyOf(row) }));
   keyed.sort((a, b) => a.key - b.key || a.at - b.at);
   return keyed.map((entry) => entry.row);
@@ -565,6 +559,8 @@ function refusalText(refusal: EditRefusal): string {
       return rangeText();
     case "belowBand":
       return needsText(refusal.needs);
+    case "numberTaken":
+      return "That number is taken.";
     default:
       return failedText();
   }
@@ -1050,7 +1046,11 @@ function refused(
       picker: null,
     });
   }
-  if (refusal.kind === "numberTaken") {
+  // A channel that is not listed holds it: nothing to offer a swap with.
+  if (
+    refusal.kind === "numberTaken" &&
+    rowById(screen.rows, refusal.holder.value) !== null
+  ) {
     const holder = refusal.holder.value;
     const toDefault = edit.kind === "clearNumber";
     let number: number | null = null;
@@ -1071,6 +1071,10 @@ function refused(
     panel: null,
     choice: 0,
     picker: null,
-    message: refusalText(refusal),
+    // Fire asks for another number after a typed one; only "Default number" says it shorter.
+    message:
+      refusal.kind === "numberTaken" && edit.kind === "setNumber"
+        ? "That number is taken. Choose another."
+        : refusalText(refusal),
   });
 }
