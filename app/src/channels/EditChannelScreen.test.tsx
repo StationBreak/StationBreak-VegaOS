@@ -184,7 +184,13 @@ describe("the edit sheet", () => {
         />,
       );
     });
-    press("Sources: ");
+    // The row's label names library content, so the log gets a fixed word.
+    expect(
+      tree!.root
+        .findAllByType(SetupButton)
+        .find((b) => b.props.label === "Sources: Nothing")!.props.logAs,
+    ).toBe("sources");
+    press("Sources: Nothing");
     const page = tree!.root.findByType(SourcesScreen);
     act(() => page.props.onChange([UNCAPPED.sources[0]]));
     // Back leaves the page, not the channel.
