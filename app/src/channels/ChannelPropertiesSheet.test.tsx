@@ -152,7 +152,7 @@ describe("ChannelPropertiesSheet", () => {
   });
 });
 
-describe("the sheet on a viewer's own channel", () => {
+describe("the sheet on a custom channel", () => {
   it("opens with its ceiling and the Custom tag", async () => {
     const screen = openChannels(CTX, []);
     const id = screen.rows[0].id;
@@ -199,7 +199,7 @@ describe("the sheet on a viewer's own channel", () => {
       .findAll((n) => (n.type as unknown) === "Text")
       .map((n) => [n.props.children].flat(Infinity).join(""));
     expect(texts).toContain("CUSTOM");
-    expect(texts).toContain("KIDS · UP TO PG");
+    expect(texts).toContain("TOTS · UP TO PG");
     act(() => tree.unmount());
   });
 });

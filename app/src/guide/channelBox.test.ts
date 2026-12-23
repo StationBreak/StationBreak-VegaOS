@@ -60,10 +60,10 @@ describe("tagLineOf", () => {
 describe("channelTagsOf", () => {
   it("leads a kids channel with its ceiling, then the kind", () => {
     expect(channelTagsOf(starter({ kid: true, ceiling: "PG" }))).toEqual([
-      "KIDS · UP TO PG",
+      "TOTS · UP TO PG",
       "BUILT-IN",
     ]);
-    expect(channelTagsOf(starter({ kid: true }))).toEqual(["KIDS", "BUILT-IN"]);
+    expect(channelTagsOf(starter({ kid: true }))).toEqual(["TOTS", "BUILT-IN"]);
   });
 
   it("names the kind of a grown-up channel only", () => {
@@ -261,13 +261,17 @@ describe("channelIdentityOf", () => {
       ),
       StarterCatalog,
     )!;
-    expect(channelTagsOf(identity)).toEqual(["KIDS · UP TO PG", "CUSTOM"]);
+    expect(channelTagsOf(identity)).toEqual(["TOTS · UP TO PG", "CUSTOM"]);
   });
 
   // Both differ from the recipe's own `maxRating`, so the recipe's alone would be wrong.
   it("gives an edited starter its own ceiling, and one moved into a kids band PG", () => {
     const recipe = StarterCatalog.recipes.find(
-      (r) => r.band !== "kids" && r.number >= 100 && r.maxRating !== "R",
+      (r) =>
+        r.band !== "kids" &&
+        r.number >= 100 &&
+        r.maxRating !== "R" &&
+        r.maxRating !== "PG",
     )!;
     const starter = (edited: boolean, number: number) =>
       channelIdentityOf(

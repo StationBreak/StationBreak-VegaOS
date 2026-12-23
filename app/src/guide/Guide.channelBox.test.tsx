@@ -142,7 +142,7 @@ describe("Guide channel box identity", () => {
   it("draws the channel's tags through TagRow", () => {
     const row = onChannel().root.findByType(TagRow);
     expect(row.props.tags).toEqual([
-      { kind: "plain", text: expect.stringMatching(/^KIDS/) },
+      { kind: "plain", text: expect.stringMatching(/^TOTS/) },
       { kind: "plain", text: "BUILT-IN" },
     ]);
     // Fire's `keyCapStroke`, not the secondary text colour.

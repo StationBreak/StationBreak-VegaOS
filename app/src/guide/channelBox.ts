@@ -89,14 +89,14 @@ export function tagLineOf(identity: ChannelIdentity): TagLine | null {
 }
 
 /**
- * The tags, upper-case: "KIDS · UP TO <ceiling>" (or "KIDS" with no ceiling) for a kids channel, then the kind:
+ * The tags, upper-case: "TOTS · UP TO <ceiling>" (or "TOTS" with no ceiling) for a kids channel, then the kind:
  * "BUILT-IN", "CUSTOM" or "LEFTOVERS".
  */
 export function channelTagsOf(identity: ChannelIdentity): string[] {
   const tags: string[] = [];
   if (identity.kid) {
     tags.push(
-      identity.ceiling === null ? "Kids" : `Kids · up to ${identity.ceiling}`,
+      identity.ceiling === null ? "Tots" : `Tots · up to ${identity.ceiling}`,
     );
   }
   switch (identity.kind) {
