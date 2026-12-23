@@ -4965,6 +4965,43 @@ describe("LiveScreen", () => {
       expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
     });
 
+    it("Go to live on a stand-in that cannot be sought tunes the piece anew (#771)", async () => {
+      const { pending } = open(10, AB, pool30);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      press("playpause");
+      await wait(MIN);
+      press("playpause");
+      press("select");
+      press("select");
+      expect(pending).toHaveLength(3);
+      expect(pending[2].id).toBe(pending[1].id);
+    });
+
+    it("Go to live on a stand-in whose piece is over tunes the next pick (#771)", async () => {
+      const { pending } = open(10, AB, pool30);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      controller().seek.mockReturnValue(true);
+      press("playpause");
+      await wait(MIN);
+      press("playpause");
+      controller().seek.mockClear();
+      press("select");
+      press("playpause");
+      // The clock alone moves past the piece, so the row stays up.
+      jest.setSystemTime(Date.now() + 25 * MIN);
+      press("select");
+      expect(controller().seek).not.toHaveBeenCalled();
+      expect(pending).toHaveLength(3);
+      expect(pending[2].id).not.toBe(pending[1].id);
+      expect(pending[2].id).not.toBe("a");
+    });
+
     it("a failed stand-in goes into the exclude set; two failures hold the ident until the block ends", async () => {
       const { pending } = open(10);
       await kill(pending);
