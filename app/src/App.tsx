@@ -11,6 +11,7 @@ import { LogBox, BackHandler, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "./layout/Text";
 import { FlashList } from "@shopify/flash-list";
 import {
+  isStepsCancelled,
   type KidsLockState,
   type MediaServerError,
   type Session,
@@ -762,6 +763,9 @@ const AppScreens = ({
   };
   // The background build that is wanted: an older one is stopped before it stores anything, and its result is not used.
   const newestBuild = useRef(0);
+  // The newest channel edit's replan: an older one's lineup is not shown over a fetched one. Only edits count: a library change that
+  // fails leaves the replan wanted (#785), and one that is saved puts up its own lineup, or holds it in `rebuilt`.
+  const newestReplan = useRef(0);
   // The last of those library changes (one runs at a time). None rejects.
   const changingLibraries = useRef<Promise<unknown> | null>(null);
   // The library changes made in Settings and the replans after channel edits, all of them: each ends by storing a lineup. None rejects.
@@ -1029,8 +1033,9 @@ const AppScreens = ({
   };
 
   // That fetch, and the channel edits made meanwhile (#715): `stale` holds the stored lineup and its replans, which have the old library.
-  // An edit of one of them that lands is stored, so another fetch after it plans the new library with it. `fetched` is the last fetch's
-  // lineup, `edits` counts the landed ones (a fetch is shown only if none landed while it ran) and `busy` keeps fetches one at a time.
+  // An edit of one of them that lands is stored (a failed one may be), so another fetch after it plans the new library with it. `fetched`
+  // is the last fetch's lineup, `edits` counts the ended ones (a fetch is shown only if none ended while it ran) and `busy` keeps fetches
+  // one at a time.
   const behind = useRef<{
     readonly stale: WeakSet<LineupResult>;
     fetched: LineupResult | null;
@@ -1039,6 +1044,11 @@ const AppScreens = ({
     librariesChanged: boolean;
     readonly fetch: () => Promise<void>;
   } | null>(null);
+  // An edit over the stored lineup has ended: the fetch running now is not shown, and another follows it.
+  const editEnded = (state: NonNullable<typeof behind.current>) => {
+    state.edits++;
+    if (!state.busy) state.fetch();
+  };
   // The fetch behind a launch from stored data. It stores the new lineup and library itself; here the result only replaces the lineup in
   // use. It never shows an error: offline, or any failure, keeps what plays (only a refused token signs out, as any load does). The swap
   // changes `run` under a live screen that keeps its key, so nothing is retuned: the programme on air plays on from the days it was
@@ -1392,7 +1402,8 @@ const AppScreens = ({
                 // launch is not the viewer moving on: an edit with nothing newer is shown over the lineup that fetch swapped in.
                 onReplanning={(replanning) => {
                   // It also overtakes an update still out, which planned without the change.
-                  const mine = ++newestBuild.current;
+                  newestBuild.current++;
+                  const mine = ++newestReplan.current;
                   alsoChanging(replanning.catch(() => undefined));
                   replanning.then(
                     (fresh) => {
@@ -1402,7 +1413,8 @@ const AppScreens = ({
                       setScreen((now) =>
                         now.kind === "channels" &&
                         (now.run === run ||
-                          (newestBuild.current === mine &&
+                          (rebuilt.current === null &&
+                            newestReplan.current === mine &&
                             stale &&
                             state.fetched === now.run))
                           ? {
@@ -1412,12 +1424,17 @@ const AppScreens = ({
                             }
                           : now,
                       );
-                      if (stale) {
-                        state.edits++;
-                        if (!state.busy) state.fetch();
-                      }
+                      if (stale) editEnded(state);
                     },
-                    () => undefined,
+                    (error: unknown) => {
+                      // A later replan took its place, and tells of its own end.
+                      if (isStepsCancelled(error)) return;
+                      // What it changed may be saved all the same, and a fetch kept off the screen is not put up later:
+                      // fetched again, as after a replan that lands (#783).
+                      const state = behind.current;
+                      if (state?.stale.has(run) !== true) return;
+                      editEnded(state);
+                    },
                   );
                 }}
                 onDone={(next, watch) => {
