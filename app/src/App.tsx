@@ -1040,6 +1040,8 @@ const AppScreens = ({
     readonly stale: WeakSet<LineupResult>;
     fetched: LineupResult | null;
     edits: number;
+    // Edits' replans still out.
+    replans: number;
     busy: boolean;
     librariesChanged: boolean;
     readonly fetch: () => Promise<void>;
@@ -1107,6 +1109,9 @@ const AppScreens = ({
           (now.view !== "manage" || edits > 0) &&
           state.stale.has(now.run)
         ) {
+          // An edit still planning from the old lineup may fail with its change saved: this one is then fetched over too
+          // (#796), and so is an edit made from it.
+          if (state.replans > 0) state.stale.add(fresh);
           setScreen({
             ...now,
             run: fresh,
@@ -1131,6 +1136,7 @@ const AppScreens = ({
       stale: new WeakSet([shown]),
       fetched: null,
       edits: 0,
+      replans: 0,
       busy: true,
       librariesChanged: false,
       fetch,
@@ -1405,6 +1411,14 @@ const AppScreens = ({
                   newestBuild.current++;
                   const mine = ++newestReplan.current;
                   alsoChanging(replanning.catch(() => undefined));
+                  const asked = behind.current;
+                  if (asked !== null) {
+                    asked.replans++;
+                    const over = () => {
+                      asked.replans--;
+                    };
+                    replanning.then(over, over);
+                  }
                   replanning.then(
                     (fresh) => {
                       const state = behind.current;
