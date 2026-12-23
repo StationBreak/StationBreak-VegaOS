@@ -1647,6 +1647,8 @@ export function LiveScreen(props: LiveScreenProps) {
               action.toMs,
             );
             pendingSeek.current = action.toMs;
+            // The frame holds while the stream is asked for (Fire seeks in place and keeps it).
+            controller.current?.pause();
             startAt(air, action.toMs, token);
             break;
           }
@@ -3126,6 +3128,9 @@ export function LiveScreen(props: LiveScreenProps) {
     [askToSignOut, armDoor, onChannels],
   );
 
+  // A seek of the viewer's that has not landed (not a track switch's retune): its arc, and no stand-by card or snow over the picture.
+  const seekUnderWay =
+    pendingSeek.current !== null && switchToken.current !== tuneToken.current;
   // A card's own banner stays under any banner shown over it, and is back when that one has gone.
   const drawnBanner =
     banner ?? (status.kind === "card" ? (status.banner ?? null) : null);
@@ -3178,6 +3183,7 @@ export function LiveScreen(props: LiveScreenProps) {
       {/* While the channel changes (and the guide is not up): the static if it was chosen and its tiles decode, else the stand-by card (Fire
           `tuningSpec`; `startingSpec` before any channel is chosen). */}
       {status.kind === "loading" &&
+        !seekUnderWay &&
         !guideOpen &&
         (changeStyle === "snow" && !noiseFailed ? (
           <StaticNoise onError={() => setNoiseFailed(true)} />
@@ -3229,13 +3235,7 @@ export function LiveScreen(props: LiveScreenProps) {
         />
       )}
       {!guideOpen && (
-        <TransportStrip
-          line={transportLine}
-          seeking={
-            pendingSeek.current !== null &&
-            switchToken.current !== tuneToken.current
-          }
-        />
+        <TransportStrip line={transportLine} seeking={seekUnderWay} />
       )}
       {testStream === true && !guideOpen && (
         <Text style={styles.testLabel}>Test stream (debug build)</Text>

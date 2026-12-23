@@ -3202,9 +3202,13 @@ describe("LiveScreen", () => {
     it("a seek turns the strip's arc until its picture is up", async () => {
       const { pending } = await playing();
       expect(shown()).not.toContain("Seeking");
+      const pauses = jest.spyOn(controller(), "pause");
       press("rewind");
       settle();
       expect(shown()).toContain("Seeking");
+      // The frame holds under the arc: the player is paused and no stand-by card covers it.
+      expect(pauses).toHaveBeenCalled();
+      expect(shown()).not.toContain("TUNING CHANNEL");
       await act(async () => pending[1].answer(TARGET));
       act(() => controller().deps.onPlaying());
       settle();
