@@ -1042,8 +1042,8 @@ const AppScreens = ({
   // use. It never shows an error: offline, or any failure, keeps what plays (only a refused token signs out, as any load does). The swap
   // changes `run` under a live screen that keeps its key, so nothing is retuned: the programme on air plays on from the days it was
   // tuned with, and the new days are read where the screen already reads them, at the day boundary (`refreshDays` over `run.daysAt`).
-  // Not swapped when the viewer has left live TV or changed libraries meanwhile: what is stored is the new one. An edit's fetch is
-  // swapped in under the Channels screen too.
+  // Not swapped when the viewer has changed libraries meanwhile: what is stored is the new one. A panel over live TV does not stop
+  // the swap; the Channels screen does, unless the fetch is an edit's.
   const refreshBehind = (
     first: LineupSource,
     makeSource: () => LineupSource,
@@ -1093,7 +1093,7 @@ const AppScreens = ({
           // An edit that landed during this fetch is not surely in it: the next one has it.
           state.edits === edits &&
           now.kind === "channels" &&
-          (now.view === "live" || (edits > 0 && now.view === "manage")) &&
+          (now.view !== "manage" || edits > 0) &&
           state.stale.has(now.run)
         ) {
           setScreen({
@@ -1422,18 +1422,25 @@ const AppScreens = ({
                 }}
                 onDone={(next, watch) => {
                   // The live screen under it stays as it is (the same key) unless a change or Watch asks for a new one.
+                  const retune = {
+                    startChannel: watch,
+                    liveKey: `channels:${Date.now()}`,
+                  };
                   setScreen((now) =>
-                    next === run && watch === null
-                      ? // On the screen as it is: a reset's lineup may already be under it.
-                        now.kind === "channels"
-                        ? { ...now, view: "live" }
+                    // Nothing new from the screen: what is under it stays, a reset's or a fetch's lineup included.
+                    next === run
+                      ? now.kind === "channels"
+                        ? {
+                            ...now,
+                            view: "live",
+                            ...(watch !== null && retune),
+                          }
                         : now
                       : {
                           kind: "channels",
                           run: next,
                           view: "live",
-                          startChannel: watch,
-                          liveKey: `channels:${Date.now()}`,
+                          ...retune,
                         },
                   );
                 }}
