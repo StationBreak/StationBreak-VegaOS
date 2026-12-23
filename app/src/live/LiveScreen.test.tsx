@@ -692,6 +692,53 @@ describe("LiveScreen", () => {
     expect(JSON.stringify(mounted?.toJSON())).not.toContain("Family Mode");
   });
 
+  it("a new lineup that gives the Pro-locked channel's number to another opens that one, not the Family Mode card (#748)", async () => {
+    const custom = (id: string, number: number, on: boolean, item: string) => ({
+      ...dayOf(number, [[0, 24 * 60, item, 0]], on ? null : "EmptyToday"),
+      channel: createLineupChannel({
+        id: channelId(`custom:${id}`),
+        defaultNumber: null,
+        numberOverride: number,
+        nameOverride: null,
+        state: on ? "on" : "shelf",
+        source: customSource(rules([Src.genre("drama")], {})),
+        onSinceMs: 5n,
+      }),
+    });
+    const runOf = (days: ReturnType<typeof dayOf>[]) =>
+      ({
+        days,
+        daysAt: () => days,
+        describe: () => null,
+        lineup: { catalogVersion: 12, channels: days.map((d) => d.channel) },
+      }) as unknown as LineupResult;
+    const { source, pending } = fakePlayback();
+    const props = {
+      playback: source,
+      onExit: jest.fn(),
+      // Family Mode on, with every channel here inside its cap; the last channel is read back before each open.
+      kidsLock: { enabled: true, cap: "teen" as const, pinSet: true },
+      lastChannel: {
+        read: () => Promise.resolve(null),
+        write: () => Promise.resolve(true),
+      },
+    };
+    await act(async () =>
+      mount(source, { ...props, run: runOf([custom("f", 6, true, "old")]) }),
+    );
+    await act(async () => pending[0].answer(TARGET));
+    const after = [
+      custom("a", 6, true, "new"),
+      ...["b", "c", "d", "e"].map((id, i) => custom(id, i + 1, false, id)),
+      custom("f", 7, true, "old"),
+    ];
+    await act(async () =>
+      mounted?.update(<LiveScreen {...props} run={runOf(after)} />),
+    );
+    expect(pending[pending.length - 1].id).toBe("new");
+    expect(JSON.stringify(mounted?.toJSON())).not.toContain("Family Mode");
+  });
+
   describe("Kids Mode: the channel actually picked is asked, with its own floor (#403)", () => {
     // Synthetic channels. 40 is an Adult channel stored in the Family band (floor 100), 41 a PG one (floor 34), 50 a PG-13 one stored under
     // its own floor of 67 (inside a Teen cap), 70 a PG-13 one in the Teen band.

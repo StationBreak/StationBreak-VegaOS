@@ -2317,11 +2317,19 @@ export function LiveScreen(props: LiveScreenProps) {
     latest.current.days = visibleOf(run.days);
     setRawDays(run.days);
     const number = latest.current.channel;
-    // Also when the channel playing is now locked without Pro (another may have taken its number), or none was on.
+    // The channel playing is now locked without Pro (another may have taken its number): it stops at once, so nothing plays on while
+    // one is picked and no lock check reads it as Family Mode's.
     const on = onAirNow.current;
+    const stopped = on !== null && proLocked.has(on.channelId);
+    if (stopped) {
+      dropTune();
+      latest.current.playback.release?.();
+      clearBanner();
+      latest.current.channel = null;
+    }
     if (
-      noneOn.current ||
-      (on !== null && proLocked.has(on.channelId)) ||
+      stopped ||
+      (noneOn.current && on === null) ||
       (number !== null &&
         dayOfChannel(latest.current.days, number) === undefined)
     ) {
@@ -2329,7 +2337,7 @@ export function LiveScreen(props: LiveScreenProps) {
       if (gate.current?.inBackground) latest.current.channel = null;
       else openChannel();
     }
-  }, [run, visibleOf, openChannel, proLocked]);
+  }, [run, visibleOf, openChannel, proLocked, dropTune, clearBanner]);
 
   // The lock changed (turned on, its cap moved, the hours put the TV off the air): the channel on is asked again. Refused, it is stopped
   // and its source released; a lock that lets it back tunes it again (or opens a channel, when none was open).
@@ -2338,7 +2346,7 @@ export function LiveScreen(props: LiveScreenProps) {
     const on = onAirNow.current;
     // A programme on air is asked by its channel's id (a renumbering since cannot make this approve another channel); a slate or an
     // off-air channel has no programme, so it is asked by its number.
-    // Only an active lock refuses here: a channel newly locked without Pro is left to the new lineup's own reopening.
+    // Only an active lock refuses here: a channel newly locked without Pro was stopped by the new lineup, above.
     const refused =
       kidsLockActive(kidsLockRef.current) &&
       (on !== null
