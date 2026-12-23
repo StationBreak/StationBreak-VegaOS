@@ -20,7 +20,7 @@ export type TransportAction =
   | { readonly kind: "pause" }
   | { readonly kind: "resume" }
   | { readonly kind: "seek"; readonly toMs: number }
-  | { readonly kind: "goLive" }
+  | { readonly kind: "goLive"; readonly resume: boolean }
   | { readonly kind: "catchUp" };
 
 const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
@@ -123,9 +123,7 @@ export class LiveTransport {
   goLive(): TransportAction[] {
     if (this.mode === "live" && !this.pausedNow) return [];
     this.settle.take();
-    this.mode = "live";
-    this.pausedNow = false;
-    return [{ kind: "goLive" }];
+    return this.toLive();
   }
 
   /** A Back or Ahead press (`repeat` for a held key's repeat). Ahead while live and playing does nothing. */
@@ -226,15 +224,21 @@ export class LiveTransport {
   private settleNow(nowMs: number): TransportAction[] {
     const target = this.settle.take();
     if (target === null) return [];
-    if (target.live) {
-      this.mode = "live";
-      this.pausedNow = false;
-      return [{ kind: "goLive" }];
-    }
+    // Paused stays paused: a step to live is then a seek there (Fire `BehindPlay.settle`).
+    if (target.live && !this.pausedNow) return this.toLive();
     this.mode = "behind";
     this.show(nowMs);
     this.at(target.toMs, nowMs);
     return [{ kind: "seek", toMs: target.toMs }];
+  }
+
+  // Fire takes the strip away with the way back to live (`BehindPlay.goLive`).
+  private toLive(): TransportAction[] {
+    const resume = this.pausedNow;
+    this.mode = "live";
+    this.pausedNow = false;
+    this.hide();
+    return [{ kind: "goLive", resume }];
   }
 
   private at(mediaMs: number, nowMs: number): void {

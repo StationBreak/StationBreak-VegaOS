@@ -7047,6 +7047,74 @@ describe("LiveScreen", () => {
       expect(s.unpaused).not.toHaveBeenCalled();
     });
 
+    const settleStep = (key: "rewind" | "fastforward") => {
+      press(key);
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      act(() => controller().deps.onSeeked());
+    };
+
+    it("back at live the same player seeks there: no new stream, no strip (#735)", async () => {
+      const s = spies();
+      const { pending } = await playing();
+      controller().seek.mockReturnValue(true);
+      settleStep("rewind");
+      settleStep("fastforward");
+      expect(controller().seek).toHaveBeenCalledTimes(2);
+      expect(controller().seek.mock.calls[1][0]).toBeGreaterThan(
+        controller().seek.mock.calls[0][0],
+      );
+      expect(pending).toHaveLength(1);
+      expect(s.seeked).toHaveBeenCalledTimes(2);
+      expect(controller().resume).not.toHaveBeenCalled();
+      expect(JSON.stringify(mounted?.toJSON())).not.toContain("behind");
+    });
+
+    it("a paused viewer who steps up to live stays paused (#735)", async () => {
+      const { pending } = await playing();
+      controller().seek.mockReturnValue(true);
+      press("playpause");
+      settleStep("rewind");
+      settleStep("fastforward");
+      expect(pending).toHaveLength(1);
+      expect(controller().resume).not.toHaveBeenCalled();
+    });
+
+    it("a playing event before seeked does not land an in-place seek (#731)", async () => {
+      const s = spies();
+      await playing();
+      controller().seek.mockReturnValue(true);
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(1000);
+      });
+      act(() => controller().deps.onPlaying());
+      expect(s.seeked).not.toHaveBeenCalled();
+      expect(JSON.stringify(mounted?.toJSON())).toContain("Seeking");
+      act(() => controller().deps.onSeeked());
+      expect(s.seeked).toHaveBeenCalledTimes(1);
+    });
+
+    it("a fallback's new player is held paused for a paused viewer (#731)", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () =>
+        pending[0].answer({
+          kind: "hlsMse",
+          route: "stream",
+          pin: "src00002",
+        } as unknown as PlaybackTarget),
+      );
+      act(() => controller().deps.onPlaying());
+      press("playpause");
+      await act(async () => controller().deps.onError("player"));
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      const pauses = controller().pause.mock.calls.length;
+      act(() => controller().deps.onPlaying());
+      expect(controller().pause).toHaveBeenCalledTimes(pauses + 1);
+    });
+
     it("the old player playing again while the seek's describe is in flight is not the landing", async () => {
       const s = spies();
       const playingSpy = jest.spyOn(LiveReporting.prototype, "playing");
