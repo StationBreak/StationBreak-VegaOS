@@ -1952,7 +1952,7 @@ describe("the first tune of the process waits longer for its first picture (Fire
     Object.assign(t.players[0], { seeking: true });
     t.controller.resume();
     await tick(20_100);
-    expect(t.errors).toEqual(["player"]);
+    expect(t.errors).toEqual(["timeout"]);
     await t.controller.stop();
   });
 
