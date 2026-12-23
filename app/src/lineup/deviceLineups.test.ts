@@ -9,7 +9,7 @@ describe("forgetViewerState (Reset channels where the stored lineup cannot be wr
 
   it("is refused, and removes nothing, on a device that keeps one", async () => {
     const forget = jest.fn(async () => true);
-    expect(await forgetViewerState(forget, { start: jest.fn() })).toBe(false);
+    expect(await forgetViewerState(forget, {})).toBe(false);
     expect(forget).not.toHaveBeenCalled();
   });
 });

@@ -100,7 +100,7 @@ export function deviceLibraryCache(): { clear(): Promise<unknown> } | null {
  */
 export function forgetViewerState(
   forgetChoices: () => Promise<boolean>,
-  lineups: Pick<LineupKeeper, "start"> | null,
+  lineups: object | null,
 ): Promise<boolean> {
   return lineups === null ? forgetChoices() : Promise.resolve(false);
 }
