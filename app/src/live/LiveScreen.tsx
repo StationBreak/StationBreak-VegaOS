@@ -1777,6 +1777,8 @@ export function LiveScreen(props: LiveScreenProps) {
       switching.current?.settle(false);
       const { chip, label } = switchOf(choice.kind);
       const air = onAirNow.current;
+      // The strip goes until the new picture is up (Fire `publishTransport(null)`).
+      t.hide();
       applyTransport([{ kind: "seek", toMs: at }], true);
       switchToken.current = tuneToken.current;
       // The tune banner says what is being switched, over the snow, and the Select banner reopens on the chip at the picture.
