@@ -151,3 +151,5 @@ export { draftToRules } from "./builder/draftRules";
 export type { RulesTarget } from "./builder/draftRules";
 export { pickerCollections, pickerGenres, pickerTags, searchTitles, sortedByName, sourceLabelsOf, studioSpellingsOf } from "./builder/catalogPicker";
 export type { PickerEntry, TitleHit } from "./builder/catalogPicker";
+export { previewSteps, PREVIEW_NEXT } from "./builder/channelPreview";
+export type { ChannelPreview, PreviewItem, PreviewRequest, SkippedPick } from "./builder/channelPreview";
