@@ -9,11 +9,18 @@ import { BAND_NUMBERS, bandOf } from "../engine/lineup/recipe";
  */
 export type FamilyTier = "tots" | "kids" | "teens";
 
+/** The number band of each tier. */
+export const TIER_BANDS = {
+  tots: "kids",
+  kids: "family",
+  teens: "teen",
+} as const;
+
 /** The numbers of each tier. */
 export const TIER_NUMBERS = {
-  tots: BAND_NUMBERS.kids,
-  kids: BAND_NUMBERS.family,
-  teens: BAND_NUMBERS.teen,
+  tots: BAND_NUMBERS[TIER_BANDS.tots],
+  kids: BAND_NUMBERS[TIER_BANDS.kids],
+  teens: BAND_NUMBERS[TIER_BANDS.teens],
 } as const;
 
 /** True when the tier is held to the kids hold's own ceilings (G, TV-Y7, PG); Teens use the rating ladder. */

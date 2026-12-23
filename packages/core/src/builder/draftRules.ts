@@ -163,7 +163,8 @@ function keyOf(source: Source): string {
   return `${source.kind} ${"id" in source ? source.id : source.name}`;
 }
 
-function bareSourceOf({ kind, key }: DraftSource): Source {
+/** The rules' source of `draft`, with no unknown fields. */
+export function bareSourceOf({ kind, key }: DraftSource): Source {
   const extras = NO_EXTRAS;
   // As Fire's `CanonicalId.parse`: a braced, hyphenated or upper-case ID is the same one.
   const id = () => canonicalId(normaliseId(key) ?? key);
