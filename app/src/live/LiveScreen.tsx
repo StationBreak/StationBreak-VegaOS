@@ -22,11 +22,7 @@ import {
   KeplerVideoSurfaceView,
   type VideoPlayer,
 } from "@amazon-devices/react-native-w3cmedia";
-import {
-  trackPickers,
-  type TrackPickerChoice,
-  lockedCustomIds,
-} from "@stationbreak/core";
+import { trackPickers, type TrackPickerChoice } from "@stationbreak/core";
 import { Guide } from "../guide/Guide";
 import { LiveReporting } from "./report/liveReporting";
 import type { PlaybackReporter } from "./report/playbackReporter";
@@ -182,7 +178,7 @@ import {
 } from "./bannerLabel";
 import { TransportStrip } from "./TransportStrip";
 import { TuneBanner } from "./TuneBanner";
-import { PRO_ENTITLED } from "../kids/proGate";
+import { proLockedIds } from "../kids/proGate";
 import { markKeyOfChannel } from "../marks/markKey";
 import { episodeLine } from "../guide/guideDetails";
 
@@ -417,7 +413,7 @@ export function LiveScreen(props: LiveScreenProps) {
   );
   // The custom channels locked without Pro (Fire `ProLock.kt`): kept in the lineup, never shown or tuned.
   const proLocked = useMemo<ReadonlySet<string>>(
-    () => (PRO_ENTITLED ? new Set() : lockedCustomIds(run.lineup)),
+    () => proLockedIds(run.lineup),
     [run],
   );
   // Whether `lock` lets `channel` (the one actually picked) be shown; `undefined` is a channel that is not there.

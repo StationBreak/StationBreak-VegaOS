@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { channelId, isOptIn, lockedCustomIds } from "@stationbreak/core";
-import { PRO_ENTITLED } from "../kids/proGate";
+import { channelId, isOptIn } from "@stationbreak/core";
+import { proLockedIds } from "../kids/proGate";
 import {
   channelNumber,
   type Lineup,
@@ -247,7 +247,7 @@ function sortKeyOf(row: ChannelRow): number {
  * lineup and not listed (Fire `ProLock.kt`).
  */
 export function rowsOf(lineup: Lineup, ctx: ChannelsContext): ChannelRow[] {
-  const locked = PRO_ENTITLED ? new Set() : lockedCustomIds(lineup);
+  const locked = proLockedIds(lineup);
   const rows = lineup.channels
     .filter((channel) => !locked.has(channel.id.value))
     .map((channel) => rowOf(channel, ctx));
@@ -1046,7 +1046,7 @@ function refused(
       picker: null,
     });
   }
-  // A channel that is not listed holds it: nothing to offer a swap with (Fire `swapOffered`).
+  // A channel that is not listed holds it: nothing to offer a swap with.
   if (
     refusal.kind === "numberTaken" &&
     rowById(screen.rows, refusal.holder.value) !== null

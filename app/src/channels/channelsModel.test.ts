@@ -1459,13 +1459,19 @@ describe("custom channels in a lineup without Pro", () => {
     expect(asked.screen.message).toBe("That number is taken.");
   });
 
-  it("asks before switching on a copy of an adult channel", () => {
+  it("asks before switching on a copy of an adult channel, and confirms it as consent", () => {
     const lineup = lineupOf([custom(1, "userHidden", true), custom(2, "on")]);
-    expect(rowById(rowsOf(lineup, context(lineup)), "custom:1").optIn).toBe(
-      true,
-    );
-    expect(rowById(rowsOf(lineup, context(lineup)), "custom:2").optIn).toBe(
-      false,
-    );
+    const ctx = context(lineup);
+    expect(rowById(rowsOf(lineup, ctx), "custom:1").optIn).toBe(true);
+    expect(rowById(rowsOf(lineup, ctx), "custom:2").optIn).toBe(false);
+    // The one that is off is listed after the one that is on.
+    const below = channelsKey(openChannels(ctx, []), "down", ctx).screen;
+    const screen = choose(ctx, below, "switchOn");
+    const asked = channelsKey(screen, "OK", ctx).screen;
+    expect(asked.panel).toEqual({ kind: "confirmOptIn", id: "custom:1" });
+    const focused = channelsKey(asked, "up", ctx).screen;
+    expect(channelsKey(focused, "OK", ctx).effects).toMatchObject([
+      { kind: "save", edit: { kind: "switchOn", confirmedOptIn: true } },
+    ]);
   });
 });
