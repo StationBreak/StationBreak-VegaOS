@@ -445,7 +445,8 @@ function assemble(
       held !== null && built !== undefined && built.version !== seen
         ? { lineup: built.onto(held.lineup), meta: held.meta }
         : held;
-    const shown = args.stored?.lineup ?? lineup;
+    // The lineup now in use: this run's, or the one its builder saved since.
+    const shown = current;
     return {
       ...args,
       choices,
@@ -460,13 +461,15 @@ function assemble(
     };
   };
   const builder = args.builder;
+  let current = lineup;
   let seen = args.builtSeen ?? builder?.built.version;
   const build: LiveData["build"] =
     builder === undefined
       ? undefined
       : async (screen, edit, atMs) => {
+          // A lineup from before a build (this run's own, or an older run's) takes the channels built since.
           const base =
-            builder.built.version === seen
+            builder.built.version === seen && builder.built.allIn(screen)
               ? screen
               : builder.built.onto(screen);
           const now = rolled(base, atMs, args.moveMarkerMs);
@@ -485,6 +488,7 @@ function assemble(
           );
           if (!saved) return { kind: "failed" };
           seen = builder.built.version;
+          current = outcome.lineup;
           args = { ...args, stored: { lineup: outcome.lineup, meta } };
           return { kind: "saved", lineup: outcome.lineup };
         };

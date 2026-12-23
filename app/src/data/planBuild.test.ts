@@ -113,6 +113,23 @@ describe("the channel builder's save", () => {
     );
   });
 
+  it("a second build over the same lineup keeps the first channel", async () => {
+    const planned = planAndBuild(
+      snapshot,
+      names,
+      args(jest.fn().mockResolvedValue(true)),
+    );
+    const first = create(planned);
+    const second = create(planned, "cd");
+    await planned.build?.(planned.lineup, first.edit, NOW);
+    const saved = await planned.build?.(planned.lineup, second.edit, NOW);
+
+    if (saved?.kind !== "saved") throw new Error(saved?.kind);
+    expect(ids(saved)).toEqual(
+      expect.arrayContaining([first.id.value, second.id.value]),
+    );
+  });
+
   it("changes nothing when the lineup cannot be stored", async () => {
     const store = jest.fn().mockResolvedValue(false);
     const planned = planAndBuild(snapshot, names, args(store));

@@ -7,11 +7,13 @@ the app stores the planned lineup on the device as the Fire app does (owner deci
 `stationbreak.lineup.v1.`. CatalogRenumbering is ported (`packages/core/src/engine/lineup/catalogRenumbering.ts`, run by the
 planner's refresh), but these findings from its reviews are **not resolved**. A stored lineup makes them reachable without #90: the
 planner's refresh turns a starter whose recipe left the catalog into a custom channel, and that channel is now kept in the file.
-Each must be decided and fixed, with a test, in or before the PR that lifts the custom-channel part of the guard (and, for what the
-refresh can already make, as soon as possible).
+Each had to be settled before the PR that lifts the custom-channel part of the guard.
 
 **Closed (#748, 2026-12-23).** None of the three can happen to a lineup this app made. For (a) and (b) that is argued from the
 app's history, not from a test:
+
+The three were: (a) a stuck old kid custom channel fails open to PG; (b) a moved custom channel with a number override keeps
+a hidden default at 34 to 99; (c) a viewer's own channel at 34 to 99 is over-capped to PG.
 
 - (a) and (b) need a kid *custom* channel made before catalog 8. The app has never made a custom channel and only ever wrote
   lineups at catalog 8 or later. A retired kid starter turned custom keeps its `starter:` ID and is held to PG by key

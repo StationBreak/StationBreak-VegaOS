@@ -98,7 +98,7 @@ export type { ChannelDay } from "./engine/lineup/channelDays";
 export { ChannelFloors } from "./engine/lineup/channelFloors";
 export { lineupDayInputs } from "./engine/lineup/dayInputs";
 export { isKidChannel } from "./engine/lineup/kidStatus";
-export { LineupIds, isViewerMade, canHoldAddedMark, channelNumber, createLineup } from "./engine/lineup/lineup";
+export { isViewerMade, canHoldAddedMark, channelNumber, createLineup } from "./engine/lineup/lineup";
 export type { Lineup, LineupChannel, ShelfReason } from "./engine/lineup/lineup";
 export { type LineupEdit, LineupEdits, useMyCollectionsEdit, clearNumberEdit, setNumberEdit, switchOffEdit, switchOnEdit } from "./engine/lineup/lineupEdits";
 export type { ChannelEdit, EditOutcome, EditRefusal } from "./engine/lineup/lineupEdits";

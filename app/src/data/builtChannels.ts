@@ -31,6 +31,12 @@ export class BuiltChannels {
     });
   }
 
+  /** False when `lineup` lacks a held channel. */
+  allIn(lineup: Lineup): boolean {
+    const ids = new Set(lineup.channels.map((c) => c.id.value));
+    return (this.channels ?? []).every((c) => ids.has(c.id.value));
+  }
+
   /** The held channels, or those of `lineup` when nothing is held. */
   of(lineup: Lineup): readonly LineupChannel[] {
     return this.channels ?? lineup.channels.filter(isViewerMade);
