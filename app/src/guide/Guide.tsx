@@ -251,12 +251,19 @@ function layoutFor(width: number, insets: Insets, fontScale: number): Layout {
 // Fire `DWELL_MS`: how long the focus rests on a channel before its holdings are read.
 const HOLDINGS_DWELL_MS = 200;
 
-type BoxSlot = "top" | "hours" | "list";
-const BOX_KEEP_ORDER: readonly BoxSlot[] = ["top", "hours", "list"];
+// Fire `KeepOrder`: the identity block stays; the list gives way first, then the hours, On now / Next and the tags.
+type BoxSlot = "identity" | "tags" | "onNow" | "hours" | "list";
+const BOX_KEEP_ORDER: readonly BoxSlot[] = [
+  "identity",
+  "tags",
+  "onNow",
+  "hours",
+  "list",
+];
 
 // The channel box (reference GuideChannelPanel, #777): the mark beside the number, band flag, name and tag line; then the tags, and what is
 // on now and next on the row, then what the channel holds (`held`, #757). Sizes are Fire's dp and sp at two design pixels each. A box too
-// short for it all leaves the list out whole, then the hours line, as Fire's `KeepOrder`.
+// short for it all leaves whole lines out (`BOX_KEEP_ORDER`).
 function ChannelBox(props: {
   row: GuideRow;
   identity: ChannelIdentity | null;
@@ -280,69 +287,79 @@ function ChannelBox(props: {
     line.next !== null &&
     line.onNow.length + line.minutesLeft.length + line.next.length + 6 <=
       ON_NOW_ROOM;
-  const top = (
-    <>
-      <View
-        testID="channel-identity"
-        style={{ flexDirection: "row", alignItems: "center" }}
-      >
-        <ChannelMark
-          markKey={row.markKey}
-          initials={initials}
-          box={{ width: s(MARK_WIDTH * 2), height: s(MARK_HEIGHT * 2) }}
-          fontSize={s(MARK_FONT)}
-          color={palette.text}
-          tint={colors.markTint}
-        />
-        <View style={{ flexShrink: 1, marginLeft: s(24) }}>
-          <View style={{ flexDirection: "row", alignItems: "center" }}>
+  const slots: PanelSlot<BoxSlot>[] = [
+    {
+      key: "identity",
+      node: (
+        <View
+          testID="channel-identity"
+          style={{ flexDirection: "row", alignItems: "center" }}
+        >
+          <ChannelMark
+            markKey={row.markKey}
+            initials={initials}
+            box={{ width: s(MARK_WIDTH * 2), height: s(MARK_HEIGHT * 2) }}
+            fontSize={s(MARK_FONT)}
+            color={palette.text}
+            tint={colors.markTint}
+          />
+          <View style={{ flexShrink: 1, marginLeft: s(24) }}>
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <Text
+                style={{
+                  fontSize: s(22),
+                  ...guideFigures("400"),
+                  color: palette.dim,
+                }}
+              >
+                CHANNEL {row.channelNumber}
+              </Text>
+              {band !== null && (
+                <View style={{ marginLeft: s(20) }}>
+                  <BandFlag
+                    text={bandFlagText(band)}
+                    accent={colors.band[band]}
+                    color={colors.textSecondary}
+                    s={s}
+                  />
+                </View>
+              )}
+            </View>
             <Text
+              numberOfLines={1}
               style={{
-                fontSize: s(22),
-                ...guideFigures("400"),
-                color: palette.dim,
+                fontSize: s(40),
+                ...guideText("600"),
+                color: palette.text,
               }}
             >
-              CHANNEL {row.channelNumber}
+              {row.channelName}
             </Text>
-            {band !== null && (
-              <View style={{ marginLeft: s(20) }}>
-                <BandFlag
-                  text={bandFlagText(band)}
-                  accent={colors.band[band]}
-                  color={colors.textSecondary}
-                  s={s}
-                />
-              </View>
+            {tagLine !== null && (
+              <Text
+                numberOfLines={tagLine.personality ? 2 : 1}
+                style={{
+                  fontSize: s(26),
+                  lineHeight: tagLine.personality ? s(30) : undefined,
+                  color: tagLine.personality ? palette.text : palette.dim,
+                }}
+              >
+                {tagLine.text}
+              </Text>
             )}
           </View>
-          <Text
-            numberOfLines={1}
-            style={{
-              fontSize: s(40),
-              ...guideText("600"),
-              color: palette.text,
-            }}
-          >
-            {row.channelName}
-          </Text>
-          {tagLine !== null && (
-            <Text
-              numberOfLines={tagLine.personality ? 2 : 1}
-              style={{
-                fontSize: s(26),
-                lineHeight: tagLine.personality ? s(30) : undefined,
-                color: tagLine.personality ? palette.text : palette.dim,
-              }}
-            >
-              {tagLine.text}
-            </Text>
-          )}
         </View>
-      </View>
-      {tags.length > 0 && (
+      ),
+    },
+  ];
+  if (tags.length > 0) {
+    slots.push({
+      key: "tags",
+      // TagRow brings 8 of the 12 (Fire's 6 dp between lines) itself.
+      lead: s(4),
+      node: (
         // TagRow brings 8 of the 12 (Fire's 6 dp between lines) itself.
-        <View style={{ marginTop: s(4) }}>
+        <View>
           <TagRow
             tags={tags.map((text) => ({ kind: "plain", text }))}
             s={s}
@@ -351,9 +368,15 @@ function ChannelBox(props: {
             stroke={colors.keyCapStroke}
           />
         </View>
-      )}
-      {line !== null && (
-        <View style={{ flexDirection: "row", marginTop: s(12) }}>
+      ),
+    });
+  }
+  if (line !== null) {
+    slots.push({
+      key: "onNow",
+      lead: s(12),
+      node: (
+        <View style={{ flexDirection: "row" }}>
           <Text
             numberOfLines={1}
             style={{ flexShrink: 1, fontSize: s(22), color: palette.dim }}
@@ -366,10 +389,9 @@ function ChannelBox(props: {
             {showNext ? ` \u00B7 ${line.next}` : ""}
           </Text>
         </View>
-      )}
-    </>
-  );
-  const slots: PanelSlot<BoxSlot>[] = [{ key: "top", node: top }];
+      ),
+    });
+  }
   if (held !== null) {
     const drawn = { held, s, primary: palette.text, secondary: palette.dim };
     slots.push({

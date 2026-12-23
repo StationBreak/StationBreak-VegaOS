@@ -122,6 +122,49 @@ describe("Guide channel box holdings", () => {
     expect(words()).toContain("Home to:");
   });
 
+  // The box's body has `room` dp, and each slot the height given.
+  const layout = async (heights: Record<string, number>) =>
+    act(async () => {
+      for (const [key, height] of Object.entries(heights)) {
+        tree.root
+          .findAll((n) => n.props.testID === `panel-slot-${key}`)[0]
+          .props.onLayout({ nativeEvent: { layout: { height } } });
+      }
+    });
+
+  const measureRoom = () =>
+    act(() => {
+      const fire = (id: string, layout: object) =>
+        tree.root
+          .findAll((n) => n.props.testID === id && n.props.onLayout)[0]
+          .props.onLayout({ nativeEvent: { layout } });
+      fire("panel-hint", { height: 40 });
+      fire("guide-grid", { y: 600 });
+    });
+
+  it.each([
+    ["everything", 1, ["identity", "tags", "onNow", "hours", "list"]],
+    ["all but the list", 5000, ["identity", "tags", "onNow", "hours"]],
+  ])("keeps %s when there is room for it", async (_name, list, kept) => {
+    onColumn();
+    await rest(200);
+    // The room is measured from the grid and the hint row; a tall list is what cannot fit.
+    measureRoom();
+    await layout({
+      identity: 1,
+      tags: 1,
+      onNow: 1,
+      hours: 1,
+      list: list as number,
+    });
+    const shown = ["identity", "tags", "onNow", "hours", "list"].filter(
+      (key) =>
+        tree.root.findAll((n) => n.props.testID === `panel-slot-${key}`)[0]
+          .props.accessibilityElementsHidden === false,
+    );
+    expect(shown).toEqual(kept);
+  });
+
   it("says nothing of a channel whose holdings could not be read", async () => {
     read.mockRejectedValue(new Error("synthetic"));
     onColumn();
