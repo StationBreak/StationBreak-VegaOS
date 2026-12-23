@@ -114,6 +114,7 @@ export type Effect =
   | { readonly kind: "reset" }
   | { readonly kind: "copy"; readonly channelId: string }
   | { readonly kind: "edit"; readonly channelId: string }
+  | { readonly kind: "new" }
   /** The "Use my collections" switch was turned to `on` (Fire `HouseholdLine`): the caller stores it and plans with it. */
   | { readonly kind: "household"; readonly on: boolean };
 
@@ -125,6 +126,9 @@ export interface KeyOutcome {
 
 /** The focus stop of the "Use my collections" switch, ahead of the rows (Fire `ChannelsFocus.Household`). */
 export const HOUSEHOLD_FOCUS = "household";
+
+/** The focus stop of "New channel", between the switch and the rows (Fire `ChannelsFocus.New`). */
+export const NEW_FOCUS = "new";
 
 /**
  * The screen's own state. `focus` is a row ID, "household" for the switch that stands before the rows, or "reset" for the
@@ -664,13 +668,14 @@ function rowIndexOf(rows: readonly ChannelRow[]): ReadonlyMap<string, number> {
   return index;
 }
 
-/** Where the focus stands among the stops: the switch, the rows, then Reset channels. */
-function focusIndex(screen: ChannelsScreen): number {
-  if (screen.focus === HOUSEHOLD_FOCUS) return 0;
-  if (screen.focus === "reset") return screen.rows.length + 1;
-  const at = screen.rowIndex.get(screen.focus);
-  if (at !== undefined && at >= 0 && at < screen.rows.length) return at + 1;
-  return 1;
+/** The focus stops, top to bottom: the switch, New channel where one can be saved, the rows, then Reset channels. */
+function stopsOf(screen: ChannelsScreen): readonly string[] {
+  return [
+    HOUSEHOLD_FOCUS,
+    ...(screen.canCopy ? [NEW_FOCUS] : []),
+    ...screen.rows.map((row) => row.id),
+    "reset",
+  ];
 }
 
 /** The screen over `choices`: the rows of `ctx.lineup`, with the focus on the first row (or on Reset when there is none). */
@@ -732,19 +737,14 @@ export function panelChoices(screen: ChannelsScreen): readonly PanelChoice[] {
   return actions.length === 0 ? ["cancel"] : actions;
 }
 
-/** The focus one row up or down, clamped at both ends: the list does not wrap. */
+/** The focus one stop up or down, clamped at both ends: the list does not wrap. */
 function focusMoved(screen: ChannelsScreen, key: ChannelKey): string {
-  const total = screen.rows.length + 2;
-  let index = focusIndex(screen);
-  if (key === "down") {
-    if (index < total - 1) index += 1;
-  } else if (index > 0) {
-    index -= 1;
-  }
-  if (index === 0) return HOUSEHOLD_FOCUS;
-  if (index > screen.rows.length) return "reset";
-  const row = screen.rows[index - 1];
-  return row === undefined ? "reset" : row.id;
+  const stops = stopsOf(screen);
+  // A focus on a row that has gone starts from the first row.
+  const found = stops.indexOf(screen.focus);
+  const at = found < 0 ? (screen.canCopy ? 2 : 1) : found;
+  const to = key === "down" ? at + 1 : at - 1;
+  return stops[Math.min(Math.max(to, 0), stops.length - 1)];
 }
 
 /** The focused choice one step up or down, clamped: the panels do not wrap. */
@@ -796,7 +796,9 @@ function listKey(screen: ChannelsScreen, key: ChannelKey): KeyOutcome {
     // Fire refuses both and says why; here the not-editable line under the title is already saying it.
     if (
       screen.readOnly &&
-      (screen.focus === HOUSEHOLD_FOCUS || screen.focus === "reset")
+      (screen.focus === HOUSEHOLD_FOCUS ||
+        screen.focus === NEW_FOCUS ||
+        screen.focus === "reset")
     ) {
       return unchanged(screen);
     }
@@ -808,6 +810,12 @@ function listKey(screen: ChannelsScreen, key: ChannelKey): KeyOutcome {
     }
     if (screen.focus === "reset") {
       return unchanged({ ...screen, confirmingReset: true, choice: 1 });
+    }
+    if (screen.focus === NEW_FOCUS) {
+      const refusal = copyRefusalText(screen.lineup, false);
+      return refusal === null
+        ? unchanged(screen, [{ kind: "new" }])
+        : unchanged({ ...screen, message: refusal });
     }
     const row = rowById(screen.rows, screen.focus);
     if (row !== null) {

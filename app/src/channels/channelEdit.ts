@@ -3,6 +3,8 @@
 // Editing a channel of the viewer's own (#90), through the core's builder. Sources and filters are kept as they are.
 
 import {
+  blankDraft,
+  createChannel,
   deleteChannel,
   openChannel,
   reshuffleChannel,
@@ -70,4 +72,24 @@ export function reshufflePlan(
 /** The edit that removes channel `id`. */
 export function deletePlan(lineup: Lineup, id: ChannelId): BuildPlan {
   return deleteChannel(lineup, id, PRO_ENTITLED);
+}
+
+/** The draft of a new grown-up channel: nothing to play yet, the first free number. */
+export function newDraft(lineup: Lineup, seed: bigint): ChannelDraft {
+  return blankDraft(lineup, null, seed);
+}
+
+/** The edit that makes `draft` a channel with `newId`. */
+export function createPlan(
+  lineup: Lineup,
+  draft: ChannelDraft,
+  newId: string,
+): BuildPlan {
+  return createChannel({
+    lineup,
+    draft,
+    origin: null,
+    newId,
+    pro: PRO_ENTITLED,
+  });
 }

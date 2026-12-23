@@ -28,6 +28,7 @@ import {
   bandFlagText,
   groupFlagText,
   HOUSEHOLD_FOCUS,
+  NEW_FOCUS,
   numberBandOf,
   type NumberBand,
   openChannels,
@@ -77,6 +78,8 @@ export interface ChannelsScreenProps {
   readonly onSave: (choices: ViewerChoices, edit: ChannelEdit) => void;
   /** The viewer asked to copy this built-in (`ctx.canCopy`). */
   readonly onCopy?: (channelId: string) => void;
+  /** The viewer picked New channel (`ctx.canCopy`). */
+  readonly onNew?: () => void;
   /** The viewer asked to edit this channel of their own (`ctx.canCopy`). */
   readonly onEdit?: (channelId: string) => void;
   /** The row to start on. */
@@ -149,11 +152,13 @@ type ListItem =
     }
   | { readonly kind: "channel"; readonly key: string; readonly row: ChannelRow }
   | { readonly kind: "reset"; readonly key: string }
-  | { readonly kind: "household"; readonly key: string };
+  | { readonly kind: "household"; readonly key: string }
+  | { readonly kind: "new"; readonly key: string };
 
 /** The list of `rows`: a flag before each group, a band flag where the band changes inside it (Fire `linesOf`), every row, then Reset channels. */
-function itemsOf(rows: readonly ChannelRow[]): ListItem[] {
+function itemsOf(rows: readonly ChannelRow[], canCreate: boolean): ListItem[] {
   const items: ListItem[] = [{ kind: "household", key: "household" }];
+  if (canCreate) items.push({ kind: "new", key: NEW_FOCUS });
   let group: string | null = null;
   let band: NumberBand | null = null;
   for (const row of rows) {
@@ -183,6 +188,7 @@ function indexOfFocus(items: readonly ListItem[], focus: string): number {
   const at = items.findIndex((item) => {
     if (focus === "reset") return item.kind === "reset";
     if (focus === HOUSEHOLD_FOCUS) return item.kind === "household";
+    if (focus === NEW_FOCUS) return item.kind === "new";
     return item.kind === "channel" && item.row.id === focus;
   });
   return at < 0 ? 0 : at;
@@ -419,7 +425,9 @@ const HouseholdLine = React.memo(function HouseholdLine(props: {
 });
 
 /** The Reset channels row that stands after the rows. */
-const ResetLine = React.memo(function ResetLine(props: {
+// A line of the list that does something: New channel, Reset channels.
+const ActionLine = React.memo(function ActionLine(props: {
+  readonly text: string;
   readonly focused: boolean;
   readonly s: (px: number) => number;
 }): React.JSX.Element {
@@ -428,7 +436,7 @@ const ResetLine = React.memo(function ResetLine(props: {
   return (
     <View style={focusStyle(palette, s, focused, 8)}>
       <Text style={{ ...typeOf("bodyLarge", s), color: palette.text }}>
-        Reset channels
+        {props.text}
       </Text>
     </View>
   );
@@ -599,6 +607,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     onClose,
     onCopy,
     onEdit,
+    onNew,
   } = props;
   const { readOnly = null, onSelectRow, choosing = false } = props;
   const { width, height } = useWindowDimensions();
@@ -652,6 +661,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
           sheetScroll.current?.(effect.down);
         } else if (effect.kind === "copy") onCopy?.(effect.channelId);
         else if (effect.kind === "edit") onEdit?.(effect.channelId);
+        else if (effect.kind === "new") onNew?.();
         else onClose();
       }
     },
@@ -665,6 +675,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
       onClose,
       onCopy,
       onEdit,
+      onNew,
       onSelectRow,
     ],
   );
@@ -695,7 +706,10 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     return () => sub.remove();
   }, [press]);
 
-  const items = useMemo(() => itemsOf(screen.rows), [screen.rows]);
+  const items = useMemo(
+    () => itemsOf(screen.rows, screen.canCopy),
+    [screen.rows, screen.canCopy],
+  );
   const focusIndex = useMemo(
     () => indexOfFocus(items, screen.focus),
     [items, screen.focus],
@@ -738,7 +752,14 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         );
       }
       if (item.kind === "reset") {
-        return <ResetLine focused={focus === "reset"} s={s} />;
+        return (
+          <ActionLine text="Reset channels" focused={focus === "reset"} s={s} />
+        );
+      }
+      if (item.kind === "new") {
+        return (
+          <ActionLine text="New channel" focused={focus === NEW_FOCUS} s={s} />
+        );
       }
       return (
         <ChannelLine row={item.row} focused={item.row.id === focus} s={s} />

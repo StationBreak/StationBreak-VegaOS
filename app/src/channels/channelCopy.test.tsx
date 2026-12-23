@@ -30,6 +30,8 @@ import {
 import {
   actionsOf,
   channelsKey,
+  HOUSEHOLD_FOCUS,
+  NEW_FOCUS,
   openChannels,
   panelChoices,
   rowsOf,
@@ -46,6 +48,7 @@ jest.mock("../kids/pbkdfPort", () => ({
 let mockList: {
   onCopy: (id: string) => void;
   onEdit: (id: string) => void;
+  onNew: () => void;
   onClose: () => void;
   onHousehold: (on: boolean) => void;
   onWatch: (id: string) => void;
@@ -410,6 +413,58 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
     const channel = () => stored.channels.find((c) => c.id.value === id);
     return { id, edit, nameOf, channel };
   }
+
+  it("makes a new channel between the switch and the rows, and watches it", async () => {
+    let screen = openChannels(CTX, []);
+    screen = channelsKey(screen, "up", CTX).screen;
+    expect(screen.focus).toBe(NEW_FOCUS);
+    expect(channelsKey(screen, "OK", CTX).effects).toEqual([{ kind: "new" }]);
+    screen = channelsKey(screen, "up", CTX).screen;
+    expect(screen.focus).toBe(HOUSEHOLD_FOCUS);
+    const bare = openChannels({ ...CTX, canCopy: false }, []);
+    expect(channelsKey(bare, "up", CTX).screen.focus).toBe(HOUSEHOLD_FOCUS);
+
+    let stored = LINEUP;
+    const edit = jest.fn((e: LineupEdit) => {
+      stored = apply(e);
+      return Promise.resolve({ kind: "saved", lineup: stored });
+    });
+    const onDone = jest.fn();
+    await act(async () => {
+      tree = create(
+        <ChannelsRoute
+          run={
+            {
+              lineup: LINEUP,
+              days: [],
+              boundaryMs: 2n,
+              edit,
+            } as unknown as LineupResult
+          }
+          store={null}
+          mustStore={true}
+          onDone={onDone}
+        />,
+      );
+    });
+    await act(async () => mockList!.onNew());
+    const draft = mockSheet!.draft;
+    expect(draft).toMatchObject({ name: "", sources: [] });
+    await act(async () => mockSheet!.onSave({ ...draft, name: "Fresh" }));
+    expect(mockSheet!.message).toBe("Choose at least one source.");
+    await act(async () =>
+      mockSheet!.onSave({
+        ...draft,
+        name: "Fresh",
+        sources: [{ kind: "genre", key: "Western", label: "Western" }],
+      }),
+    );
+    await act(async () => undefined);
+    expect(rowsOf(stored, { ...CTX, lineup: stored })).toContainEqual(
+      expect.objectContaining({ name: "Fresh", custom: true }),
+    );
+    expect(onDone).toHaveBeenCalledWith("planned", 700);
+  });
 
   it("is offered for a channel of the viewer's own only", () => {
     const { id, lineup } = made();

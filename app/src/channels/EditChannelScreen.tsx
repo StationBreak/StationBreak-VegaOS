@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The sheet of a channel of the viewer's own (Fire `EditSheet`): name, play order, episodes and films in a row, Save,
+// The sheet of a channel of the viewer's own (Fire `EditSheet`), also how a new one is made: name, play order, episodes and films in a row, Save,
 // Reshuffle and Delete channel. OK turns a value row, round past the last. Back asks before it drops changes, and does
 // nothing while a change is stored; Delete asks first.
 
@@ -71,8 +71,9 @@ export function EditChannelScreen(props: {
   /** What happened to the last change: why it was not made, or that it was. */
   readonly message: string | null;
   readonly onSave: (draft: ChannelDraft) => void;
-  readonly onReshuffle: () => void;
-  readonly onDelete: () => void;
+  /** Both absent for a channel not made yet, whose one action is Save and watch. */
+  readonly onReshuffle?: () => void;
+  readonly onDelete?: () => void;
   readonly onBack: () => void;
 }): React.JSX.Element {
   const { onBack } = props;
@@ -138,14 +139,16 @@ export function EditChannelScreen(props: {
                 label={asking === "delete" ? "Delete" : "Leave"}
                 onPress={() => {
                   setAsking(null);
-                  if (asking === "delete") props.onDelete();
+                  if (asking === "delete") props.onDelete?.();
                   else onBack();
                 }}
               />
             </>
           ) : (
             <>
-              <Text style={styles.text}>Edit</Text>
+              <Text style={styles.text}>
+                {props.onDelete === undefined ? "New channel" : "Edit"}
+              </Text>
               <SetupField
                 label="Name"
                 hint="Name"
@@ -184,20 +187,24 @@ export function EditChannelScreen(props: {
                 </Text>
               )}
               <SetupButton
-                label="Save"
+                label={props.onDelete === undefined ? "Save and watch" : "Save"}
                 onPress={() => {
                   setStale(null);
                   props.onSave(draft);
                 }}
               />
               {/* A new seed for what is stored: not over changes that are not (Fire). */}
-              {!dirty && canReshuffle(draft) ? (
+              {!dirty &&
+              canReshuffle(draft) &&
+              props.onReshuffle !== undefined ? (
                 <SetupButton label="Reshuffle" onPress={props.onReshuffle} />
               ) : null}
-              <SetupButton
-                label="Delete channel"
-                onPress={() => setAsking("delete")}
-              />
+              {props.onDelete === undefined ? null : (
+                <SetupButton
+                  label="Delete channel"
+                  onPress={() => setAsking("delete")}
+                />
+              )}
             </>
           )}
         </ScrollView>
