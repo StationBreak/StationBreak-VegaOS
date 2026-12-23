@@ -52,7 +52,7 @@ export interface AcknowledgeMovedEdit {
   readonly kind: "acknowledgeMoved";
 }
 
-/** `confirmedOptIn` must be true to switch on an opt-in (adult) starter. */
+/** `confirmedOptIn` must be true to switch on an opt-in (adult) starter or a copy of one. */
 export interface SwitchOnEdit {
   readonly kind: "switchOn";
   readonly id: ChannelId;
@@ -240,7 +240,7 @@ export type EditRefusal =
   | { readonly kind: "unknownChannel" }
   /** The channel could not be read, so it cannot be switched on. */
   | { readonly kind: "notSwitchable" }
-  /** An opt-in starter needs the user's confirmation to switch on. */
+  /** An opt-in starter, or a copy of an adult one, needs the user's confirmation to switch on. */
   | { readonly kind: "optInNotConfirmed" }
   /** The channel is the only one switched on. */
   | { readonly kind: "lastOn" }

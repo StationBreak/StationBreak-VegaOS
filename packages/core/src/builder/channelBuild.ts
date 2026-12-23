@@ -259,21 +259,19 @@ export function createChannel(request: CreateRequest): BuildPlan {
   const problem = draftProblem(draft);
   if (problem !== null) return refused({ kind: "invalid", problem });
   const from = channelOf(lineup, origin);
-  const adult = from !== undefined && isAfterHoursStarter(from);
-  // An adult draft whose origin is gone would be written without its mark: refused.
-  if (draft.adult && from === undefined) {
-    return refused({ kind: "unknownChannel" });
-  }
-  if (adult && !pro) return refused({ kind: "needsPro" });
   const source = from?.source;
   const carry =
     source?.kind === "starter" || source?.kind === "custom"
       ? source.rules
       : null;
+  const adult = from !== undefined && isAfterHoursStarter(from);
+  const marked = adult || (carry !== null && isAdultMarked(carry));
+  // An adult draft whose origin is gone, or is another channel, would be written without its mark: refused.
+  if (draft.adult && !marked) return refused({ kind: "unknownChannel" });
+  if (marked && !pro) return refused({ kind: "needsPro" });
   if (draft.kept.length > 0 && carry === null) {
     return refused({ kind: "unknownChannel" });
   }
-  const marked = adult || (carry !== null && isAdultMarked(carry));
   if (marked && request.confirmedOptIn !== true) {
     return refused({ kind: "optInNotConfirmed" });
   }

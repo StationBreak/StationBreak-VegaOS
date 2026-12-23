@@ -95,7 +95,8 @@ const lineup = lineupOf(
   starter("after-hours", 500),
   custom(1, 600),
 );
-const five = lineupOf(...[1, 2, 3, 4, 5, 6].map((n) => custom(n, 599 + n)));
+// Six of its own, held out of ID order: the lock ranks by ID.
+const five = lineupOf(...[6, 1, 2, 3, 4, 5].map((n) => custom(n, 599 + n)));
 
 const labelOf = (s: { key: string }) => s.key;
 const open = (
@@ -299,5 +300,30 @@ describe("the builder's plans", () => {
     expect(reason(createChannel({ ...request, origin: null }))).toBe(
       "unknownChannel",
     );
+  });
+
+  it("refuses an adult draft sent with another origin", () => {
+    const request = {
+      lineup,
+      draft: draft({ adult: true }),
+      origin: LineupIds.starter("comedy-club"),
+      newId: id(9),
+      pro: true,
+      confirmedOptIn: true,
+    };
+    expect(reason(createChannel(request))).toBe("unknownChannel");
+  });
+
+  it("opens no copy of a custom channel, and nothing that is gone", () => {
+    expect(open(LineupIds.custom(id(1)), true).kind).toBe("notCustomisable");
+    expect(open(LineupIds.custom(id(50)), false).kind).toBe("notFound");
+    expect(
+      buildRefusalOf({ kind: "outsideBand", band: "family" }, "kids"),
+    ).toEqual({ kind: "outsideTierBand", tier: "kids" });
+    const holder = LineupIds.custom(id(1));
+    expect(buildRefusalOf({ kind: "numberTaken", holder }, null)).toEqual({
+      kind: "numberTaken",
+      holder,
+    });
   });
 });
