@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { deletePlan, draftEdit, renamePlan } from "./channelEdit";
+import { EditChannelScreen } from "./EditChannelScreen";
+import { deletePlan, draftEdit, reshufflePlan, savePlan } from "./channelEdit";
 import { addBackListener } from "../stan/openingGate";
 import {
   isStepsCancelled,
@@ -489,6 +490,29 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     [editing, store],
   );
 
+  // The new seed is stored at once, and the sheet stays (Fire).
+  const onReshuffle = useCallback(() => {
+    if (editing === null || saving.current) return;
+    copyRandom().then(
+      ({ seed }) => {
+        const plan = reshufflePlan(
+          saved.get(run) ?? run.lineup,
+          editing.id,
+          seed,
+        );
+        if (plan.kind === "refused") {
+          setCopyProblem(refusalLine(plan.reason));
+          return;
+        }
+        store(plan.edit, editing.draft.tier, () => {
+          saving.current = false;
+          setCopyProblem("Saved");
+        });
+      },
+      () => setCopyProblem(refusalLine({ kind: "needsPro" })),
+    );
+  }, [editing, run, store]);
+
   // Not while it saves: the copy would then be made and tuned after the viewer had backed out of it.
   const onLeaveCopy = useCallback(() => {
     if (saving.current) return;
@@ -526,13 +550,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     const lineup = () => saved.get(run) ?? run.lineup;
     return (
       <View style={styles.screen}>
-        <CopyChannelScreen
-          name={editing.draft.name}
-          number={editing.draft.number}
-          problem={copyProblem}
-          onSave={(name) =>
-            storeEdit(renamePlan(lineup(), editing.id, editing.draft, name))
-          }
+        <EditChannelScreen
+          draft={editing.draft}
+          message={copyProblem}
+          onSave={(draft) => storeEdit(savePlan(lineup(), editing.id, draft))}
+          onReshuffle={onReshuffle}
           onDelete={() => storeEdit(deletePlan(lineup(), editing.id))}
           onBack={onLeaveCopy}
         />

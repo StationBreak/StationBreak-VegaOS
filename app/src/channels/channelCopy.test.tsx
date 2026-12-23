@@ -19,7 +19,7 @@ import {
   NO_LIBRARY,
   NO_NAMES,
 } from "@stationbreak/core/src/testing/catalogFixtures";
-import type { Lineup, LineupEdit } from "@stationbreak/core";
+import type { ChannelDraft, Lineup, LineupEdit } from "@stationbreak/core";
 import type { LineupResult } from "../data/lineupSource";
 import {
   copyPlan,
@@ -64,8 +64,20 @@ let mockNaming: {
   problem: string | null;
   onSave: (name: string) => void;
   onBack: () => void;
-  onDelete?: () => void;
 } | null = null;
+let mockSheet: {
+  draft: ChannelDraft;
+  message: string | null;
+  onSave: (draft: ChannelDraft) => void;
+  onReshuffle: () => void;
+  onDelete: () => void;
+} | null = null;
+jest.mock("./EditChannelScreen", () => ({
+  EditChannelScreen: (props: typeof mockSheet) => {
+    mockSheet = props;
+    return null;
+  },
+}));
 jest.mock("./CopyChannelScreen", () => ({
   CopyChannelScreen: (props: typeof mockNaming) => {
     mockNaming = props;
@@ -432,9 +444,11 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
   it("saves a new name and goes back to the list", async () => {
     const { edit, nameOf, channel } = await openEdit();
     const before = channel()!;
-    expect(mockNaming!.name).toBe("Mine");
+    expect(mockSheet!.draft.name).toBe("Mine");
     mockList = null;
-    await act(async () => mockNaming!.onSave("Ours"));
+    await act(async () =>
+      mockSheet!.onSave({ ...mockSheet!.draft, name: "Ours" }),
+    );
     expect(edit).toHaveBeenCalledTimes(1);
     expect(nameOf()).toBe("Ours");
     // Nothing else of the channel moves: its seed, sources, filters, order, timing and number.
@@ -450,7 +464,32 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
 
   it("removes the channel on Delete", async () => {
     const { nameOf } = await openEdit();
-    await act(async () => mockNaming!.onDelete!());
+    await act(async () => mockSheet!.onDelete());
     expect(nameOf()).toBeUndefined();
+  });
+
+  it("stores a new order, and a new seed on Reshuffle while staying", async () => {
+    const { channel } = await openEdit();
+    const rules = () => {
+      const source = channel()!.source;
+      if (source.kind !== "custom") throw new Error(source.kind);
+      return source.rules;
+    };
+    const saveOrder = async (order: "shuffle" | "rotation") => {
+      const draft = { ...mockSheet!.draft, order };
+      await act(async () => mockSheet!.onSave(draft));
+    };
+    // Only a shuffle takes a new seed.
+    await saveOrder("shuffle");
+    expect(rules().ordering).toMatchObject({ mode: "shuffle" });
+    const seed = rules().seed;
+    await act(async () => mockList!.onEdit(channel()!.id.value));
+    await act(async () => mockSheet!.onReshuffle());
+    // The random bytes, then the store.
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+    expect(rules().seed).not.toBe(seed);
+    expect(mockSheet!.message).toBe("Saved");
+    await saveOrder("rotation");
+    expect(rules().ordering).toMatchObject({ mode: "rotation" });
   });
 });

@@ -136,6 +136,7 @@ export { CollectionNames, canonicalId } from "./model/types";
 export { decodeUtf8StrictSteps } from "./primitives/utf8";
 // What a channel's rules say it plays and how it runs (the properties sheet).
 export type { ChannelDraft, DraftSource, KeptItem, KeptOrder, OnlyKind, PlayOrder } from "./builder/channelDraft";
+export { shownFilmCap, shownSeriesCap, showsCaps } from "./builder/channelDraft";
 export { playsRowsOf } from "./builder/rulesDescription";
 export type { MinuteWindow, Narrowing, PlaysItem, PlaysKind, PlaysRow, RulesDescription, ShownOrder } from "./builder/rulesDescription";
 export { ChannelCeilings } from "./engine/lineup/channelCeilings";
