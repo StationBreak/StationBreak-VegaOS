@@ -461,6 +461,14 @@ export const LineupIds = {
   isCustom: (id: ChannelId): boolean => id.value.startsWith("custom:"),
 } as const;
 
+/**
+ * A channel the viewer made: a custom source, a retired starter turned custom included (Fire `isTheViewers` in
+ * `LineupService.kt`), or a `custom:` channel this app cannot read.
+ */
+export function isViewerMade(channel: LineupChannel): boolean {
+  return channel.source.kind === "custom" || LineupIds.isCustom(channel.id);
+}
+
 /** How many channels the viewer made. */
 export function viewerCustomCount(lineup: Lineup): number {
   return lineup.channels.filter((c) => LineupIds.isCustom(c.id)).length;

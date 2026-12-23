@@ -7,7 +7,6 @@ import {
 import {
   channelNumber,
   createLineup,
-  LineupIds,
   type EditRefusal,
   type Lineup,
   type LineupChannel,
@@ -23,6 +22,8 @@ import {
   isTheViewers,
   type ViewerChoices,
 } from "../channels/viewerChoices";
+import { isViewerMade } from "@stationbreak/core";
+import type { BuiltChannels } from "./builtChannels";
 import { rolled } from "@stationbreak/core";
 import {
   givenUpMatters,
@@ -70,12 +71,6 @@ export interface PlanTimings {
   readonly daysMs: number;
 }
 
-/**
- * What the screens read besides today's days. `describe` gives the title (and series name) of an item for the screen
- * only. `daysAt` builds the days for any later moment of the same lineup, so the live screen can carry on past the end
- * of the planned day. `nextDays` is the day that follows `days`, built the first time it is asked for (it costs as much
- * as `days` did) and then kept. `replanAsync` plans the same snapshot again, with no second look at the library.
- */
 /** What `LiveData.build` did. */
 export type BuildResult =
   | { readonly kind: "saved"; readonly lineup: Lineup }
@@ -83,6 +78,12 @@ export type BuildResult =
   /** The lineup could not be stored: nothing changed. */
   | { readonly kind: "failed" };
 
+/**
+ * What the screens read besides today's days. `describe` gives the title (and series name) of an item for the screen
+ * only. `daysAt` builds the days for any later moment of the same lineup, so the live screen can carry on past the end
+ * of the planned day. `nextDays` is the day that follows `days`, built the first time it is asked for (it costs as much
+ * as `days` did) and then kept. `replanAsync` plans the same snapshot again, with no second look at the library.
+ */
 export interface LiveData {
   readonly describe: (itemId: string) => ProgramInfo | null;
   readonly daysAt: DaysAt;
@@ -176,15 +177,15 @@ export interface PlanArgs {
   /** Told the lineup and meta of every replan, so the caller can store it. Not told of the first plan: that is the load's. */
   readonly onReplanned?: (lineup: Lineup, meta: RefreshMeta) => void;
   /**
-   * Stores a lineup the channel builder changed (`LiveData.build`), true once it is on the device; omitted, nothing can be
-   * built.
+   * The channel builder's account record (data/builtChannels.ts) and how its changed lineup is stored; omitted, nothing can
+   * be built.
    */
-  readonly onBuilt?: (lineup: Lineup, meta: RefreshMeta) => Promise<boolean>;
-  /**
-   * The lineup as last stored, once the builder has changed it, or null: a replan starts from it and not from `stored`,
-   * which a plan made before the change does not hold.
-   */
-  readonly builtSince?: () => PlanArgs["stored"];
+  readonly builder?: {
+    readonly built: BuiltChannels;
+    readonly store: (lineup: Lineup, meta: RefreshMeta) => Promise<boolean>;
+  };
+  /** `builder.built.version` when what `stored` holds was read; omitted, the version now. */
+  readonly builtSeen?: number;
   /** Channels a plan from nothing keeps: the viewer's own, which Reset channels never deletes (Fire `LineupService.reset`). */
   readonly keptOnReset?: readonly LineupChannel[];
   /**
@@ -437,32 +438,53 @@ function assemble(
     // No choices is Reset channels (from nothing), unless the switch came with them: a switch alone leaves the lineup as stored.
     const reset =
       fromNothing ?? (choices.length === 0 && household === undefined);
-    const stored = args.builtSince?.() ?? args.stored;
+    const built = args.builder?.built;
+    const held = reset || args.stored == null ? null : args.stored;
+    // A run that missed a build takes the viewer's channels from it.
+    const stored =
+      held !== null && built !== undefined && built.version !== seen
+        ? { lineup: built.onto(held.lineup), meta: held.meta }
+        : held;
+    const shown = args.stored?.lineup ?? lineup;
     return {
       ...args,
       choices,
       nowMs: atMs,
-      stored: reset ? null : stored,
-      keptOnReset: reset
-        ? (stored?.lineup ?? lineup).channels.filter((c) =>
-            LineupIds.isCustom(c.id),
-          )
-        : undefined,
+      stored,
+      builtSeen: built?.version,
+      // A plan from nothing keeps the viewer's own channels, as Fire's reset does.
+      keptOnReset:
+        stored !== null
+          ? undefined
+          : (built?.of(shown) ?? shown.channels.filter(isViewerMade)),
     };
   };
-  const onBuilt = args.onBuilt;
+  const builder = args.builder;
+  let seen = args.builtSeen ?? builder?.built.version;
   const build: LiveData["build"] =
-    onBuilt === undefined
+    builder === undefined
       ? undefined
-      : async (shown, edit, atMs) => {
-          const outcome = LineupEdits.apply(shown, edit, atMs, boundaryMs);
+      : async (screen, edit, atMs) => {
+          const base =
+            builder.built.version === seen
+              ? screen
+              : builder.built.onto(screen);
+          const now = rolled(base, atMs, args.moveMarkerMs);
+          const outcome = LineupEdits.apply(
+            now,
+            edit,
+            atMs,
+            nextBoundary(atMs, now.utcOffsetMinutes, now.serverId),
+          );
           if (outcome.kind === "refused") {
             return { kind: "refused", refusal: outcome.refusal };
           }
           const meta = metaOf(outcome.lineup, args);
-          if (!(await onBuilt(outcome.lineup, meta))) {
-            return { kind: "failed" };
-          }
+          const saved = await builder.built.build(outcome.lineup, () =>
+            builder.store(outcome.lineup, meta),
+          );
+          if (!saved) return { kind: "failed" };
+          seen = builder.built.version;
           args = { ...args, stored: { lineup: outcome.lineup, meta } };
           return { kind: "saved", lineup: outcome.lineup };
         };
@@ -478,12 +500,18 @@ function assemble(
     boundaryMs,
     build,
     replanAsync: async (choices, atMs, household, fromNothing, pacing) => {
-      const replanned = await planAndBuildAsync(
-        snapshot,
-        names,
-        replanArgs(choices, atMs, household, fromNothing),
-        { budgetMs: BACKGROUND_BUDGET_MS, pause: backgroundYield, ...pacing },
-      );
+      let replanned: Planned;
+      let version: number | undefined;
+      // A build saved while this planned: plan again, so what is stored holds it.
+      do {
+        version = args.builder?.built.version;
+        replanned = await planAndBuildAsync(
+          snapshot,
+          names,
+          replanArgs(choices, atMs, household, fromNothing),
+          { budgetMs: BACKGROUND_BUDGET_MS, pause: backgroundYield, ...pacing },
+        );
+      } while (args.builder?.built.version !== version);
       const keep = () => args.onReplanned?.(replanned.lineup, replanned.meta);
       if (fromNothing === true) return { ...replanned, keep };
       keep();

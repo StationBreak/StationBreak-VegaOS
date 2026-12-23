@@ -33,7 +33,13 @@ import {
 } from "../libraries/librarySelection";
 import { mapBounded } from "./mapBounded";
 import { backgroundYield } from "./yieldNow";
-import { planAndBuildAsync, planFromStoredDays, warmLayouts } from "./plan";
+import {
+  planAndBuildAsync,
+  planFromStoredDays,
+  warmLayouts,
+  type PlanArgs,
+} from "./plan";
+import { builtChannelsOf } from "./builtChannels";
 import {
   loadDays,
   saveDays,
@@ -552,6 +558,8 @@ export class ServerLineupSource implements LineupSource {
       this.pendingDays = [];
       // The stored lineup carries the viewer's marks (owner decision #232). A start that fails is no stored lineup and no write.
       let start: LineupStart | null = null;
+      // Read before the stored lineup is, so a build saved after it is seen as missed.
+      const builtSeen = this.builder(serverId, userId)?.built.version;
       if (this.lineups !== undefined) {
         try {
           start = await this.lineups.start(serverId, userId, idle);
@@ -616,11 +624,8 @@ export class ServerLineupSource implements LineupSource {
               ? (lineup, meta) =>
                   this.store(serverId, userId, lineup, meta, idle)
               : undefined,
-            onBuilt: canSave
-              ? (lineup, meta) =>
-                  this.storeBuilt(serverId, userId, lineup, meta)
-              : undefined,
-            builtSince: () => this.built,
+            builder: canSave ? this.builder(serverId, userId) : undefined,
+            builtSeen,
             onDays:
               dayContext === null
                 ? undefined
@@ -772,6 +777,7 @@ export class ServerLineupSource implements LineupSource {
     const userId = plannerId(session.userId.value);
     if (serverId === null || userId === null) return null;
     // The lineup first: a first run has none, and then the library file is not read at all.
+    const builtSeen = this.builder(serverId, userId)?.built.version;
     const start = await lineups.start(serverId, userId);
     if (start.lineup === null || !live()) return null;
     const kept = await this.storedSnapshot(live);
@@ -804,11 +810,8 @@ export class ServerLineupSource implements LineupSource {
         ? (lineup: Lineup, meta: RefreshMeta) =>
             this.store(serverId, userId, lineup, meta)
         : undefined,
-      onBuilt: start.writable
-        ? (lineup: Lineup, meta: RefreshMeta) =>
-            this.storeBuilt(serverId, userId, lineup, meta)
-        : undefined,
-      builtSince: () => this.built,
+      builder: start.writable ? this.builder(serverId, userId) : undefined,
+      builtSeen,
     };
     const pacing = { ...this.pacing, isLive: live };
     // The days kept for this lineup and this snapshot (Fire's `PersistedDays`): shown as they are, with no planner run and no pool pass.
@@ -875,18 +878,14 @@ export class ServerLineupSource implements LineupSource {
     }
   }
 
-  // The lineup as last stored, once the channel builder changed it (`PlanArgs.builtSince`).
-  private built: { lineup: Lineup; meta: RefreshMeta } | null = null;
-
-  private async storeBuilt(
-    server: string,
-    user: string,
-    lineup: Lineup,
-    meta: RefreshMeta,
-  ): Promise<boolean> {
-    if ((await this.store(server, user, lineup, meta)) !== true) return false;
-    this.built = { lineup, meta };
-    return true;
+  // How a run over this account saves the builder's changes (`PlanArgs.builder`).
+  private builder(server: string, user: string): PlanArgs["builder"] {
+    if (this.lineups === undefined) return undefined;
+    return {
+      built: builtChannelsOf(this.lineups, server, user),
+      store: async (lineup, meta) =>
+        (await this.store(server, user, lineup, meta)) === true,
+    };
   }
 
   // Stores what was planned; a refusal or a fault is a lineup not stored (the one in use is the one planned), never a failed load.
@@ -908,8 +907,9 @@ export class ServerLineupSource implements LineupSource {
         pause,
         since,
       );
-      // Once the builder has changed the lineup, `built` follows every later write.
-      if (saved === true && this.built !== null) this.built = { lineup, meta };
+      if (saved === true && this.lineups !== undefined) {
+        builtChannelsOf(this.lineups, server, user).stored(lineup);
+      }
       return saved;
     } catch {
       // Nothing to do: the next start plans again.

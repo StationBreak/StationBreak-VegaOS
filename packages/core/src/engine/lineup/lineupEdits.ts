@@ -962,10 +962,7 @@ function replaced(lineup: Lineup, ...changed: LineupChannel[]): Lineup {
 
 // An opt-in starter, or a custom copy of an adult one (its rules carry the adult mark, #90): switching either on asks
 // first.
-export function isOptIn(
-  channel: LineupChannel,
-  catalog: StarterCatalogView,
-): boolean {
+function isOptIn(channel: LineupChannel, catalog: StarterCatalogView): boolean {
   const source = channel.source;
   if (source.kind === "custom") return isAdultMarked(source.rules);
   return (

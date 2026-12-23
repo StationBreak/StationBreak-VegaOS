@@ -10,7 +10,8 @@ planner's refresh turns a starter whose recipe left the catalog into a custom ch
 Each must be decided and fixed, with a test, in or before the PR that lifts the custom-channel part of the guard (and, for what the
 refresh can already make, as soon as possible).
 
-**Closed (#748, 2026-12-23).** None of the three can happen to a lineup this app made:
+**Closed (#748, 2026-12-23).** None of the three can happen to a lineup this app made. For (a) and (b) that is argued from the
+app's history, not from a test:
 
 - (a) and (b) need a kid *custom* channel made before catalog 8. The app has never made a custom channel and only ever wrote
   lineups at catalog 8 or later. A retired kid starter turned custom keeps its `starter:` ID and is held to PG by key
