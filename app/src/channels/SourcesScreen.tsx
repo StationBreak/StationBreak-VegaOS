@@ -88,7 +88,7 @@ const stylesFor = (c: GuideColors) =>
     page: { flex: 1, rowGap: 16 },
     columns: { flex: 1, flexDirection: "row", columnGap: 32 },
     // Fire's 168 dp.
-    tabs: { width: 336 },
+    tabs: { width: 336, rowGap: 8 },
     entries: { flex: 1, rowGap: 16 },
     text: { color: c.textPrimary, fontSize: 32 },
   });

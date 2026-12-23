@@ -67,7 +67,8 @@ const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
     list: { flex: 1 },
     text: { color: c.textPrimary, fontSize: 32 },
-    line: { flexDirection: "row", columnGap: 16 },
+    // `SetupRow` is itself a row: without the flex the name would shrink and the marker would not reach the edge.
+    line: { flex: 1, flexDirection: "row", columnGap: 16 },
     mark: { width: 40 },
     name: { flex: 1 },
     marker: { color: c.textSecondary, fontSize: 28 },
