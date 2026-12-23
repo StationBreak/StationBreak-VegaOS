@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+// The Sources page over the synthetic library.
+
+import React, * as mockReact from "react";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import type { DraftSource } from "@stationbreak/core";
+import { runEngine } from "../runEngine";
+import { SetupButton, SetupField } from "../setup/SetupFrame";
+import { sameSource, sourceRows, sourcesText, toggled } from "./channelSources";
+import { SourcesScreen } from "./SourcesScreen";
+
+jest.mock("../setup/SetupFrame", () => ({
+  SetupButton: () => null,
+  SetupField: () => null,
+}));
+jest.mock("@shopify/flash-list", () => ({
+  FlashList: (props: {
+    data: readonly unknown[];
+    renderItem: (entry: { item: unknown }) => React.JSX.Element;
+  }) =>
+    props.data.map((item, i) => (
+      <mockReact.Fragment key={i}>
+        {props.renderItem({ item })}
+      </mockReact.Fragment>
+    )),
+}));
+
+const RUN = runEngine({
+  librarySize: 400,
+  nowMs: BigInt(Date.UTC(2026, 10, 12, 20, 0, 0)),
+  offsetMinutes: 0,
+  clock: () => 0,
+});
+
+const genre = (key: string): DraftSource => ({
+  kind: "genre",
+  key,
+  label: key,
+});
+
+describe("the sources as data", () => {
+  it("lists a tab from the library, and finds a title only with two letters", () => {
+    const genres = sourceRows(RUN.library, "genre", "");
+    expect(genres.length).toBeGreaterThan(0);
+    expect(genres.every((r) => r.source.kind === "genre")).toBe(true);
+    expect(sourceRows(RUN.library, "title", "a")).toEqual([]);
+    // The synthetic snapshot holds no titles, so give two of its films one.
+    const named = {
+      ...RUN.library,
+      snapshot: {
+        ...RUN.library.snapshot,
+        items: RUN.library.snapshot.items
+          .filter((i) => i.item.kind === "Movie")
+          .slice(0, 2)
+          .map((i, n) => ({ ...i, name: `Zorro ${n + 1}` })),
+      },
+    };
+    expect(
+      sourceRows(named, "title", "zor").map((r) => r.source),
+    ).toMatchObject([
+      { kind: "pick", label: "Zorro 1" },
+      { kind: "pick", label: "Zorro 2" },
+    ]);
+  });
+
+  it("ticks and unticks, a genre in any ASCII case", () => {
+    expect(sameSource(genre("Western"), genre("western"))).toBe(true);
+    expect(toggled([genre("western")], genre("Western"))).toEqual([]);
+    expect(toggled([], genre("Western"))).toEqual([genre("Western")]);
+  });
+
+  it("names the sources, or counts them when too long for the row", () => {
+    expect(sourcesText([genre("A"), genre("B")])).toBe("A, B");
+    expect(sourcesText(Array.from({ length: 40 }, () => genre("Long")))).toBe(
+      "40 sources",
+    );
+  });
+});
+
+describe("SourcesScreen", () => {
+  let tree: ReactTestRenderer | null = null;
+  afterEach(() => act(() => tree?.unmount()));
+  const button = (label: string) =>
+    tree!.root.findAllByType(SetupButton).find((b) => b.props.label === label)!;
+
+  it("ticks a row of the open tab and offers a search on the title tab", () => {
+    const first = sourceRows(RUN.library, "genre", "")[0];
+    const onChange = jest.fn();
+    act(() => {
+      tree = create(
+        <SourcesScreen
+          library={RUN.library}
+          sources={[first.source]}
+          onChange={onChange}
+          onDone={jest.fn()}
+        />,
+      );
+    });
+    act(() => button("Genres").props.onPress());
+    act(() => button(`✓ ${first.text}`).props.onPress());
+    expect(onChange).toHaveBeenCalledWith([]);
+    expect(tree!.root.findAllByType(SetupField)).toHaveLength(0);
+    act(() => button("Choose shows and films").props.onPress());
+    expect(tree!.root.findAllByType(SetupField)).toHaveLength(1);
+  });
+});

@@ -6,6 +6,7 @@ import {
   deleteChannel,
   openChannel,
   reshuffleChannel,
+  sourceLabelsOf,
   saveChannel,
   type BuildPlan,
   type ChannelDraft,
@@ -13,22 +14,39 @@ import {
   type Lineup,
 } from "@stationbreak/core";
 import { PRO_ENTITLED } from "../kids/proGate";
+import type { ChannelLibrary } from "./channelSources";
 
 /** What the edit and name steps say while a change is stored. */
 export const SAVING = "Saving…";
 
-/** The draft of the viewer's channel `id`; null when this app cannot edit it. */
-export function draftEdit(lineup: Lineup, id: ChannelId): ChannelDraft | null {
+/** The draft of the viewer's channel `id`, its sources named by `library`; null when this app cannot edit it. */
+export function draftEdit(
+  lineup: Lineup,
+  id: ChannelId,
+  library?: ChannelLibrary,
+): ChannelDraft | null {
   const opened = openChannel({
     lineup,
     id,
     copy: false,
     pro: PRO_ENTITLED,
-    // An edit keeps the stored seed, and source names are not part of the rules.
+    // An edit keeps the stored seed.
     seed: 0n,
     labelOf: (source) => source.key,
   });
-  return opened.kind === "opened" ? opened.draft : null;
+  if (opened.kind !== "opened") return null;
+  if (library === undefined) return opened.draft;
+  const { sources } = opened.draft;
+  const names = sourceLabelsOf(
+    library.snapshot,
+    library.collectionNames,
+    new Map(),
+    sources,
+  );
+  return {
+    ...opened.draft,
+    sources: sources.map((s) => ({ ...s, label: names.get(s) ?? s.key })),
+  };
 }
 
 /** The edit that saves `draft` over channel `id`. */

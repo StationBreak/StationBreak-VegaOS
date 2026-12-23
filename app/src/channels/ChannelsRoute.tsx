@@ -109,6 +109,7 @@ function refusalLine(reason: BuildRefusal): string {
   if (reason.kind === "invalid") {
     if (reason.problem === "nameEmpty") return "Give the channel a name.";
     if (reason.problem === "nameTooLong") return "That name is too long.";
+    if (reason.problem === "noSources") return "Choose at least one source.";
   }
   return "Couldn't save the channel. Try again.";
 }
@@ -468,7 +469,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       edits.then(() => {
         if (wanted !== wantedCopy.current) return;
         const target = channelId(id);
-        const draft = draftEdit(saved.get(run) ?? run.lineup, target);
+        const draft = draftEdit(
+          saved.get(run) ?? run.lineup,
+          target,
+          run.library,
+        );
         if (draft === null) {
           setFailed("save");
           return;
@@ -565,6 +570,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       <View style={styles.screen}>
         <EditChannelScreen
           draft={editing.draft}
+          library={run.library}
           message={copyProblem}
           onSave={(draft) => storeEdit(savePlan(lineup(), editing.id, draft))}
           onReshuffle={onReshuffle}
