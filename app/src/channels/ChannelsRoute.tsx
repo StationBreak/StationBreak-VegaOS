@@ -371,14 +371,19 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       const plan = copyPlan(saved.get(run) ?? run.lineup, copying, name);
       if (plan.kind === "refused") {
         setCopyProblem(
-          plan.reason.kind === "invalid"
-            ? "Give the channel a name of up to 100 characters."
-            : "Couldn't save the channel. Try again.",
+          plan.reason.kind !== "invalid"
+            ? "Couldn't save the channel. Try again."
+            : plan.reason.problem === "nameEmpty"
+              ? "Give the channel a name."
+              : plan.reason.problem === "nameTooLong"
+                ? "That name is too long."
+                : "Couldn't save the channel. Try again.",
         );
         return;
       }
       saving.current = true;
-      setCopyProblem(null);
+      // Up until the replan lands, so say why.
+      setCopyProblem("Saving…");
       const stored = edits.then(async () => {
         const outcome = await save(plan.edit, BigInt(Date.now()));
         if (outcome.kind === "saved") saved.set(run, outcome.lineup);
