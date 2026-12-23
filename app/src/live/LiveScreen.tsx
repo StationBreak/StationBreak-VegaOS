@@ -2432,7 +2432,7 @@ export function LiveScreen(props: LiveScreenProps) {
           air.blockEndMs,
           Date.now(),
         );
-        const next = onAirDrifted(air.channel);
+        const next = onAirDriftedRef.current(air.channel);
         if (next !== null) playAirRef.current(next, true, true);
       } else if (outcome === "fillIn") {
         fill.current = {

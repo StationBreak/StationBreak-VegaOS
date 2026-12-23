@@ -791,6 +791,7 @@ describe("LiveScreen", () => {
         jest.advanceTimersByTime(5000);
       });
       expect(pending.map((p) => p.id)).toEqual(["i1"]);
+      expect(JSON.stringify(mounted?.toJSON())).not.toContain("Family Mode");
       act(() => void pressBack());
       act(() => {
         mockGuideProps?.onNeedNextDay?.();
