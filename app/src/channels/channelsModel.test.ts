@@ -1456,6 +1456,21 @@ describe("custom channels in a lineup without Pro", () => {
     const asked = askNumber(ctx, picking, 626);
     expect(asked.effects).toEqual([]);
     expect(asked.screen.panel).toBeNull();
+    expect(asked.screen.message).toBe("That number is taken. Choose another.");
+  });
+
+  it("says it shorter when an unlisted one holds the default number", () => {
+    const lineup = lineupOf([
+      leftoversChannel("leftovers:one", 626, { numberOverride: 100 }),
+      ...six,
+    ]);
+    const ctx = context(lineup);
+    const asked = channelsKey(
+      choose(ctx, openChannels(ctx, []), "defaultNumber"),
+      "OK",
+      ctx,
+    );
+    expect(asked.screen.panel).toBeNull();
     expect(asked.screen.message).toBe("That number is taken.");
   });
 

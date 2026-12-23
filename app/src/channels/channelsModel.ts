@@ -1071,6 +1071,10 @@ function refused(
     panel: null,
     choice: 0,
     picker: null,
-    message: refusalText(refusal),
+    // Fire asks for another number after a typed one; only "Default number" says it shorter.
+    message:
+      refusal.kind === "numberTaken" && edit.kind === "setNumber"
+        ? "That number is taken. Choose another."
+        : refusalText(refusal),
   });
 }
