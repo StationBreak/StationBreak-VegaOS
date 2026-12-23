@@ -8535,12 +8535,14 @@ describe("LiveScreen", () => {
       const before = pending.length;
       press("select");
       press("select");
+      // The seek's timeout runs for 20 s before it says so.
+      jest.setSystemTime(Date.now() + 20_000);
       await act(async () => controller().deps.onError("timeout"));
       expect(controller().seek).toHaveBeenCalledTimes(1);
       expect(pending).toHaveLength(before + 1);
       // Where live is now, not where it was when Live was pressed.
       expect(pending[before].offsetMs).toBeGreaterThanOrEqual(
-        controller().seek.mock.calls[0][0],
+        controller().seek.mock.calls[0][0] + 20_000,
       );
     });
 

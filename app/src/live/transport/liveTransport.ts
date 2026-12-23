@@ -14,7 +14,7 @@ import {
 // the player's media position (`playerMs`, null when the player cannot say), and carries out the actions it gets back.
 // The owner's rules: the schedule never moves; pausing or stepping back puts the viewer behind; catching up happens at
 // the item's end, where the next item starts at the schedule's position for it ("catchUp"); Back never goes before the
-// block's in-point, Ahead never past live or the cut, and reaching live is "goLive"; steps add up and seek once.
+// block's in-point, Ahead never past live or the cut, and reaching live is "goLive" (a paused picture is sought there); steps add up and seek once.
 
 export type TransportAction =
   | { readonly kind: "pause" }
