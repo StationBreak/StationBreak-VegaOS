@@ -60,7 +60,9 @@ export function CopyChannelScreen(props: {
           preferred
           onPress={() => props.onSave(name)}
         />
-        <Text style={styles.text}>{props.summary}</Text>
+        <Text numberOfLines={3} style={styles.note}>
+          {props.summary}
+        </Text>
       </View>
     </View>
   );
@@ -72,4 +74,5 @@ const stylesFor = (c: GuideColors) =>
     screen: { flex: 1 },
     column: { width: "50%", rowGap: 16 },
     text: { color: c.textPrimary, fontSize: 32 },
+    note: { color: c.textSecondary, fontSize: 28 },
   });

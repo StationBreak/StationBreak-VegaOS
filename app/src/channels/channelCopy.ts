@@ -14,7 +14,7 @@ import {
   type Lineup,
 } from "@stationbreak/core";
 import { namedDraft, orderName } from "./channelEdit";
-import { sourcesText, type ChannelLibrary } from "./channelSources";
+import type { ChannelLibrary } from "./channelSources";
 import { PRO_ENTITLED } from "../kids/proGate";
 import { findPbkdfPort } from "../kids/pbkdfPort";
 
@@ -87,7 +87,7 @@ const TIER_NAMES = { tots: "Tots", kids: "Kids", teens: "Teens" } as const;
 
 /** What the name step says it is copying (Fire `summaryOf`): the sources, then the play order and family tier. */
 export function copySummary(draft: ChannelDraft): string {
-  const sources = sourcesText(draft.sources);
+  const sources = draft.sources.map((s) => s.label).join(", ");
   const order = orderName(draft);
   const play =
     draft.tier === null ? order : `${order}, ${TIER_NAMES[draft.tier]} channel`;

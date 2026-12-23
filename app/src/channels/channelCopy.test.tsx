@@ -73,6 +73,7 @@ let mockNaming: {
   name: string;
   number: number | null;
   problem: string | null;
+  summary: string;
   onSave: (name: string) => void;
   onBack: () => void;
 } | null = null;
@@ -288,6 +289,13 @@ describe("ChannelsRoute copying", () => {
     if (copy) await act(async () => mockList!.onCopy(ID.value));
     await settle();
   }
+
+  it("tells the name step what it is copying", async () => {
+    await openRoute(jest.fn());
+    expect(mockNaming!.summary).toBe(
+      "From Preschool, Pre-school, preschool, toddler. Programmed, Tots channel",
+    );
+  });
 
   it("saves the copy once on Save and watch, however often pressed, and watches it", async () => {
     const edit = jest.fn((e: LineupEdit) =>
