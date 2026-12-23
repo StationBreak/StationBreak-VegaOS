@@ -9,8 +9,8 @@ import { fitSlots, overviewRoom, type PanelSlotKey } from "./panelFit";
 // laid out, so they come back by themselves when there is room again. The overview takes what the kept lines leave.
 
 /** One line of the panel: `lead` is the space above it that goes with it (it is kept or dropped with the line). */
-export interface PanelSlot {
-  readonly key: PanelSlotKey;
+export interface PanelSlot<K extends string = PanelSlotKey> {
+  readonly key: K;
   readonly lead?: number;
   readonly node: React.ReactNode;
 }
@@ -23,22 +23,23 @@ const DROPPED = {
   opacity: 0,
 } as const;
 
-export function PanelBody({
+export function PanelBody<K extends string = PanelSlotKey>({
   slots,
   room,
   overview,
+  order,
 }: {
   /** In the order they are drawn. */
-  readonly slots: readonly PanelSlot[];
+  readonly slots: readonly PanelSlot<K>[];
+  /** The keep order, for slots that are not the programme panel's own. */
+  readonly order?: readonly K[];
   /** The height the body has, or null while it is not known (everything is then drawn, and clipped). */
   readonly room: number | null;
   /** The overview, given the room it has (see `overviewRoom`); null for none. */
   readonly overview: ((room: number | null) => React.ReactNode) | null;
 }) {
-  const [heights, setHeights] = useState<Partial<Record<PanelSlotKey, number>>>(
-    {},
-  );
-  const measure = useCallback((key: PanelSlotKey, height: number) => {
+  const [heights, setHeights] = useState<Partial<Record<K, number>>>({});
+  const measure = useCallback((key: K, height: number) => {
     setHeights((held) =>
       held[key] === height ? held : { ...held, [key]: height },
     );
@@ -47,7 +48,7 @@ export function PanelBody({
     () => new Set(slots.map((slot) => slot.key)),
     [slots],
   );
-  const fit = fitSlots(present, heights, room);
+  const fit = fitSlots(present, heights, room, order);
   return (
     <>
       {slots.map(({ key, lead, node }) => {

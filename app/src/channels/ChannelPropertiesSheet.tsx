@@ -22,12 +22,8 @@ import {
   channelTagsOf,
   tagLineOf,
 } from "../guide/channelBox";
-import {
-  holdingsLine,
-  holdingsList,
-  holdingsOfDay,
-  type Describe,
-} from "../guide/holdings";
+import { holdingsOfDay, type Describe } from "../guide/holdings";
+import { HoldingsHours, HoldingsList } from "../guide/HoldingsLines";
 import { MARK_FONT, MARK_HEIGHT, MARK_WIDTH } from "../guide/ChannelTile";
 import { sheetEdgeLine } from "../layout/fitLayout";
 import { useGuideColors } from "../layout/GuideThemeContext";
@@ -165,28 +161,18 @@ function Pair(props: {
 function Holds(props: {
   readonly held: ChannelHoldings;
   readonly s: (px: number) => number;
-  readonly small: TextStyle;
-  readonly body: TextStyle;
 }) {
-  const list = holdingsList(props.held);
+  const colors = useGuideColors();
+  const drawn = {
+    held: props.held,
+    s: props.s,
+    primary: colors.textPrimary,
+    secondary: colors.textSecondary,
+  };
   return (
     <>
-      <Text numberOfLines={1} style={[props.small, { fontSize: props.s(22) }]}>
-        {holdingsLine(props.held)}
-      </Text>
-      {list !== null && (
-        <>
-          <Text style={[props.small, { fontSize: props.s(22) }]}>
-            {list.label}
-          </Text>
-          <Text
-            numberOfLines={2}
-            style={[props.body, { fontSize: props.s(26) }]}
-          >
-            {list.names}
-          </Text>
-        </>
-      )}
+      <HoldingsHours {...drawn} />
+      <HoldingsList {...drawn} />
     </>
   );
 }
@@ -340,7 +326,7 @@ export function ChannelPropertiesSheet(props: {
               </Section>
               {read.held !== null && (
                 <Section title="What it holds" s={s} small={small}>
-                  <Holds held={read.held} s={s} small={small} body={body} />
+                  <Holds held={read.held} s={s} />
                 </Section>
               )}
               {read.properties.timing !== null && (

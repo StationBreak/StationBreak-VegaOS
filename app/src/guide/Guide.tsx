@@ -48,6 +48,9 @@ import {
   tagLineOf,
   type ChannelIdentity,
 } from "./channelBox";
+import { holdingsOfDay } from "./holdings";
+import { HoldingsHours, HoldingsList } from "./HoldingsLines";
+import type { ChannelHoldings } from "@stationbreak/core";
 import { trace } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
 import { pictureRect } from "../layout/pictureRect";
@@ -99,7 +102,7 @@ import {
   stripeBandOf,
 } from "../channels/channelsModel";
 import { PanelTitle } from "./PanelTitle";
-import { PanelBody } from "./PanelBody";
+import { PanelBody, type PanelSlot } from "./PanelBody";
 import { ProgressLine } from "./ProgressLine";
 import { FocusFill } from "./FocusFill";
 import { useReducedMotion } from "../stan/useLoop";
@@ -245,19 +248,36 @@ function layoutFor(width: number, insets: Insets, fontScale: number): Layout {
   };
 }
 
+// Fire `DWELL_MS`: how long the focus rests on a channel before its holdings are read.
+const HOLDINGS_DWELL_MS = 200;
+
+// Fire `KeepOrder`: the identity block stays; the list gives way first, then the hours, On now / Next and the tags.
+type BoxSlot = "identity" | "tags" | "onNow" | "hours" | "list";
+const BOX_KEEP_ORDER: readonly BoxSlot[] = [
+  "identity",
+  "tags",
+  "onNow",
+  "hours",
+  "list",
+];
+
 // The channel box (reference GuideChannelPanel, #777): the mark beside the number, band flag, name and tag line; then the tags, and what is
-// on now and next on the row. Sizes are Fire's dp and sp at two design pixels each. The hours and "Home to:" / "Mostly:" lines are not ported yet (#504).
+// on now and next on the row, then what the channel holds (`held`, #757). Sizes are Fire's dp and sp at two design pixels each. A box too
+// short for it all leaves whole lines out (`BOX_KEEP_ORDER`).
 function ChannelBox(props: {
   row: GuideRow;
   identity: ChannelIdentity | null;
+  held: ChannelHoldings | null;
   nowMs: number;
   words: GuideWords;
   initials: string;
   s: (px: number) => number;
+  /** The height the box has (see `PanelBody`). */
+  room: number | null;
 }) {
   const palette = useGuidePalette();
   const colors = useGuideColors();
-  const { row, identity, nowMs, words, initials, s } = props;
+  const { row, identity, held, nowMs, words, initials, s, room } = props;
   const band = numberBandOf(row.channelNumber);
   const tagLine = identity === null ? null : tagLineOf(identity);
   const tags = identity === null ? [] : channelTagsOf(identity);
@@ -267,69 +287,78 @@ function ChannelBox(props: {
     line.next !== null &&
     line.onNow.length + line.minutesLeft.length + line.next.length + 6 <=
       ON_NOW_ROOM;
-  return (
-    <>
-      <View
-        testID="channel-identity"
-        style={{ flexDirection: "row", alignItems: "center" }}
-      >
-        <ChannelMark
-          markKey={row.markKey}
-          initials={initials}
-          box={{ width: s(MARK_WIDTH * 2), height: s(MARK_HEIGHT * 2) }}
-          fontSize={s(MARK_FONT)}
-          color={palette.text}
-          tint={colors.markTint}
-        />
-        <View style={{ flexShrink: 1, marginLeft: s(24) }}>
-          <View style={{ flexDirection: "row", alignItems: "center" }}>
+  const slots: PanelSlot<BoxSlot>[] = [
+    {
+      key: "identity",
+      node: (
+        <View
+          testID="channel-identity"
+          style={{ flexDirection: "row", alignItems: "center" }}
+        >
+          <ChannelMark
+            markKey={row.markKey}
+            initials={initials}
+            box={{ width: s(MARK_WIDTH * 2), height: s(MARK_HEIGHT * 2) }}
+            fontSize={s(MARK_FONT)}
+            color={palette.text}
+            tint={colors.markTint}
+          />
+          <View style={{ flexShrink: 1, marginLeft: s(24) }}>
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <Text
+                style={{
+                  fontSize: s(22),
+                  ...guideFigures("400"),
+                  color: palette.dim,
+                }}
+              >
+                CHANNEL {row.channelNumber}
+              </Text>
+              {band !== null && (
+                <View style={{ marginLeft: s(20) }}>
+                  <BandFlag
+                    text={bandFlagText(band)}
+                    accent={colors.band[band]}
+                    color={colors.textSecondary}
+                    s={s}
+                  />
+                </View>
+              )}
+            </View>
             <Text
+              numberOfLines={1}
               style={{
-                fontSize: s(22),
-                ...guideFigures("400"),
-                color: palette.dim,
+                fontSize: s(40),
+                ...guideText("600"),
+                color: palette.text,
               }}
             >
-              CHANNEL {row.channelNumber}
+              {row.channelName}
             </Text>
-            {band !== null && (
-              <View style={{ marginLeft: s(20) }}>
-                <BandFlag
-                  text={bandFlagText(band)}
-                  accent={colors.band[band]}
-                  color={colors.textSecondary}
-                  s={s}
-                />
-              </View>
+            {tagLine !== null && (
+              <Text
+                numberOfLines={tagLine.personality ? 2 : 1}
+                style={{
+                  fontSize: s(26),
+                  lineHeight: tagLine.personality ? s(30) : undefined,
+                  color: tagLine.personality ? palette.text : palette.dim,
+                }}
+              >
+                {tagLine.text}
+              </Text>
             )}
           </View>
-          <Text
-            numberOfLines={1}
-            style={{
-              fontSize: s(40),
-              ...guideText("600"),
-              color: palette.text,
-            }}
-          >
-            {row.channelName}
-          </Text>
-          {tagLine !== null && (
-            <Text
-              numberOfLines={tagLine.personality ? 2 : 1}
-              style={{
-                fontSize: s(26),
-                lineHeight: tagLine.personality ? s(30) : undefined,
-                color: tagLine.personality ? palette.text : palette.dim,
-              }}
-            >
-              {tagLine.text}
-            </Text>
-          )}
         </View>
-      </View>
-      {tags.length > 0 && (
-        // TagRow brings 8 of the 12 (Fire's 6 dp between lines) itself.
-        <View style={{ marginTop: s(4) }}>
+      ),
+    },
+  ];
+  if (tags.length > 0) {
+    slots.push({
+      key: "tags",
+      // TagRow brings 8 of the 12 (Fire's 6 dp between lines) itself.
+      lead: s(4),
+      node: (
+        <View>
           <TagRow
             tags={tags.map((text) => ({ kind: "plain", text }))}
             s={s}
@@ -338,9 +367,15 @@ function ChannelBox(props: {
             stroke={colors.keyCapStroke}
           />
         </View>
-      )}
-      {line !== null && (
-        <View style={{ flexDirection: "row", marginTop: s(12) }}>
+      ),
+    });
+  }
+  if (line !== null) {
+    slots.push({
+      key: "onNow",
+      lead: s(12),
+      node: (
+        <View style={{ flexDirection: "row" }}>
           <Text
             numberOfLines={1}
             style={{ flexShrink: 1, fontSize: s(22), color: palette.dim }}
@@ -353,8 +388,31 @@ function ChannelBox(props: {
             {showNext ? ` \u00B7 ${line.next}` : ""}
           </Text>
         </View>
-      )}
-    </>
+      ),
+    });
+  }
+  if (held !== null) {
+    const drawn = { held, s, primary: palette.text, secondary: palette.dim };
+    slots.push({
+      key: "hours",
+      lead: s(12),
+      node: <HoldingsHours {...drawn} />,
+    });
+    if (held.names.length > 0) {
+      slots.push({
+        key: "list",
+        lead: s(4),
+        node: <HoldingsList {...drawn} />,
+      });
+    }
+  }
+  return (
+    <PanelBody
+      slots={slots}
+      order={BOX_KEEP_ORDER}
+      room={room}
+      overview={null}
+    />
   );
 }
 
@@ -671,6 +729,12 @@ export function Guide(props: GuideProps) {
     return out;
   }, [days, catalog]);
 
+  // What the focused channel holds, read once the focus has rested on it on the channel column (Fire `followHoldings`).
+  const [shownHeld, setShownHeld] = useState<{
+    readonly day: ChannelDay;
+    readonly held: ChannelHoldings | null;
+  } | null>(null);
+
   // Initials for the channels with no mark, unique within a band over the whole guide (the reference's assignInitials).
   const initials = useMemo(
     () =>
@@ -755,6 +819,32 @@ export function Guide(props: GuideProps) {
     },
     [onTune, onClose, onMenu, onAbout, lockedMenu],
   );
+
+  const boxDay = current.state.onChannel
+    ? days.find(
+        (d) =>
+          d.channel.id.value ===
+          current.model.rows[current.state.focus?.row ?? -1]?.channelId,
+      )
+    : undefined;
+  useEffect(() => {
+    // Any move drops what was shown: the next rest reads again.
+    setShownHeld(null);
+    if (boxDay === undefined) return undefined;
+    let live = true;
+    const timer = setTimeout(() => {
+      // Nothing held, whatever went wrong: the box shows the channel without it.
+      holdingsOfDay(boxDay, describe)
+        .catch(() => null)
+        .then((held) => {
+          if (live) setShownHeld({ day: boxDay, held });
+        });
+    }, HOLDINGS_DWELL_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [boxDay, describe]);
 
   // The next day is wanted once the guide's window (Fire's 6 h, from now or the viewport start, whichever is later) reaches
   // today's day end, whatever the focus or keys, and asked for once (#292).
@@ -987,10 +1077,16 @@ export function Guide(props: GuideProps) {
                 <ChannelBox
                   row={focusedRow}
                   identity={identities.get(focusedRow.channelId) ?? null}
+                  held={
+                    shownHeld !== null && shownHeld.day === boxDay
+                      ? shownHeld.held
+                      : null
+                  }
                   nowMs={nowMs}
                   words={words}
                   initials={initials.get(focusedRow.channelId) ?? ""}
                   s={s}
+                  room={bodyRoom}
                 />
               </View>
               {hintRow(channelHint(backLabel, familyMode))}
