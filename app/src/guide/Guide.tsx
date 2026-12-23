@@ -48,7 +48,8 @@ import {
   tagLineOf,
   type ChannelIdentity,
 } from "./channelBox";
-import { holdingsLine, holdingsList, holdingsOfDay } from "./holdings";
+import { holdingsOfDay } from "./holdings";
+import { HoldingsHours, HoldingsList } from "./HoldingsLines";
 import type { ChannelHoldings } from "@stationbreak/core";
 import { trace } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
@@ -101,7 +102,7 @@ import {
   stripeBandOf,
 } from "../channels/channelsModel";
 import { PanelTitle } from "./PanelTitle";
-import { PanelBody } from "./PanelBody";
+import { PanelBody, type PanelSlot } from "./PanelBody";
 import { ProgressLine } from "./ProgressLine";
 import { FocusFill } from "./FocusFill";
 import { useReducedMotion } from "../stan/useLoop";
@@ -250,9 +251,12 @@ function layoutFor(width: number, insets: Insets, fontScale: number): Layout {
 // Fire `DWELL_MS`: how long the focus rests on a channel before its holdings are read.
 const HOLDINGS_DWELL_MS = 200;
 
+type BoxSlot = "top" | "hours" | "list";
+const BOX_KEEP_ORDER: readonly BoxSlot[] = ["top", "hours", "list"];
+
 // The channel box (reference GuideChannelPanel, #777): the mark beside the number, band flag, name and tag line; then the tags, and what is
 // on now and next on the row, then what the channel holds (`held`, #757). Sizes are Fire's dp and sp at two design pixels each. A box too
-// short for it all clips from the bottom, so "Home to:" goes first, as Fire's.
+// short for it all leaves the list out whole, then the hours line, as Fire's `KeepOrder`.
 function ChannelBox(props: {
   row: GuideRow;
   identity: ChannelIdentity | null;
@@ -261,11 +265,12 @@ function ChannelBox(props: {
   words: GuideWords;
   initials: string;
   s: (px: number) => number;
+  /** The height the box has (see `PanelBody`). */
+  room: number | null;
 }) {
   const palette = useGuidePalette();
   const colors = useGuideColors();
-  const { row, identity, held, nowMs, words, initials, s } = props;
-  const list = held === null ? null : holdingsList(held);
+  const { row, identity, held, nowMs, words, initials, s, room } = props;
   const band = numberBandOf(row.channelNumber);
   const tagLine = identity === null ? null : tagLineOf(identity);
   const tags = identity === null ? [] : channelTagsOf(identity);
@@ -275,7 +280,7 @@ function ChannelBox(props: {
     line.next !== null &&
     line.onNow.length + line.minutesLeft.length + line.next.length + 6 <=
       ON_NOW_ROOM;
-  return (
+  const top = (
     <>
       <View
         testID="channel-identity"
@@ -362,34 +367,31 @@ function ChannelBox(props: {
           </Text>
         </View>
       )}
-      {held !== null && (
-        <View testID="channel-holdings" style={{ marginTop: s(12) }}>
-          <Text
-            numberOfLines={1}
-            style={{ fontSize: s(22), color: palette.dim }}
-          >
-            {holdingsLine(held)}
-          </Text>
-          {list !== null && (
-            <>
-              <Text style={{ fontSize: s(22), color: palette.dim }}>
-                {list.label}
-              </Text>
-              <Text
-                numberOfLines={2}
-                style={{
-                  fontSize: s(26),
-                  lineHeight: s(30),
-                  color: palette.text,
-                }}
-              >
-                {list.names}
-              </Text>
-            </>
-          )}
-        </View>
-      )}
     </>
+  );
+  const slots: PanelSlot<BoxSlot>[] = [{ key: "top", node: top }];
+  if (held !== null) {
+    const drawn = { held, s, primary: palette.text, secondary: palette.dim };
+    slots.push({
+      key: "hours",
+      lead: s(12),
+      node: <HoldingsHours {...drawn} />,
+    });
+    if (held.names.length > 0) {
+      slots.push({
+        key: "list",
+        lead: s(4),
+        node: <HoldingsList {...drawn} />,
+      });
+    }
+  }
+  return (
+    <PanelBody
+      slots={slots}
+      order={BOX_KEEP_ORDER}
+      room={room}
+      overview={null}
+    />
   );
 }
 
@@ -805,6 +807,8 @@ export function Guide(props: GuideProps) {
       )
     : undefined;
   useEffect(() => {
+    // Any move drops what was shown: the next rest reads again.
+    setShownHeld(null);
     if (boxDay === undefined) return undefined;
     let live = true;
     const timer = setTimeout(() => {
@@ -1061,6 +1065,7 @@ export function Guide(props: GuideProps) {
                   words={words}
                   initials={initials.get(focusedRow.channelId) ?? ""}
                   s={s}
+                  room={bodyRoom}
                 />
               </View>
               {hintRow(channelHint(backLabel, familyMode))}

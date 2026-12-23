@@ -104,6 +104,24 @@ describe("Guide channel box holdings", () => {
     expect(words()).not.toContain("Home to:");
   });
 
+  it("reads nothing for a channel left before the rest is over", async () => {
+    onColumn();
+    await rest(100);
+    press("right");
+    await rest(200);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("waits the rest again on coming back", async () => {
+    onColumn();
+    await rest(200);
+    press("down");
+    press("up");
+    expect(words()).not.toContain("Home to:");
+    await rest(200);
+    expect(words()).toContain("Home to:");
+  });
+
   it("says nothing of a channel whose holdings could not be read", async () => {
     read.mockRejectedValue(new Error("synthetic"));
     onColumn();

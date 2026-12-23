@@ -18,9 +18,9 @@ export const KEEP_ORDER: readonly PanelSlotKey[] = [
   "tags",
 ];
 
-export interface PanelFit {
+export interface PanelFit<K extends string = PanelSlotKey> {
   /** The slots that are drawn. */
-  readonly kept: ReadonlySet<PanelSlotKey>;
+  readonly kept: ReadonlySet<K>;
   /** The height they take, which the overview leaves out of `room`. */
   readonly used: number;
   /** Whether the room and every size were known, so that the choice was made; false means everything is kept. */
@@ -32,17 +32,19 @@ export interface PanelFit {
  * already kept, taken in `KEEP_ORDER`, and one that does not is left out whole while a later, shorter one may still be kept (Fire's loop). With
  * `room` null, or a slot whose height is not known yet, everything present is kept: the panel clips, as it did before the sizes came.
  */
-export function fitSlots(
-  present: ReadonlySet<PanelSlotKey>,
-  heights: Readonly<Partial<Record<PanelSlotKey, number>>>,
+export function fitSlots<K extends string = PanelSlotKey>(
+  present: ReadonlySet<K>,
+  heights: Readonly<Partial<Record<K, number>>>,
   room: number | null,
-): PanelFit {
-  const wanted = KEEP_ORDER.filter((slot) => present.has(slot));
+  /** From the one kept longest to the one dropped first. */
+  order: readonly K[] = KEEP_ORDER as readonly string[] as readonly K[],
+): PanelFit<K> {
+  const wanted = order.filter((slot) => present.has(slot));
   const known = wanted.every((slot) => heights[slot] !== undefined);
   if (room === null || !known) {
     return { kept: new Set(wanted), used: 0, measured: false };
   }
-  const kept = new Set<PanelSlotKey>();
+  const kept = new Set<K>();
   let used = 0;
   for (const slot of wanted) {
     const next = used + (heights[slot] ?? 0);
@@ -55,9 +57,9 @@ export function fitSlots(
 }
 
 /** The room the overview has: what the kept lines leave of `room`, or null while the room or the sizes are not known (it then draws at its natural height). */
-export function overviewRoom(
+export function overviewRoom<K extends string>(
   room: number | null,
-  fit: PanelFit,
+  fit: PanelFit<K>,
 ): number | null {
   return room === null || !fit.measured ? null : Math.max(0, room - fit.used);
 }
