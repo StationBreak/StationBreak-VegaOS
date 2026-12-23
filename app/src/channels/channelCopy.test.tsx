@@ -251,6 +251,20 @@ describe("ChannelsRoute copying", () => {
     expect(onDone).toHaveBeenCalledWith("planned", 700);
   });
 
+  it("says why a name is refused, and that a good one is saving", async () => {
+    const edit = jest.fn(() => Promise.resolve({ kind: "failed" }));
+    await openRoute(edit);
+    await act(async () => mockNaming!.onSave(" "));
+    expect(mockNaming!.problem).toBe("Give the channel a name.");
+    await act(async () => mockNaming!.onSave("x".repeat(101)));
+    expect(mockNaming!.problem).toBe("That name is too long.");
+    let answer: (outcome: unknown) => void = () => undefined;
+    edit.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await act(async () => mockNaming!.onSave("Mine"));
+    expect(mockNaming!.problem).toBe("Saving…");
+    await act(async () => answer({ kind: "failed" }));
+  });
+
   it("does not leave the name step while it saves", async () => {
     let answer: (outcome: unknown) => void = () => undefined;
     const edit = jest.fn(() => new Promise((resolve) => (answer = resolve)));

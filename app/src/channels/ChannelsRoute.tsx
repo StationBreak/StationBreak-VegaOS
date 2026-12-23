@@ -193,11 +193,12 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       hidden: hiddenReasons(run.days),
       nowMs: BigInt(Date.now()),
       boundaryMs: run.boundaryMs,
-      canCopy: run.edit !== undefined,
+      // Not from the guide's About sheet: the name step would be drawn over the guide, which stays up behind it.
+      canCopy: run.edit !== undefined && props.about === undefined,
     }),
     // `copying`: the list is drawn afresh after the name step, over the lineup as it is now.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [run, opened, copying],
+    [run, opened, copying, props.about],
   );
 
   const onSave = useCallback(
@@ -302,7 +303,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       return;
     }
     // Fire's Back takes the line down first; the next one closes.
-    if (failed === "replan") {
+    // Not over the name step, whose save closes through here.
+    if (failed === "replan" && copying === null) {
       setFailed(null);
       return;
     }
@@ -339,7 +341,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         setFailed("replan");
       },
     );
-  }, [run, onDone, onReplanning, failed, planAgain]);
+  }, [run, onDone, onReplanning, failed, planAgain, copying]);
 
   const onCopy = useCallback(
     (id: string) => {
