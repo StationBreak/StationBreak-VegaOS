@@ -7860,6 +7860,41 @@ describe("LiveScreen", () => {
         expect(seeked).toHaveBeenCalledWith(toMs);
       });
 
+      it("a choice whose new stream does not play is gone back on by describing, not by seeking the failing player (#486)", async () => {
+        const { source, pending } = choosable("applied");
+        mountChoosing(source);
+        await act(async () => pending[0].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        controller().seek.mockReturnValue(true);
+        act(() => {
+          chooserRef.current?.choose(CHOICE);
+        });
+        await act(async () => pending[1].answer(NEXT_TARGET));
+        await act(async () => controller().deps.onError("player"));
+        expect(controller().seek).not.toHaveBeenCalled();
+        expect(pending).toHaveLength(3);
+      });
+
+      it("a seek in place after a track switch turns the strip's arc (#486)", async () => {
+        const { source, pending } = choosable("applied");
+        mountChoosing(source);
+        await act(async () => pending[0].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        act(() => {
+          chooserRef.current?.choose(CHOICE);
+        });
+        await act(async () => pending[1].answer(NEXT_TARGET));
+        act(() => controller().deps.onPlaying());
+        controller().seek.mockReturnValue(true);
+        act(() => mockKeyHandler?.({ eventType: "rewind", eventKeyAction: 0 }));
+        act(() => mockKeyHandler?.({ eventType: "rewind", eventKeyAction: 1 }));
+        act(() => {
+          jest.advanceTimersByTime(1000);
+        });
+        expect(controller().seek).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(mounted?.toJSON())).toContain("Seeking");
+      });
+
       it("a choice describes the stream again though the player could seek in place, and so does going back from it (#486)", async () => {
         const { source, pending } = choosable("applied");
         mountChoosing(source);

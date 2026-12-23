@@ -948,7 +948,8 @@ export class PlayerController<P extends PlayerLike> {
       if (this.playTimeout !== null) clearTimeout(this.playTimeout);
       this.playTimeout = setTimeout(() => {
         this.playTimeout = null;
-        if (!stale()) this.deps.onError("player");
+        // A viewer's seek that is only slow says nothing against the stream or the player: "timeout" is not remembered.
+        if (!stale()) this.deps.onError(this.seeking ? "timeout" : "player");
       }, stallMs);
     };
     // Fire's resume timer: a stall that began while paused sends no new `waiting` when play() is called again, so `resume` arms it.

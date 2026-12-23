@@ -1919,7 +1919,7 @@ describe("the first tune of the process waits longer for its first picture (Fire
     }
   });
 
-  it("a seek in place that never lands fails as a player error after 20 s", async () => {
+  it("a seek in place that never lands fails as a timeout after 20 s", async () => {
     const t = setup({ playTimeoutMs: 20_000 });
     t.controller.start(t.target());
     await tick(1_000);
@@ -1928,7 +1928,7 @@ describe("the first tune of the process waits longer for its first picture (Fire
     await tick(19_900);
     expect(t.errors).toEqual([]);
     await tick(200);
-    expect(t.errors).toEqual(["player"]);
+    expect(t.errors).toEqual(["timeout"]);
     await t.controller.stop();
   });
 
