@@ -672,7 +672,8 @@ describe("edits of the stored lineup", () => {
 
   it("forgets the old v1 choices at a stored reset, and at no other replan", async () => {
     const { keeper } = world();
-    const forget = jest.fn(() => Promise.resolve(true));
+    // Never returns: the reset must not wait for it.
+    const forget = jest.fn(() => new Promise<boolean>(() => {}));
     let refuse = false;
     const lineups: StoredLineups = {
       start: (s, u) => keeper.start(s, u),

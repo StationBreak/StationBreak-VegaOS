@@ -485,7 +485,8 @@ function assemble(
         planned.meta,
         from.revision,
       );
-      if (saved === true && reset) await args.port.forgetChoices?.();
+      // Not awaited: a store call that never returns must not hold back a reset that is already saved.
+      if (saved === true && reset) args.port.forgetChoices?.();
       // A refresh that could not be stored is still shown (the edits are in the file); a reset that was not is not made.
       if (saved === true || (saved === false && !reset)) return planned;
       if (saved === false) break;
