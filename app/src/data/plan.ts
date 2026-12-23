@@ -121,8 +121,10 @@ export interface LiveData {
    * not told. `useMyCollections` is the household switch the viewer changed there (as at setup: a finalised lineup takes it at the
    * next boundary); the later replans of this run keep it, and none given leaves the run's flag as it is. `fromNothing` says whether
    * this is Reset channels (plan from nothing); left out, no choices and no switch is a reset, and no choices with a switch is not.
-   * `choices` null plans from the stored lineup, which holds what `edit` saved, and stores the plan unless it was written
-   * meanwhile (then it plans again); it is a reset only with `fromNothing` true.
+   * `choices` null plans from the stored lineup, which holds what `edit` saved, and stores the plan itself, again when the file
+   * was written meanwhile; it is a reset only with `fromNothing` true, has no `keep`, and rejects when the file cannot be read
+   * or a reset cannot be stored. A screen that calls `edit` replans with null: passing choices plans from the lineup of the
+   * run's own start.
    * With `fromNothing` true the saver is not told: the caller stores the plan with its `keep`, once the old one is forgotten.
    */
   readonly replanAsync: (
@@ -441,6 +443,7 @@ function assemble(
       ...args,
       choices,
       nowMs: atMs,
+      keptOnReset: undefined,
       // No choices is Reset channels (from nothing), unless the switch came with them: a switch alone leaves the lineup as stored.
       stored:
         (fromNothing ?? (choices.length === 0 && household === undefined))
@@ -448,43 +451,43 @@ function assemble(
           : args.stored,
     };
   };
-  // A plan from the stored lineup, never over a later write.
+  // A plan from the stored lineup, stored before it is handed back and never over a later write.
   const replanStored = async (
     atMs: bigint,
     household: boolean | undefined,
     reset: boolean,
     pacing: Partial<StepOptions> | undefined,
   ): Promise<Planned> => {
-    for (let attempt = 1; ; attempt++) {
+    for (let attempt = 1; attempt <= MAX_REPLAN_ATTEMPTS; attempt++) {
       const from = (await args.port?.read()) ?? null;
-      const base = replanArgs([], atMs, household, false);
-      const stored = from ?? base.stored;
+      if (args.port === undefined || from === null) {
+        throw new Error("The stored lineup could not be read");
+      }
       const planned = await planAndBuildAsync(
         snapshot,
         names,
         {
-          ...base,
-          stored: reset ? null : stored,
+          ...replanArgs([], atMs, household, false),
+          // The stored flag governs; only a switch turned just now changes it. A plan from nothing carries it over.
+          useMyCollections:
+            household ?? (reset ? from.lineup.useMyCollections : undefined),
+          stored: reset ? null : from,
           keptOnReset: reset
-            ? (from?.lineup ?? lineup).channels.filter(isViewerMade)
+            ? from.lineup.channels.filter(isViewerMade)
             : undefined,
         },
         { budgetMs: BACKGROUND_BUDGET_MS, pause: backgroundYield, ...pacing },
       );
-      if (reset) {
-        const keep = () => args.port?.save(planned.lineup, planned.meta);
-        return { ...planned, keep };
-      }
-      if (from === null) return planned;
-      const saved = await args.port?.save(
+      const saved = await args.port.save(
         planned.lineup,
         planned.meta,
         from.revision,
       );
-      if (saved !== "changed" || attempt === MAX_REPLAN_ATTEMPTS) {
-        return planned;
-      }
+      // A refresh that could not be stored is still shown (the edits are in the file); a reset that was not is not made.
+      if (saved === true || (saved === false && !reset)) return planned;
+      if (saved === false) break;
     }
+    throw new Error("The plan could not be stored");
   };
   return {
     lineup,

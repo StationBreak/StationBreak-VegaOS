@@ -15,6 +15,7 @@ import {
   StarterCatalog,
   switchOffEdit,
   switchOnEdit,
+  useMyCollectionsEdit,
   type Lineup,
   type LineupEdit,
 } from "@stationbreak/core";
@@ -588,9 +589,8 @@ describe("edits of the stored lineup", () => {
     expect(reset.lineup.channels.map((c) => c.id.value)).toContain(
       plan.id.value,
     );
-    reset.keep?.();
-    // Reset channels forgets the file first in today's screen: not one that holds the viewer's channels.
-    expect(await keeper.forget(server, user)).toBe(true);
+    // Stored by the replan itself: nothing is left for the screen to keep or forget.
+    expect(reset.keep).toBeUndefined();
     expect((await kept(files)).channels.map((c) => c.id.value)).toContain(
       plan.id.value,
     );
@@ -603,6 +603,22 @@ describe("edits of the stored lineup", () => {
         plan.id.value,
       );
     }
+  });
+
+  it("keeps the collections switch an edit saved, through a replan and a reset", async () => {
+    const { files, keeper } = world();
+    const run = await load(keeper, { useMyCollections: true });
+    await edit(run, useMyCollectionsEdit(false));
+    const after = await run.replanAsync(null, NOW_MS + 24n * 3_600_000n);
+    expect(after.lineup.useMyCollections).toBe(false);
+    const reset = await after.replanAsync(
+      null,
+      NOW_MS + 24n * 3_600_000n,
+      undefined,
+      true,
+    );
+    expect(reset.lineup.useMyCollections).toBe(false);
+    expect((await kept(files)).useMyCollections).toBe(false);
   });
 
   it("plans again when an edit lands while it plans", async () => {
@@ -626,7 +642,7 @@ describe("edits of the stored lineup", () => {
     const on = switchOnEdit(target, false);
     files.failRead = true;
     expect(await run.edit!(on, NOW_MS)).toEqual({ kind: "failed" });
-    expect(await keeper.forget(server, user)).toBe(false);
+    await expect(run.replanAsync(null, NOW_MS)).rejects.toThrow("read");
     files.failRead = false;
     expect(
       await run.edit!(setNumberEdit(target, 0, null), NOW_MS),

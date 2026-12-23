@@ -7,7 +7,6 @@ import {
 } from "@stationbreak/core";
 import {
   canHoldAddedMark,
-  isViewerMade,
   type EditOutcome,
   type EditRefusal,
   type Lineup,
@@ -277,11 +276,6 @@ export class LineupKeeper {
       server,
       user,
       async (entry) => {
-        // Channels the viewer made are stored nowhere else: a reset's save replaces the file, and Fire never deletes it. One
-        // that did not read just now may hold some.
-        const start = await this.startOf(server, user, entry);
-        if (start.reason === "readFailed") return false;
-        if (start.lineup?.channels.some(isViewerMade)) return true;
         entry.revision += 1;
         const gone = await this.store.forget(server, user);
         entry.disk = gone ? { kind: "noFile" } : { kind: "unknown" };
