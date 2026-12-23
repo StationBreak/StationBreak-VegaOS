@@ -828,8 +828,8 @@ export function LiveScreen(props: LiveScreenProps) {
           }
           reporting.current?.seeked(seek);
         }
-        // A new player plays at once (a seek's, a track choice's, the fallback's): one for a paused viewer is held paused,
-        // as Fire holds it.
+        // A new player plays at once (a first load's, a seek's, a track choice's, the fallback's): one for a paused viewer is
+        // held paused, as Fire holds it.
         if (
           playerToken.current === tuneToken.current &&
           transport.current?.paused === true
@@ -2088,9 +2088,11 @@ export function LiveScreen(props: LiveScreenProps) {
     // A paused viewer's replacement is held where the picture was paused, not where the stream was last asked from.
     // Read before the engine goes. Not after a missed landing: the player's position is the wrong one then.
     const t = transport.current;
+    // A seek still out says where the viewer is, not the player.
     const from =
       trigger.kind === "error" && t?.paused === true
-        ? t.mediaAt(vnow(), controller.current?.positionMs() ?? null)
+        ? (pendingSeek.current ??
+          t.mediaAt(vnow(), controller.current?.positionMs() ?? null))
         : was.offsetMs;
     // The abandoned encode is stopped by the source's next describe, before its request (`PlaybackSource.describe`). The
     // player stays: its engine is torn down now, while the next stream is asked for, and the new stream plays on it.

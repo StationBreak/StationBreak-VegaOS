@@ -1931,6 +1931,9 @@ describe("the first tune of the process waits longer for its first picture (Fire
     expect(t.plays()).toBe(pictures);
     await tick(20_100);
     expect(t.errors).toEqual(["timeout"]);
+    // The landing that does come is still taken.
+    t.players[0].emit("seeked");
+    expect(t.seeks()).toBe(1);
     await t.controller.stop();
   });
 
