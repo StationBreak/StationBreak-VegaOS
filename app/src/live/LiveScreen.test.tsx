@@ -7065,6 +7065,23 @@ describe("LiveScreen", () => {
       expect(paused).toHaveBeenLastCalledWith(1_234_000);
     });
 
+    it("a paused viewer's fallback after a missed landing keeps the asked position (#731)", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () =>
+        pending[0].answer({
+          kind: "hlsMse",
+          route: "stream",
+          pin: "src00002",
+        } as unknown as PlaybackTarget),
+      );
+      act(() => controller().deps.onPlaying());
+      press("playpause");
+      controller().positionMs.mockReturnValue(1_234_000);
+      await act(async () => controller().deps.onLandingMiss?.());
+      expect(pending[1].offsetMs).toBe(pending[0].offsetMs);
+    });
+
     it("a fallback after a seek in place starts where the viewer now is (#486)", async () => {
       // Only a copy has a fallback.
       const { source, pending } = fakePlayback();

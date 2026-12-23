@@ -2086,10 +2086,10 @@ export function LiveScreen(props: LiveScreenProps) {
     // Debug builds only: a copy that failed, replaced once by a forced transcode of the same version at the same place.
     trace("play:fallback");
     // A paused viewer's replacement is held where the picture was paused, not where the stream was last asked from.
-    // Read before the engine goes.
+    // Read before the engine goes. Not after a missed landing: the player's position is the wrong one then.
     const t = transport.current;
     const from =
-      t?.paused === true
+      trigger.kind === "error" && t?.paused === true
         ? t.mediaAt(vnow(), controller.current?.positionMs() ?? null)
         : was.offsetMs;
     // The abandoned encode is stopped by the source's next describe, before its request (`PlaybackSource.describe`). The

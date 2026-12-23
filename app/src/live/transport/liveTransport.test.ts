@@ -50,6 +50,19 @@ describe("LiveTransport", () => {
     expect(t.paused).toBe(true);
   });
 
+  it("steps that reach live take the strip down at once", () => {
+    const t = new LiveTransport(block());
+    t.stepKey("back", now, 20 * MIN);
+    t.stepReleased(now + 600);
+    t.stepKey("ahead", now + 1_000, 20 * MIN - 10_000);
+    const settled = [
+      ...t.stepReleased(now + 1_600),
+      ...t.tick(now + 2_600, 20 * MIN),
+    ];
+    expect(kinds(settled)).toEqual(["goLive"]);
+    expect(t.visible(now + 2_600)).toBe(false);
+  });
+
   it("goLive from a paused picture says it was paused, and takes the strip down", () => {
     const t = new LiveTransport(block());
     t.pause(now, 20 * MIN);
