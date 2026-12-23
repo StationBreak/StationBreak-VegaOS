@@ -226,6 +226,7 @@ function rowFor(input: {
     labels: "",
     optIn: false,
     starter: false,
+    custom: false,
     reason: input.reason ?? null,
     shelfReason: input.shelfReason ?? null,
     hasOverride: input.hasOverride ?? false,

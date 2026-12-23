@@ -45,6 +45,7 @@ jest.mock("../kids/pbkdfPort", () => ({
 
 let mockList: {
   onCopy: (id: string) => void;
+  onEdit: (id: string) => void;
   onClose: () => void;
   onHousehold: (on: boolean) => void;
   onWatch: (id: string) => void;
@@ -63,6 +64,7 @@ let mockNaming: {
   problem: string | null;
   onSave: (name: string) => void;
   onBack: () => void;
+  onDelete?: () => void;
 } | null = null;
 jest.mock("./CopyChannelScreen", () => ({
   CopyChannelScreen: (props: typeof mockNaming) => {
@@ -349,5 +351,106 @@ describe("ChannelsRoute copying", () => {
     await act(async () => mockNaming!.onSave("Mine"));
     await settle();
     expect(mockNaming!.problem).toBe("Couldn't save the channel. Try again.");
+  });
+});
+
+describe("ChannelsRoute editing a channel of the viewer's own", () => {
+  let tree: ReactTestRenderer | null = null;
+  afterEach(() => act(() => tree?.unmount()));
+
+  const made = () => {
+    const copy = draftCopy(LINEUP, ID, RANDOM)!;
+    const plan = copyPlan(LINEUP, copy, "Mine");
+    if (plan.kind !== "edit") throw new Error(plan.reason.kind);
+    return { id: plan.id.value, lineup: apply(plan.edit) };
+  };
+
+  async function openEdit() {
+    const { id, lineup } = made();
+    let stored = lineup;
+    const edit = jest.fn((e: LineupEdit) => {
+      const out = LineupEdits.apply(stored, e, 1n, 2n);
+      if (out.kind !== "applied") throw new Error(out.kind);
+      stored = out.lineup;
+      return Promise.resolve({ kind: "saved", lineup: stored });
+    });
+    mockNaming = null;
+    await act(async () => {
+      tree = create(
+        <ChannelsRoute
+          run={
+            {
+              lineup,
+              days: [],
+              boundaryMs: 2n,
+              edit,
+            } as unknown as LineupResult
+          }
+          store={null}
+          mustStore={true}
+          onDone={jest.fn()}
+        />,
+      );
+    });
+    await act(async () => mockList!.onEdit(id));
+    const nameOf = () =>
+      rowsOf(stored, { ...CTX, lineup: stored }).find((r) => r.id === id)?.name;
+    const channel = () => stored.channels.find((c) => c.id.value === id);
+    return { id, edit, nameOf, channel };
+  }
+
+  it("is offered for a channel of the viewer's own only", () => {
+    const { id, lineup } = made();
+    const rows = rowsOf(lineup, { ...CTX, lineup });
+    expect(
+      actionsOf(
+        rows.find((r) => r.id === id)!,
+        true,
+      ),
+    ).toContain("edit");
+    expect(
+      actionsOf(
+        rows.find((r) => r.id === ID.value)!,
+        true,
+      ),
+    ).not.toContain("edit");
+  });
+
+  it("asks to edit from the actions panel", () => {
+    const { id, lineup } = made();
+    const ctx = { ...CTX, lineup };
+    let screen = openChannels(ctx, [], false, null, id);
+    screen = channelsKey(screen, "OK", ctx).screen;
+    for (let i = panelChoices(screen).indexOf("edit"); i > 0; i--) {
+      screen = channelsKey(screen, "down", ctx).screen;
+    }
+    expect(channelsKey(screen, "OK", ctx).effects).toEqual([
+      { kind: "edit", channelId: id },
+    ]);
+  });
+
+  it("saves a new name and goes back to the list", async () => {
+    const { edit, nameOf, channel } = await openEdit();
+    const before = channel()!;
+    expect(mockNaming!.name).toBe("Mine");
+    mockList = null;
+    await act(async () => mockNaming!.onSave("Ours"));
+    expect(edit).toHaveBeenCalledTimes(1);
+    expect(nameOf()).toBe("Ours");
+    // Nothing else of the channel moves: its seed, sources, filters, order, timing and number.
+    const rules = (c: typeof before) => {
+      if (c.source.kind !== "custom") throw new Error(c.source.kind);
+      return c.source.rules;
+    };
+    const after = channel()!;
+    expect(rules(after)).toEqual({ ...rules(before), name: "Ours" });
+    expect({ ...after, source: before.source }).toEqual(before);
+    expect(mockList).not.toBeNull();
+  });
+
+  it("removes the channel on Delete", async () => {
+    const { nameOf } = await openEdit();
+    await act(async () => mockNaming!.onDelete!());
+    expect(nameOf()).toBeUndefined();
   });
 });

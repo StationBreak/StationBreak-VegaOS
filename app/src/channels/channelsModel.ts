@@ -64,6 +64,8 @@ export interface ChannelRow {
   readonly optIn: boolean;
   /** A built-in, which can be copied into a channel of the viewer's own. */
   readonly starter: boolean;
+  /** A channel of the viewer's own, which can be edited. */
+  readonly custom: boolean;
   /** The hidden reason code of an "on" row with nothing to air; null otherwise. */
   readonly reason: string | null;
   readonly shelfReason: ShelfReason | null;
@@ -111,6 +113,7 @@ export type Effect =
   | { readonly kind: "close" }
   | { readonly kind: "reset" }
   | { readonly kind: "copy"; readonly channelId: string }
+  | { readonly kind: "edit"; readonly channelId: string }
   /** The "Use my collections" switch was turned to `on` (Fire `HouseholdLine`): the caller stores it and plans with it. */
   | { readonly kind: "household"; readonly on: boolean };
 
@@ -182,6 +185,7 @@ export type ChannelAction =
   | "changeNumber"
   | "defaultNumber"
   | "copy"
+  | "edit"
   | "about";
 
 /** A choice in a panel: a row's action, or the pair every question offers. */
@@ -243,6 +247,7 @@ function rowOf(channel: LineupChannel, ctx: ChannelsContext): ChannelRow {
     labels: labelsOf(channel),
     optIn: isOptIn(channel, StarterCatalog),
     starter: channel.source.kind === "starter",
+    custom: channel.source.kind === "custom",
     reason: group === "on" ? (ctx.hidden.get(id) ?? null) : null,
     shelfReason: group === "off" ? null : channel.shelfReason,
     hasOverride:
@@ -313,6 +318,7 @@ export function actionsOf(row: ChannelRow, canCopy = false): ChannelAction[] {
     actions.push("switchOn");
   }
   if (canCopy && row.starter) actions.push("copy");
+  if (canCopy && row.custom) actions.push("edit");
   actions.push("changeNumber");
   if (row.hasOverride) actions.push("defaultNumber");
   actions.push("about");
@@ -435,6 +441,8 @@ export function choiceText(name: string): string {
       return "Default number";
     case "copy":
       return "Copy to customise";
+    case "edit":
+      return "Edit";
     case "about":
       return "About this channel";
     case "cancel":
@@ -923,6 +931,11 @@ function choiceKey(
     const next = { ...screen, panel: null, choice: 0, picker: null };
     if (refusal !== null) return unchanged({ ...next, message: refusal });
     return unchanged(next, [{ kind: "copy", channelId: id }]);
+  }
+  if (name === "edit") {
+    return unchanged({ ...screen, panel: null, choice: 0, picker: null }, [
+      { kind: "edit", channelId: id },
+    ]);
   }
   if (name === "switchOn") {
     return applyEdit(
