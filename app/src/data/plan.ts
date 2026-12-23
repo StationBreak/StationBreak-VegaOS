@@ -285,7 +285,7 @@ function basisOf(args: PlanArgs) {
       ? (args.keptOnReset ?? [])
       : current.finalised
         ? []
-        : current.channels.filter(isTheViewers);
+        : current.channels.filter((c) => isTheViewers(c) || isViewerMade(c));
   return { current, boundaryMs, kept };
 }
 

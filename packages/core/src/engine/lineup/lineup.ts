@@ -463,10 +463,25 @@ export const LineupIds = {
 
 /**
  * A channel the viewer made: a custom source, a retired starter turned custom included (Fire `isTheViewers` in
- * `LineupService.kt`), or a `custom:` channel this app cannot read. Fire also counts an unreadable one by its stored kind.
+ * `LineupService.kt`), a `custom:` channel, or one this app cannot read whose stored kind says custom.
  */
 export function isViewerMade(channel: LineupChannel): boolean {
-  return channel.source.kind === "custom" || LineupIds.isCustom(channel.id);
+  const source = channel.source;
+  return (
+    source.kind === "custom" ||
+    LineupIds.isCustom(channel.id) ||
+    (source.kind === "unusable" && saysCustom(source.rawJson))
+  );
+}
+
+// Fire `kindOf(rawJson) == CUSTOM_KIND`.
+function saysCustom(rawJson: string): boolean {
+  try {
+    const value: unknown = JSON.parse(rawJson);
+    return (value as { kind?: unknown } | null)?.kind === "custom";
+  } catch {
+    return false;
+  }
 }
 
 /**
