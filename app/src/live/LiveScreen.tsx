@@ -285,6 +285,10 @@ export interface LiveScreenProps {
 /** How long a sign-out waits for the final playback report before going ahead without it. */
 const SIGN_OUT_REPORT_LIMIT_MS = 2000;
 
+// A block's one retry is kept under this.
+const blockKey = (air: ProgramAir): string =>
+  `${air.channel}:${air.blockStartMs}`;
+
 type Status =
   | { readonly kind: "loading" }
   | { readonly kind: "playing" }
@@ -643,6 +647,12 @@ export function LiveScreen(props: LiveScreenProps) {
   const onAirNow = useRef<ProgramAir | null>(null);
   // The block whose one retry was taken (Fire's BlockRetries: one per block, whatever came of it), as "channel:blockStart".
   const retried = useRef<string | null>(null);
+  // The tune whose paused picture failed: it holds with nothing playing until any other tune replaces it.
+  const heldBroken = useRef(-1);
+  // The transport whose picture has played: a tune that never showed one is a plain failure.
+  const pictured = useRef<LiveTransport | null>(null);
+  // Gives the failed programme up: the trouble card, then the stand-ins or the move on. Set below.
+  const loseRef = useRef<() => void>(() => undefined);
   // Retunes the block that failed, once; set below where the schedule is in reach. False: no retry (taken, or the block is over).
   const retryRef = useRef<() => boolean>(() => false);
   // Describes the neighbour channels ahead of a flip (the source's look-ahead); set below, where the days are in reach.
@@ -743,6 +753,7 @@ export function LiveScreen(props: LiveScreenProps) {
         // Only a failure of the current tune's player counts: asking for the next stream stops the old one's transcode, so
         // that player fails, and acting on it would undo the describe that is about to recover.
         if (playerToken.current !== tuneToken.current) return;
+        if (heldBroken.current === tuneToken.current) return;
         const seekTo = pendingSeek.current;
         if (kind === "timeout" && seekingInPlace.current && seekTo !== null) {
           seekAnewRef.current(seekTo);
@@ -754,21 +765,35 @@ export function LiveScreen(props: LiveScreenProps) {
           return;
         // A switch's new choice that did not play: the previous one is tuned again, not the block retried (Fire `retuneTo`).
         if (retreatRef.current(tuneToken.current)) return;
+        // A paused picture that fails shows no card and is not retuned (Fire `heldBroken`): the strip keeps "Paused", steps move
+        // the place and Play tunes it. The copy's one fallback and a switch's way back come first, above.
+        const t = transport.current;
+        if (
+          t?.paused === true &&
+          pictured.current === t &&
+          onAirNow.current !== null
+        ) {
+          heldBroken.current = tuneToken.current;
+          t.hold(vnow());
+          attempt.current = null;
+          pendingSeek.current = null;
+          bannerAtPlay.current = null;
+          snowFrom.current = null;
+          // A banner or picker up goes: nothing on it can be chosen now.
+          clearBanner();
+          reporting.current?.failed();
+          controller.current?.dropPosition();
+          controller.current?.stop();
+          latest.current.playback.release?.();
+          setStatus({ kind: "playing" });
+          setTransportLine(t.line(vnow(), null));
+          setStripUp(true);
+          return;
+        }
         // One retry for a failed play, from the clock and under the snow; none after a timeout (it would only cost another
         // 20 s), none once the block's retry is taken (Fire's Sitting: `!retries.take() || outcome.timedOut`).
         if (kind !== "timeout" && retryRef.current()) return;
-        // Tuning the same channel again is a retry.
-        airing.current = null;
-        pendingSeek.current = null;
-        bannerAtPlay.current = null;
-        reporting.current?.failed();
-        setStatus(TROUBLE);
-        // Nothing plays now: the failed player is stopped (Shaka does not retry an on-demand stream after an error event,
-        // #182, so it would only sit there holding the decoder) and the source frees the failed stream's transcode, as for
-        // a slate.
-        controller.current?.stop();
-        latest.current.playback.release?.();
-        deadRef.current();
+        loseRef.current();
       },
       onLandingMiss: () => {
         // The picture plays, but later than it was asked to start (Fire's SeekCheck): a copy gets the tune's one fallback, the
@@ -813,6 +838,9 @@ export function LiveScreen(props: LiveScreenProps) {
       onPlaying: () => {
         // One-way: a picture did play, whichever player it was (unlike the status below, which is the current tune's).
         setHasPlayed(true);
+        if (playerToken.current === tuneToken.current) {
+          pictured.current = transport.current;
+        }
         // Only the current tune's player opens the visit: an old one still current while a describe is in flight is not
         // its first picture (#87).
         if (playerToken.current === tuneToken.current) {
@@ -1497,7 +1525,9 @@ export function LiveScreen(props: LiveScreenProps) {
         return;
       }
       const number = air.channel;
+      // A broken paused picture is not playing: choosing its channel again tunes it.
       const same =
+        heldBroken.current !== tuneToken.current &&
         air.kind !== "offAir" &&
         airing.current?.channel === number &&
         airing.current.blockStartMs === air.blockStartMs;
@@ -1690,7 +1720,34 @@ export function LiveScreen(props: LiveScreenProps) {
         setSeekTick((n) => n + 1);
         return true;
       };
-      for (const action of actions) {
+      // The viewer asks a broken paused picture to play (Fire `playAfterBreak`). At the cut, what is on now; else the one retry of
+      // the block, or of the stand-in's piece; with it taken, what is on now once the block is over, else the programme is given up.
+      const unhold = (
+        air: ProgramAir,
+        toMs: number | null,
+      ): "tune" | "live" | "lost" => {
+        heldBroken.current = -1;
+        // The new tune has to show its own picture before it can be held again.
+        pictured.current = null;
+        if (toMs !== null && transport.current?.atCut(toMs) === true) {
+          return "live";
+        }
+        const key =
+          fill.current?.token === tuneToken.current
+            ? `${blockKey(air)}:${air.itemId}`
+            : blockKey(air);
+        if (retried.current !== key) {
+          retried.current = key;
+          return "tune";
+        }
+        if (vnow() >= air.blockEndMs) return "live";
+        transport.current = null;
+        setTransportLine("");
+        loseRef.current();
+        return "lost";
+      };
+      const queue = [...actions];
+      for (const action of queue) {
         // Debug builds only: which transport action ran, and a seek's target in whole seconds (#125).
         trace(
           "transport",
@@ -1705,13 +1762,34 @@ export function LiveScreen(props: LiveScreenProps) {
             reporting.current?.paused(controller.current?.positionMs() ?? null);
             controller.current?.pause();
             break;
-          case "resume":
+          case "resume": {
             reporting.current?.unpaused();
-            controller.current?.resume();
+            const air = onAirNow.current;
+            const t = transport.current;
+            if (
+              heldBroken.current !== tuneToken.current ||
+              air === null ||
+              t === null
+            ) {
+              controller.current?.resume();
+            } else {
+              const toMs = t.mediaAt(vnow(), null);
+              const then = unhold(air, toMs);
+              // The place is tuned, as a seek to it.
+              if (then === "tune") queue.push({ kind: "seek", toMs });
+              else if (then === "live") queue.push({ kind: "catchUp" });
+            }
             break;
+          }
           case "seek": {
             const air = onAirNow.current;
-            if (air === null) break;
+            // A step on a broken picture moves the place only.
+            if (
+              air === null ||
+              (!anew && heldBroken.current === tuneToken.current)
+            ) {
+              break;
+            }
             if (!anew && seekInPlace(air, action.toMs)) break;
             const fromMs = controller.current?.positionMs() ?? null;
             const token = ++tuneToken.current;
@@ -1728,6 +1806,14 @@ export function LiveScreen(props: LiveScreenProps) {
           }
           case "goLive":
           case "catchUp": {
+            const held = onAirNow.current;
+            if (
+              heldBroken.current === tuneToken.current &&
+              held !== null &&
+              unhold(held, null) === "lost"
+            ) {
+              break;
+            }
             // On a stand-in, live is the piece on at the sitting's time (Fire `holdPiece`: CaughtUp -> the next pick), never the dead item.
             if (
               fill.current?.token === tuneToken.current &&
@@ -1784,7 +1870,9 @@ export function LiveScreen(props: LiveScreenProps) {
         signingOut.current ||
         !mountedRef.current ||
         guideOpenRef.current;
-      if (tracks === undefined || idle || t === null) {
+      // Nothing is switched on a broken picture: only play, steps and Live are heard (Fire `heldBroken`).
+      const broken = heldBroken.current === tuneToken.current;
+      if (tracks === undefined || idle || broken || t === null) {
         return {
           result: "ignored",
           retuned: false,
@@ -2170,13 +2258,28 @@ export function LiveScreen(props: LiveScreenProps) {
     armBanner(ACTIONS_MS);
   };
 
+  loseRef.current = () => {
+    // Tuning the same channel again is a retry.
+    airing.current = null;
+    pendingSeek.current = null;
+    bannerAtPlay.current = null;
+    reporting.current?.failed();
+    setStatus(TROUBLE);
+    // Nothing plays now: the failed player is stopped (Shaka does not retry an on-demand stream after an error event,
+    // #182, so it would only sit there holding the decoder) and the source frees the failed stream's transcode, as for
+    // a slate.
+    controller.current?.stop();
+    latest.current.playback.release?.();
+    deadRef.current();
+  };
+
   // The block's one retry (see `retried`): the same block again from the clock, under the snow.
   retryRef.current = () => {
     const air = onAirNow.current;
     if (air === null) return false;
     // A stand-in is not retried: it is the next pick's turn (`pieceFailed`).
     if (fill.current?.token === tuneToken.current) return false;
-    const key = `${air.channel}:${air.blockStartMs}`;
+    const key = blockKey(air);
     if (retried.current === key) return false;
     retried.current = key;
     const now = vnow();

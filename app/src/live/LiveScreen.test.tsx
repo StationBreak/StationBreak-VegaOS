@@ -3513,9 +3513,157 @@ describe("LiveScreen", () => {
       expect(shown()).not.toContain("Seeking");
     });
 
+    describe("a paused picture that fails (Fire heldBroken, #755)", () => {
+      const broken = async (kind: "stream" | "timeout" = "stream") => {
+        const { pending } = await playing();
+        press("playpause");
+        act(() => controller().deps.onError(kind));
+        return { pending };
+      };
+      const wait = (ms: number) =>
+        act(async () => {
+          jest.advanceTimersByTime(ms);
+        });
+
+      it("keeps Paused with no card and tunes nothing; Play tunes the place", async () => {
+        const { pending } = await broken();
+        expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+        expect(shown()).toContain("Paused");
+        await wait(60_000);
+        expect(pending).toHaveLength(1);
+        const resumes = controller().resume.mock.calls.length;
+        press("playpause");
+        expect(pending).toHaveLength(2);
+        expect(controller().resume.mock.calls.length).toBe(resumes);
+        // The place it was paused at, not where the clock has got to.
+        expect(pending[1].offsetMs).toBe(pending[0].offsetMs);
+        await act(async () => pending[1].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        // It is playing again: choosing its channel restarts nothing.
+        press("1");
+        await wait(5000);
+        expect(pending).toHaveLength(2);
+      });
+
+      it("a retune of it that fails before its picture gets the card", async () => {
+        const { pending } = await broken();
+        press("playpause");
+        press("playpause");
+        await act(async () => pending[1].answer(TARGET));
+        act(() => controller().deps.onError("timeout"));
+        expect(shown()).toContain("TECHNICAL DIFFICULTIES");
+      });
+
+      it("a paused tune with no picture whose copy fails falls back and comes up paused", async () => {
+        const { source, pending } = fakePlayback();
+        mount(source);
+        await act(async () =>
+          pending[0].answer({
+            kind: "hlsMse",
+            tag: "copy",
+            route: "stream",
+            pin: "src00002",
+          } as unknown as PlaybackTarget),
+        );
+        press("playpause");
+        act(() => controller().deps.onError("stream"));
+        await act(async () => pending[1].answer(TARGET));
+        const pauses = controller().pause.mock.calls.length;
+        act(() => controller().deps.onPlaying());
+        expect(controller().pause.mock.calls.length).toBe(pauses + 1);
+      });
+
+      it("choosing its channel again while it is held tunes it", async () => {
+        const { pending } = await broken();
+        press("1");
+        await wait(5000);
+        expect(pending).toHaveLength(2);
+      });
+
+      it("with the retry taken and the block over, Play tunes what is on now", async () => {
+        const { pending } = await playing();
+        act(() => controller().deps.onError("stream"));
+        await act(async () => pending[1].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        press("playpause");
+        act(() => controller().deps.onError("stream"));
+        await wait(2 * 60 * MIN);
+        press("playpause");
+        expect(pending).toHaveLength(3);
+        expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+      });
+
+      it("a failing copy stream takes its fallback first, and holds if that fails too", async () => {
+        const { source, pending } = fakePlayback();
+        mount(source);
+        await act(async () =>
+          pending[0].answer({
+            kind: "hlsMse",
+            tag: "copy",
+            route: "stream",
+            pin: "src00002",
+          } as unknown as PlaybackTarget),
+        );
+        act(() => controller().deps.onPlaying());
+        press("playpause");
+        act(() => controller().deps.onError("stream"));
+        expect(pending).toHaveLength(2);
+        await act(async () => pending[1].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        act(() => controller().deps.onError("stream"));
+        expect(pending).toHaveLength(2);
+        expect(shown()).toContain("Paused");
+        expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+      });
+
+      it("a step moves the place and tunes nothing; a step still pending at Play is folded in, with one tune", async () => {
+        const { pending } = await broken("timeout");
+        press("rewind");
+        await wait(5000);
+        expect(pending).toHaveLength(1);
+        expect(shown()).toContain("Paused,");
+        press("rewind");
+        press("playpause");
+        await wait(5000);
+        expect(pending).toHaveLength(2);
+        expect(pending[1].offsetMs).toBeLessThan(pending[0].offsetMs as number);
+      });
+
+      it("steps ahead that reach live stay paused and tune nothing", async () => {
+        const { pending } = await broken();
+        press("rewind");
+        await wait(5000);
+        for (let i = 0; i < 5; i++) press("forward");
+        await wait(5000);
+        expect(pending).toHaveLength(1);
+        expect(shown()).toContain("Paused");
+      });
+
+      it("with the block's retry taken, Play gives the programme up", async () => {
+        const { pending } = await playing();
+        act(() => controller().deps.onError("stream"));
+        await act(async () => pending[1].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        press("playpause");
+        act(() => controller().deps.onError("stream"));
+        press("playpause");
+        expect(pending).toHaveLength(2);
+        expect(shown()).toContain("TECHNICAL DIFFICULTIES");
+      });
+
+      it("a tune that never showed a picture still gets the card", async () => {
+        const { source, pending } = fakePlayback();
+        mount(source);
+        await act(async () => pending[0].answer(TARGET));
+        press("playpause");
+        act(() => controller().deps.onError("timeout"));
+        expect(shown()).toContain("TECHNICAL DIFFICULTIES");
+        expect(shown()).not.toContain("Paused");
+      });
+    });
+
     it("a player that fails for good takes the strip with it: no Paused over the card", async () => {
       await playing();
-      press("playpause");
       act(() => controller().deps.onError("timeout"));
       expect(shown()).toContain("TECHNICAL DIFFICULTIES");
       expect(shown()).not.toContain("Paused");
@@ -4572,6 +4720,29 @@ describe("LiveScreen", () => {
       expect(pending).toHaveLength(2);
       expect(poolIds).toContain(pending[1].id);
       expect(pending[1].offsetMs).toBe(10 * MIN + SLATE_HOLD_MS);
+    });
+
+    it("a paused stand-in that fails holds, and Play tunes that piece and keeps the stand-ins (#755)", async () => {
+      const { pending } = open(10);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      press("playpause");
+      act(() => controller().deps.onError("stream"));
+      expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+      press("playpause");
+      expect(pending).toHaveLength(3);
+      expect(pending[2].id).toBe(pending[1].id);
+      // The piece has one retry: broken paused again, Play gives it up.
+      await act(async () => pending[2].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      press("playpause");
+      act(() => controller().deps.onError("stream"));
+      press("playpause");
+      await wait(SLATE_HOLD_MS);
+      expect(pending[pending.length - 1].id).not.toBe(pending[1].id);
+      expect(pending.slice(3).map((p) => p.id)).not.toContain("a");
     });
 
     it("a failed stand-in goes into the exclude set; two failures hold the ident until the block ends", async () => {
@@ -8985,6 +9156,26 @@ describe("LiveScreen", () => {
         expect(shown()).toContain("seconds behind");
         choose(1, 1);
         expect(shown()).not.toContain("seconds behind");
+      });
+
+      it("a switch made while paused takes the strip down until its picture (#755)", async () => {
+        const { pending } = await open();
+        act(() => controller().deps.onPlaying());
+        await wait(MIN_SNOW_MS + 1);
+        // Select opens the banner's row (on a paused picture it would play), then the viewer pauses.
+        press("select");
+        press("playpause");
+        expect(shown()).toContain("Paused");
+        press("right");
+        press("select");
+        press("down");
+        press("select");
+        expect(labelNow()).toContain("SWITCHING");
+        await wait(1000);
+        expect(shown()).not.toContain("Paused");
+        await picture(pending, 1);
+        await wait(600);
+        expect(shown()).toContain("Paused");
       });
 
       it("the Switching banner says how far in the switch was made, as well as the minutes left (Fire retuneAt: joined at the place)", async () => {
