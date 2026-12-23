@@ -350,6 +350,7 @@ const mockLive: {
     onLibraries?: () => void;
     onUpdate?: () => void;
     updateLine?: string | null;
+    startChannel?: number | null;
     onChannels?: (about?: string) => void;
     channelsSlot?: unknown;
     run?: { nowMs: bigint; channels: unknown[] };
@@ -3144,20 +3145,95 @@ describe("App launch", () => {
     });
 
     it("Watch on the pre-fetch lineup keeps the fetched one swapped in under the screen (#721)", async () => {
+      const lineup = { channels: [] };
+      const fetched = { ...BOTH, lineup };
       held();
-      mockStored.answer = STORED_RUN;
+      mockStored.answer = { ...STORED_RUN, lineup };
       const tree = await mount(<App />);
       await settle();
       await act(async () => mockLive.props?.onChannels?.());
-      // As ChannelsRoute after a failed replan: the callback and the lineup it held when Watch was pressed.
+      // As a late ChannelsRoute close: the callback and the lineup it held when Watch was pressed.
       const { run: opened, onDone } = mockChannels.props!;
       await act(async () =>
         mockChannels.props?.onReplanning?.(Promise.resolve(EDITED)),
       );
       await behind();
-      await fetchSettles(0, BOTH);
+      await fetchSettles(0, fetched);
       await act(async () => onDone?.(opened, 1));
-      expect(mockLive.props?.run).toBe(BOTH);
+      expect(mockLive.props?.run).toBe(fetched);
+      act(() => tree.unmount());
+    });
+
+    it("a replan rejected under the Libraries panel leaves the fetched lineup up (#778)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await act(async () => mockLive.props?.onChannels?.());
+      let fail!: (error: Error) => void;
+      await act(async () =>
+        mockChannels.props?.onReplanning?.(
+          new Promise((_, reject) => (fail = reject)),
+        ),
+      );
+      const { run: opened, onDone } = mockChannels.props!;
+      await act(async () => onDone?.(opened, null));
+      await act(async () => mockLive.props?.onLibraries?.());
+      await behind();
+      await fetchSettles(0, FRESH_RUN);
+      await act(async () => fail(new Error("no")));
+      await act(async () => mockPanel.props.onDone());
+      expect(mockLive.props?.run).toBe(FRESH_RUN);
+      act(() => tree.unmount());
+    });
+
+    it("a replan that lands under the Libraries panel is up even if the next fetch fails (#778)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      const land = await editMade();
+      await act(async () => mockLive.props?.onLibraries?.());
+      await behind();
+      await land(EDITED);
+      await fetchSettles(0, FRESH_RUN);
+      await act(async () => {
+        mockLoads[1]?.settle({ kind: "failure", error: { kind: "Offline" } });
+      });
+      await act(async () => mockPanel.props.onDone());
+      expect(mockLive.props?.run).toBe(EDITED);
+      act(() => tree.unmount());
+    });
+
+    it("Watch tunes the picked channel by its number in the newer lineup (#778)", async () => {
+      const numbered = (run: typeof STORED_RUN, number: number) => ({
+        ...run,
+        lineup: {
+          channels: [
+            {
+              id: { value: "picked" },
+              numberOverride: null,
+              defaultNumber: number,
+            },
+          ],
+        },
+      });
+      held();
+      mockStored.answer = numbered(STORED_RUN, 1);
+      const tree = await mount(<App />);
+      await settle();
+      await act(async () => mockLive.props?.onChannels?.());
+      const { run: opened, onDone } = mockChannels.props!;
+      await behind();
+      await fetchSettles(0, numbered(FRESH_RUN, 2));
+      // Under Channels with no edit the fetch is not swapped in, so a replan makes the newer lineup.
+      await act(async () =>
+        mockChannels.props?.onReplanning?.(
+          Promise.resolve(numbered(EDITED, 2)),
+        ),
+      );
+      await act(async () => onDone?.(opened, 1));
+      expect(mockLive.props?.startChannel).toBe(2);
       act(() => tree.unmount());
     });
 
