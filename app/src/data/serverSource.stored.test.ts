@@ -7,6 +7,7 @@ import {
   userId,
 } from "@stationbreak/core";
 import { JellyfinMediaServer } from "@stationbreak/jellyfin";
+import { blankDraft, createChannel } from "@stationbreak/core";
 import {
   channelNumber,
   copyLineupChannel,
@@ -89,6 +90,7 @@ async function loadResult(
     selection?: LibrarySelection;
     nowMs?: bigint;
     useMyCollections?: boolean;
+    onSource?: (source: ServerLineupSource) => void;
   } = {},
 ) {
   const fake = new FakeJellyfin();
@@ -119,6 +121,7 @@ async function loadResult(
     undefined,
     options.useMyCollections,
   );
+  options.onSource?.(source);
   return source.load({
     nowMs: options.nowMs ?? NOW_MS,
     offsetMinutes: 0,
@@ -382,6 +385,39 @@ describe("ServerLineupSource with a stored lineup", () => {
     const next = await world(files).keeper.start(server, user);
     const channel = next.lineup!.channels.find((c) => c.id.value === target)!;
     expect(channelNumber(channel)).toBe(992);
+  });
+
+  it("a channel built on one run is stored, and a replan of a run planned before it keeps it", async () => {
+    const { files, keeper } = world();
+    let source: ServerLineupSource | undefined;
+    const earlier = await load(keeper, { onSource: (s) => (source = s) });
+    const again = await source!.load({
+      nowMs: NOW_MS,
+      offsetMinutes: 0,
+      clock: ticks(),
+    });
+    if (again.kind !== "ok") throw new Error("load failed");
+    const later = again.value;
+    const plan = createChannel({
+      lineup: later.lineup,
+      draft: {
+        ...blankDraft(later.lineup, null, 7n),
+        name: "Mine",
+        sources: [{ kind: "genre", key: "Comedy", label: "Comedy" }],
+      },
+      origin: null,
+      newId: "ab".repeat(16),
+      pro: false,
+    });
+    if (plan.kind !== "edit") throw new Error(plan.reason.kind);
+    const built = await later.build!(later.lineup, plan.edit, NOW_MS);
+    expect(built.kind).toBe("saved");
+
+    const replanned = await earlier.replanAsync([], NOW_MS, undefined, false);
+    const kept = await world(files).keeper.start(server, user);
+    for (const lineup of [replanned.lineup, kept.lineup!]) {
+      expect(lineup.channels.map((c) => c.id.value)).toContain(plan.id.value);
+    }
   });
 
   it("a snapshot with no items does not replace a stored lineup", async () => {

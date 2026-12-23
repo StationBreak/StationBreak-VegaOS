@@ -10,20 +10,15 @@ planner's refresh turns a starter whose recipe left the catalog into a custom ch
 Each must be decided and fixed, with a test, in or before the PR that lifts the custom-channel part of the guard (and, for what the
 refresh can already make, as soon as possible).
 
-(a) **A stuck old kid custom fails open to PG, not closed.** A custom channel that was a kid channel before catalog 8 and
-cannot move because the Kids band is full stays at 34 to 99. It is not a kid channel (kid status is by number), so it loses the
-kids-only pool policy and keeps only the PG ceiling: it can air grown-up titles up to PG, and unrated `Approved`. The reference
-has the same limit. Before #90 or #232: make it fail closed (shelve it, keeping its number reserved, or carry an explicit kid
-marker on the channel).
+**Closed (#748, 2026-12-23).** None of the three can happen to a lineup this app made:
 
-(b) **A moved custom with an override keeps a hidden default at 34 to 99.** The move rewrites only the override; the default
-stays, and `heldNumbers` does not count a moved custom's numbers. Clearing the override later puts a former kid channel back at
-the custom policy at that default, and it can share a live number with a Family starter there. The reset path must re-run the
-move and the collision check, or the default must move into the Kids band as a deliberate, tested divergence from the reference.
+- (a) and (b) need a kid *custom* channel made before catalog 8. The app has never made a custom channel and only ever wrote
+  lineups at catalog 8 or later. A retired kid starter turned custom keeps its `starter:` ID and is held to PG by key
+  (`channelCeilings.test.ts`, "a retired former-kid Family key keeps its PG cap").
+- (c) is fixed: `ChannelCeilings` caps by number only on built-in channels, so a viewer's own channel at 34 to 99 keeps its
+  own ceiling (`channelCeilings.test.ts`, the `custom:mine` cases).
 
-(c) **`isPgCapped` over-caps genuine custom channels at 34 to 99 made after catalog 8.** The cap is by number, so a Family or
-Teen custom channel the viewer builds later is held to PG although it never was a kid channel. Revisit in #90, for example by
-gating the cap on the channel's origin (a migrated or recipe-gone channel, not a new one).
+The limits in (a) and (b) are the reference's own. They come back if a lineup is ever imported from before catalog 8.
 
 Not blockers, for the record: a starter with no free number is shelved with no default and is never renumbered again (the
 reference does the same); old kid customs take first-free Kids numbers in input order (the reference does the same). The

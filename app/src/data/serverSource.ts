@@ -266,6 +266,7 @@ function resultOf(
     // The snapshot stays in hand, so the Channels screen can replan on close without fetching anything again.
     boundaryMs: planned.boundaryMs,
     replanAsync: planned.replanAsync,
+    build: planned.build,
     source: "server",
     nowMs,
     counts: {
@@ -615,6 +616,11 @@ export class ServerLineupSource implements LineupSource {
               ? (lineup, meta) =>
                   this.store(serverId, userId, lineup, meta, idle)
               : undefined,
+            onBuilt: canSave
+              ? (lineup, meta) =>
+                  this.storeBuilt(serverId, userId, lineup, meta)
+              : undefined,
+            builtSince: () => this.built,
             onDays:
               dayContext === null
                 ? undefined
@@ -798,6 +804,11 @@ export class ServerLineupSource implements LineupSource {
         ? (lineup: Lineup, meta: RefreshMeta) =>
             this.store(serverId, userId, lineup, meta)
         : undefined,
+      onBuilt: start.writable
+        ? (lineup: Lineup, meta: RefreshMeta) =>
+            this.storeBuilt(serverId, userId, lineup, meta)
+        : undefined,
+      builtSince: () => this.built,
     };
     const pacing = { ...this.pacing, isLive: live };
     // The days kept for this lineup and this snapshot (Fire's `PersistedDays`): shown as they are, with no planner run and no pool pass.
@@ -864,6 +875,20 @@ export class ServerLineupSource implements LineupSource {
     }
   }
 
+  // The lineup as last stored, once the channel builder changed it (`PlanArgs.builtSince`).
+  private built: { lineup: Lineup; meta: RefreshMeta } | null = null;
+
+  private async storeBuilt(
+    server: string,
+    user: string,
+    lineup: Lineup,
+    meta: RefreshMeta,
+  ): Promise<boolean> {
+    if ((await this.store(server, user, lineup, meta)) !== true) return false;
+    this.built = { lineup, meta };
+    return true;
+  }
+
   // Stores what was planned; a refusal or a fault is a lineup not stored (the one in use is the one planned), never a failed load.
   // `since` is the refresh's: a channel change's own save leaves it out and always writes.
   private async store(
@@ -875,7 +900,17 @@ export class ServerLineupSource implements LineupSource {
     since?: number,
   ): Promise<boolean | "changed" | undefined> {
     try {
-      return await this.lineups?.save(server, user, lineup, meta, pause, since);
+      const saved = await this.lineups?.save(
+        server,
+        user,
+        lineup,
+        meta,
+        pause,
+        since,
+      );
+      // Once the builder has changed the lineup, `built` follows every later write.
+      if (saved === true && this.built !== null) this.built = { lineup, meta };
+      return saved;
     } catch {
       // Nothing to do: the next start plans again.
       return false;

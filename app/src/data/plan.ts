@@ -4,7 +4,15 @@ import {
   type CanonicalId,
   type RuleSnapshot,
 } from "@stationbreak/core";
-import { channelNumber, createLineup, type Lineup } from "@stationbreak/core";
+import {
+  channelNumber,
+  createLineup,
+  LineupIds,
+  type EditRefusal,
+  type Lineup,
+  type LineupChannel,
+  type LineupEdit,
+} from "@stationbreak/core";
 import {
   LineupEdits,
   // Aliased: a name starting with `use` reads as a hook to the hooks lint rule.
@@ -68,6 +76,13 @@ export interface PlanTimings {
  * of the planned day. `nextDays` is the day that follows `days`, built the first time it is asked for (it costs as much
  * as `days` did) and then kept. `replanAsync` plans the same snapshot again, with no second look at the library.
  */
+/** What `LiveData.build` did. */
+export type BuildResult =
+  | { readonly kind: "saved"; readonly lineup: Lineup }
+  | { readonly kind: "refused"; readonly refusal: EditRefusal }
+  /** The lineup could not be stored: nothing changed. */
+  | { readonly kind: "failed" };
+
 export interface LiveData {
   readonly describe: (itemId: string) => ProgramInfo | null;
   readonly daysAt: DaysAt;
@@ -83,6 +98,16 @@ export interface LiveData {
   ) => Promise<void>;
   /** The next broadcast day's start after the moment the lineup was planned for; the channel edits need it. */
   readonly boundaryMs: bigint;
+  /**
+   * The channel builder's save: `edit` (a core builder plan) applied to
+   * `lineup`, the one on screen that the edit was planned from, and stored. Absent when nothing can be stored. The days are
+   * not rebuilt here: replan when the screen closes.
+   */
+  readonly build?: (
+    lineup: Lineup,
+    edit: LineupEdit,
+    nowMs: bigint,
+  ) => Promise<BuildResult>;
   /**
    * The same snapshot planned again at `nowMs` with `choices` applied: what the Channels screen asks for on close. The planner and the
    * days are paced (a pause between steps, as the background preparation: the picture keeps playing and keys are answered meanwhile),
@@ -150,6 +175,18 @@ export interface PlanArgs {
   readonly libraries?: readonly string[];
   /** Told the lineup and meta of every replan, so the caller can store it. Not told of the first plan: that is the load's. */
   readonly onReplanned?: (lineup: Lineup, meta: RefreshMeta) => void;
+  /**
+   * Stores a lineup the channel builder changed (`LiveData.build`), true once it is on the device; omitted, nothing can be
+   * built.
+   */
+  readonly onBuilt?: (lineup: Lineup, meta: RefreshMeta) => Promise<boolean>;
+  /**
+   * The lineup as last stored, once the builder has changed it, or null: a replan starts from it and not from `stored`,
+   * which a plan made before the change does not hold.
+   */
+  readonly builtSince?: () => PlanArgs["stored"];
+  /** Channels a plan from nothing keeps: the viewer's own, which Reset channels never deletes (Fire `LineupService.reset`). */
+  readonly keptOnReset?: readonly LineupChannel[];
   /**
    * Told every set of days this plan builds (the first, and any `daysAt` or `prepareDays` builds after it), with the lineup they
    * were built from and the moment: the caller keeps them on disk (Fire's `PersistedDays.save` after a cold build). A throw is
@@ -240,9 +277,11 @@ function basisOf(args: PlanArgs) {
   const current = withSetupSwitch(held, args, boundaryMs);
   // A lineup not yet finalised is chosen afresh, so the viewer's channels in it are kept like a reset's.
   const kept =
-    current === null || current.finalised
-      ? []
-      : current.channels.filter(isTheViewers);
+    current === null
+      ? (args.keptOnReset ?? [])
+      : current.finalised
+        ? []
+        : current.channels.filter(isTheViewers);
   return { current, boundaryMs, kept };
 }
 
@@ -395,17 +434,38 @@ function assemble(
   ): PlanArgs => {
     args =
       household === undefined ? args : { ...args, useMyCollections: household };
+    // No choices is Reset channels (from nothing), unless the switch came with them: a switch alone leaves the lineup as stored.
+    const reset =
+      fromNothing ?? (choices.length === 0 && household === undefined);
+    const stored = args.builtSince?.() ?? args.stored;
     return {
       ...args,
       choices,
       nowMs: atMs,
-      // No choices is Reset channels (from nothing), unless the switch came with them: a switch alone leaves the lineup as stored.
-      stored:
-        (fromNothing ?? (choices.length === 0 && household === undefined))
-          ? null
-          : args.stored,
+      stored: reset ? null : stored,
+      keptOnReset: reset
+        ? (stored?.lineup ?? lineup).channels.filter((c) =>
+            LineupIds.isCustom(c.id),
+          )
+        : undefined,
     };
   };
+  const onBuilt = args.onBuilt;
+  const build: LiveData["build"] =
+    onBuilt === undefined
+      ? undefined
+      : async (shown, edit, atMs) => {
+          const outcome = LineupEdits.apply(shown, edit, atMs, boundaryMs);
+          if (outcome.kind === "refused") {
+            return { kind: "refused", refusal: outcome.refusal };
+          }
+          const meta = metaOf(outcome.lineup, args);
+          if (!(await onBuilt(outcome.lineup, meta))) {
+            return { kind: "failed" };
+          }
+          args = { ...args, stored: { lineup: outcome.lineup, meta } };
+          return { kind: "saved", lineup: outcome.lineup };
+        };
   return {
     lineup,
     meta: metaOf(lineup, args),
@@ -416,6 +476,7 @@ function assemble(
     daysAt,
     prepareDays: builds.prepareDays,
     boundaryMs,
+    build,
     replanAsync: async (choices, atMs, household, fromNothing, pacing) => {
       const replanned = await planAndBuildAsync(
         snapshot,

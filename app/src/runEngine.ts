@@ -96,5 +96,6 @@ export function runEngine(args: EngineArgs): EngineRun & LiveData {
     prepareDays: planned.prepareDays,
     boundaryMs: planned.boundaryMs,
     replanAsync: planned.replanAsync,
+    build: planned.build,
   };
 }
