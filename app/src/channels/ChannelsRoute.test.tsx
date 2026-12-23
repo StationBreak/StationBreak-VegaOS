@@ -19,6 +19,7 @@ let mockScreen: {
   choosing?: boolean;
   notice?: string | null;
   readOnly?: string | null;
+  about?: string | null;
 } | null = null;
 jest.mock("./ChannelsScreen", () => ({
   ChannelsScreen: (props: typeof mockScreen) => {
@@ -252,6 +253,23 @@ describe("ChannelsRoute opening read", () => {
       await jest.advanceTimersByTimeAsync(0);
     });
     expect(JSON.stringify(tree?.toJSON())).not.toContain("backgroundColor");
+  });
+});
+
+describe("ChannelsRoute from the guide", () => {
+  it("hands the asked channel on to the screen", async () => {
+    open(
+      {
+        read: () => Promise.resolve(ON),
+        write: () => Promise.resolve(true),
+        forget: () => Promise.resolve(true),
+      },
+      { about: "starter:example-one" },
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(screen()?.about).toBe("starter:example-one");
   });
 });
 

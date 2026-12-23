@@ -288,4 +288,35 @@ describe("the sheet opened from the guide", () => {
     expect(sheet.borderLeftWidth).toBe(s(2));
     act(() => tree.unmount());
   });
+
+  it("on the list too, a held OK opens the sheet and takes none of the choices it opened", async () => {
+    let at = 0;
+    jest.spyOn(quietGate, "monotonicMs").mockImplementation(() => at);
+    const onWatch = jest.fn();
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(
+        withTheme(
+          <ChannelsScreen
+            ctx={CTX}
+            choices={[]}
+            onSave={jest.fn()}
+            onReset={jest.fn()}
+            onHousehold={jest.fn()}
+            onWatch={onWatch}
+            onClose={jest.fn()}
+          />,
+          null,
+        ),
+      );
+    });
+    for (at = 0; at <= 2000; at += 500) send("select");
+    const texts = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    // The row's panel is up, its first choice (Watch) not taken.
+    expect(texts).toContain("Watch");
+    expect(onWatch).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
 });
