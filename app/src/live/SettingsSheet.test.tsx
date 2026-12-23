@@ -833,6 +833,73 @@ describe("SettingsSheet: Family Mode", () => {
     expect(moved()).toEqual([{ translateY: -156 }]);
   });
 
+  it("a locked note the bottom edge would cut is scrolled clear of the fade, the focused row staying in view (#711)", () => {
+    const { tree } = mount({
+      family: fam({ enabled: true, pinSet: true }),
+      onFamily: jest.fn(),
+      libraries: true,
+    });
+    const node = (id: string) =>
+      tree.root.find((n) => n.props.testID === id && n.props.onLayout);
+    const lay = (n: ReactTestRenderer["root"], layout: object) =>
+      act(() => {
+        n.props.onLayout({ nativeEvent: { layout } });
+      });
+    lay(node("settings-group-Family Mode"), { y: 200, height: 160 });
+    lay(node("settings-row-familyMode"), { y: 30, height: 60 });
+    lay(node("settings-group-Library"), { y: 360, height: 200 });
+    lay(node("settings-row-update"), { y: 100, height: 100 });
+    // Update library's note is at 360 + 100 + 60 = 520 to 550 in a content of 600.
+    const note = node("settings-row-update").find(
+      (n) => n.props.onLayout !== undefined && n.props.children === LOCKED_NOTE,
+    );
+    lay(note, { y: 60, height: 30 });
+    lay(node("settings-title"), { height: 0 });
+    lay(node("settings-foot"), { height: 0 });
+    lay(node("settings-content"), { height: 600 });
+    down(3);
+    // A window of 540 would cut the note: the content moves on until it stands above the fade (550 + 18 - 540).
+    lay(node("settings-inner"), { height: 540 });
+    expect(flatStyle(node("settings-content").props.style).transform).toEqual([
+      { translateY: -28 },
+    ]);
+  });
+
+  it("the update line the bottom edge would cut is scrolled clear of the fade too (#711)", () => {
+    const { tree } = mount({
+      family: fam(),
+      onFamily: jest.fn(),
+      libraries: true,
+      updateLine: "Updated just now",
+    });
+    const node = (id: string) =>
+      tree.root.find((n) => n.props.testID === id && n.props.onLayout);
+    const lay = (n: ReactTestRenderer["root"], layout: object) =>
+      act(() => {
+        n.props.onLayout({ nativeEvent: { layout } });
+      });
+    lay(node("settings-group-Family Mode"), { y: 200, height: 160 });
+    lay(node("settings-row-familyMode"), { y: 30, height: 60 });
+    lay(node("settings-group-Library"), { y: 360, height: 200 });
+    lay(node("settings-row-update"), { y: 100, height: 100 });
+    // Update library's note is at 360 + 100 + 60 = 520 to 550 in a content of 600.
+    const note = node("settings-row-update").find(
+      (n) =>
+        n.props.onLayout !== undefined &&
+        n.props.children === "Updated just now",
+    );
+    lay(note, { y: 60, height: 30 });
+    lay(node("settings-title"), { height: 0 });
+    lay(node("settings-foot"), { height: 0 });
+    lay(node("settings-content"), { height: 600 });
+    down(3);
+    // A window of 540 would cut the note: the content moves on until it stands above the fade (550 + 18 - 540).
+    lay(node("settings-inner"), { height: 540 });
+    expect(flatStyle(node("settings-content").props.style).transform).toEqual([
+      { translateY: -28 },
+    ]);
+  });
+
   it("the edge fades show only on the edges with more beyond them, and are decorative", () => {
     const { tree } = mount({ family: fam(), onFamily: jest.fn() });
     const lay = (id: string, props: object) =>

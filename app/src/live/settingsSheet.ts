@@ -447,6 +447,29 @@ export function windowOffsetFor(
 }
 
 /**
+ * `offset` moved on so that no note line is left cut by the window's bottom or under its `fade` (#711: "Turn off Family Mode first" read as
+ * overlapping the help well): as far as each such note needs, never past the content's end, and never past `limit`, which keeps the focused
+ * row in view. A note that cannot be cleared that way is left as it was. `notes` are their places in the content, top to bottom.
+ */
+export function noteClearOffset(
+  offset: number,
+  view: number,
+  content: number,
+  limit: number,
+  fade: number,
+  notes: readonly { readonly top: number; readonly bottom: number }[],
+): number {
+  const end = Math.max(0, content - view);
+  let to = offset;
+  for (const { top, bottom } of notes) {
+    if (to >= end || top >= to + view || bottom <= to + view - fade) continue;
+    const next = Math.min(end, bottom + fade - view);
+    if (next <= limit) to = next;
+  }
+  return to;
+}
+
+/**
  * Which edges of the rows' window have more beyond them (Fire `scrollEdgeFade`: a fade at the top once scrolled down, at the bottom while more
  * remains, none at an edge with nothing beyond it): `offset` into the content, the window's `view` height and the `content` height. A pixel of
  * slack either way, so layout rounding never shows a fade over nothing. Anything not a number fades nothing.

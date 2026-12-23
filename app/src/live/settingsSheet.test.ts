@@ -19,6 +19,7 @@ import {
   edgeFadesFor,
   rowsHeightFor,
   windowOffsetFor,
+  noteClearOffset,
   scrollTargetFor,
   spokenHelp,
   openSheet,
@@ -432,5 +433,20 @@ describe("the Family Mode rows", () => {
     }
     expect(Math.min(...FADE_OPACITIES)).toBeGreaterThan(0);
     expect(Math.max(...FADE_OPACITIES)).toBeLessThan(1);
+  });
+});
+
+describe("noteClearOffset (#711)", () => {
+  const notes = [{ top: 300, bottom: 330 }];
+  it("moves on just far enough for a cut note to stand above the fade", () => {
+    expect(noteClearOffset(0, 320, 600, 100, 48, notes)).toBe(58);
+  });
+  it("goes no further than the end, where there is no fade", () => {
+    expect(noteClearOffset(0, 320, 340, 100, 48, notes)).toBe(20);
+  });
+  it("leaves it when the note is clear, not yet in the window, or moving would lose the focused row", () => {
+    expect(noteClearOffset(0, 400, 600, 100, 48, notes)).toBe(0);
+    expect(noteClearOffset(0, 300, 600, 100, 48, notes)).toBe(0);
+    expect(noteClearOffset(0, 320, 600, 10, 48, notes)).toBe(0);
   });
 });
