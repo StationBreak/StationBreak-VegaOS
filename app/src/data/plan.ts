@@ -478,13 +478,6 @@ function assemble(
         },
         { budgetMs: BACKGROUND_BUDGET_MS, pause: backgroundYield, ...pacing },
       );
-      // A run of other libraries than the stored plan's is an older one: its refresh is shown, never stored over the newer.
-      const stored = from.meta.plannedLibraries ?? [];
-      const older =
-        args.libraries !== undefined &&
-        stored.length > 0 &&
-        [...stored].sort().join() !== [...args.libraries].sort().join();
-      if (older && !reset) return planned;
       const saved = await args.port.save(
         planned.lineup,
         planned.meta,
