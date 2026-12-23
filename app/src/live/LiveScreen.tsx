@@ -22,7 +22,11 @@ import {
   KeplerVideoSurfaceView,
   type VideoPlayer,
 } from "@amazon-devices/react-native-w3cmedia";
-import { trackPickers, type TrackPickerChoice } from "@stationbreak/core";
+import {
+  trackPickers,
+  type TrackPickerChoice,
+  lockedCustomIds,
+} from "@stationbreak/core";
 import { Guide } from "../guide/Guide";
 import { LiveReporting } from "./report/liveReporting";
 import type { PlaybackReporter } from "./report/playbackReporter";
@@ -178,6 +182,7 @@ import {
 } from "./bannerLabel";
 import { TransportStrip } from "./TransportStrip";
 import { TuneBanner } from "./TuneBanner";
+import { PRO_ENTITLED } from "../kids/proGate";
 import { markKeyOfChannel } from "../marks/markKey";
 import { episodeLine } from "../guide/guideDetails";
 
@@ -410,11 +415,22 @@ export function LiveScreen(props: LiveScreenProps) {
       ChannelFloors.of(channel, StarterCatalog, (c) => ceilingsOf().of(c)),
     [ceilingsOf],
   );
+  // The custom channels locked without Pro (Fire `ProLock.kt`): kept in the lineup, never shown or tuned.
+  const proLocked = useMemo<ReadonlySet<string>>(
+    () => (PRO_ENTITLED ? new Set() : lockedCustomIds(run.lineup)),
+    [run],
+  );
   // Whether `lock` lets `channel` (the one actually picked) be shown; `undefined` is a channel that is not there.
   const allowedUnder = useCallback(
     (lock: KidsLockState | null, channel: LineupChannel | undefined) =>
-      lock === null || kidsAllowsChannel(lock, channel, floorOf),
-    [floorOf],
+      !(channel !== undefined && proLocked.has(channel.id.value)) &&
+      (lock === null || kidsAllowsChannel(lock, channel, floorOf)),
+    [floorOf, proLocked],
+  );
+  // Nothing to refuse: no lock and no locked channel, so the days are read as they are.
+  const unfiltered = useCallback(
+    (lock: KidsLockState | null) => lock === null && proLocked.size === 0,
+    [proLocked],
   );
   // The same under the committed lock, for callbacks and effects.
   const channelAllowed = useCallback(
@@ -424,17 +440,17 @@ export function LiveScreen(props: LiveScreenProps) {
   );
   const visibleOf = useCallback(
     (all: LineupResult["days"]) =>
-      kidsLockRef.current === null
+      unfiltered(kidsLockRef.current)
         ? all
         : all.filter((d) => channelAllowed(d.channel)),
-    [channelAllowed],
+    [channelAllowed, unfiltered],
   );
   const days = useMemo(
     () =>
-      kidsLock === null
+      unfiltered(kidsLock)
         ? rawDays
         : rawDays.filter((d) => allowedUnder(kidsLock, d.channel)),
-    [rawDays, kidsLock, allowedUnder],
+    [rawDays, kidsLock, allowedUnder, unfiltered],
   );
   // Whether a first picture has played: the next days are not built before there is one.
   const [hasPlayed, setHasPlayed] = useState(false);
@@ -1034,12 +1050,12 @@ export function LiveScreen(props: LiveScreenProps) {
   // Whether the lock allows the channel `air` is on, asked of the channel with that id (not of a number).
   const airAllowed = useCallback(
     (air: { readonly channelId: string }) =>
-      kidsLockRef.current === null ||
+      unfiltered(kidsLockRef.current) ||
       channelAllowed(
         rawDaysRef.current.find((d) => d.channel.id.value === air.channelId)
           ?.channel,
       ),
-    [channelAllowed],
+    [channelAllowed, unfiltered],
   );
 
   // Kids Mode refuses what is on: nothing is tuned or fed from it, the player is stopped and the source released, no banner stays, and a
@@ -3006,10 +3022,10 @@ export function LiveScreen(props: LiveScreenProps) {
   const [rawNextDays, setRawNextDays] = useState<typeof rawDays | null>(null);
   const nextDays = useMemo(
     () =>
-      rawNextDays === null || kidsLock === null
+      rawNextDays === null || unfiltered(kidsLock)
         ? rawNextDays
         : rawNextDays.filter((d) => allowedUnder(kidsLock, d.channel)),
-    [rawNextDays, kidsLock, allowedUnder],
+    [rawNextDays, kidsLock, allowedUnder, unfiltered],
   );
   const [nextDayWanted, setNextDayWanted] = useState(false);
   useEffect(() => {

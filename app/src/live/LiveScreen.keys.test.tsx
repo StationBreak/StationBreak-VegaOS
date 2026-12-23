@@ -101,6 +101,7 @@ jest.mock("../guide/Guide", () => ({
 const DAYS = [dayOf(1, FULL), dayOf(2, [[0, 24 * 60, "c", 0]])];
 const RUN = {
   days: DAYS,
+  lineup: { catalogVersion: 12, channels: [] },
   daysAt: () => DAYS,
   describe: () => null,
 } as unknown as LineupResult;
