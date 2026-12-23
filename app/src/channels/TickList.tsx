@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The builder's list of the library's sources or genres, each row ticked while it is chosen.
+// The builder's list of the library's sources or genres (Fire `EntryLine`): each row marked as chosen or not, and one
+// whose titles change by themselves (all but a single film) says so.
 
 import React from "react";
 import { StyleSheet } from "react-native";
@@ -18,6 +19,8 @@ export function TickList(props: {
   readonly onChange: (ticked: readonly DraftSource[]) => void;
   /** What the log calls a row: its label names library content. */
   readonly logAs: string;
+  /** False where the rows are not sources, so none is marked as updating itself. */
+  readonly live?: boolean;
   /** Says there is nothing to list when there are no rows. */
   readonly sayEmpty: boolean;
 }): React.JSX.Element {
@@ -26,7 +29,7 @@ export function TickList(props: {
   return (
     <>
       {rows.length === 0 && props.sayEmpty ? (
-        <Text style={styles.text}>Nothing in your libraries to list here</Text>
+        <Text style={styles.text}>Nothing here yet</Text>
       ) : null}
       <FlashList
         style={styles.list}
@@ -37,11 +40,14 @@ export function TickList(props: {
         renderItem={({ item }) => (
           <SetupButton
             logAs={props.logAs}
-            label={
-              ticked.some((s) => sameSource(s, item.source))
-                ? `✓ ${item.text}`
-                : item.text
-            }
+            label={[
+              ticked.some((s) => sameSource(s, item.source)) ? "✓" : "○",
+              item.text,
+              // Genres on the Only include page are a filter, not a source.
+              ...(props.live === false || item.source.kind === "pick"
+                ? []
+                : ["· Updates itself"]),
+            ].join(" ")}
             onPress={() => props.onChange(toggled(ticked, item.source))}
           />
         )}

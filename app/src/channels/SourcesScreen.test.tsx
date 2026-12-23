@@ -99,7 +99,7 @@ describe("SourcesScreen", () => {
       );
     });
     act(() => button("Genres").props.onPress());
-    act(() => button(`✓ ${first.text}`).props.onPress());
+    act(() => button(`✓ ${first.text} · Updates itself`).props.onPress());
     expect(onChange).toHaveBeenCalledWith([]);
     expect(tree!.root.findAllByType(SetupField)).toHaveLength(0);
     act(() => button("Choose shows and films").props.onPress());
@@ -131,13 +131,13 @@ describe("SourcesScreen", () => {
         />,
       );
     });
-    act(() => button("✓ Kids").props.onPress());
+    act(() => button("✓ Kids · Updates itself").props.onPress());
     expect(onChange).toHaveBeenLastCalledWith([]);
     act(() => button("Choose shows and films").props.onPress());
     act(() => tree!.root.findByType(SetupField).props.onChangeText("zor"));
     const hit = tree!.root
       .findAllByType(SetupButton)
-      .find((b) => b.props.label.startsWith("Zorro"))!;
+      .find((b) => b.props.label === "○ Zorro · Updates itself")!;
     // Names from the library never reach the log.
     expect(hit.props.logAs).toBe("source");
     act(() => hit.props.onPress());

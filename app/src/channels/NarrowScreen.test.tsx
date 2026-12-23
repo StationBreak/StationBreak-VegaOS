@@ -61,8 +61,8 @@ describe("NarrowScreen", () => {
     });
     const genre = sourceRows(RUN.library, "genre", "")[0];
     // Names from the library never reach the log.
-    expect(button(genre.text).props.logAs).toBe("genre");
-    act(() => button(genre.text).props.onPress());
+    expect(button(`○ ${genre.text}`).props.logAs).toBe("genre");
+    act(() => button(`○ ${genre.text}`).props.onPress());
     expect(onChange).toHaveBeenLastCalledWith({
       ...FILTERS,
       genres: ["Gone", genre.source.key],

@@ -260,6 +260,34 @@ describe("the edit sheet", () => {
     expect(onSave).toHaveBeenCalledWith(DRAFT);
   });
 
+  it("starts a new channel on Sources, and a stored one on the play order", () => {
+    const preferred = () =>
+      tree!.root
+        .findAllByType(SetupButton)
+        .filter((b) => b.props.preferred === true)
+        .map((b) => b.props.logAs ?? b.props.label);
+    const sheet = (onDelete?: () => void) =>
+      create(
+        <EditChannelScreen
+          draft={DRAFT}
+          library={{} as never}
+          message={null}
+          onSave={jest.fn()}
+          onDelete={onDelete}
+          onBack={jest.fn()}
+        />,
+      );
+    act(() => {
+      tree = sheet();
+    });
+    expect(preferred()).toEqual(["sources"]);
+    act(() => tree!.unmount());
+    act(() => {
+      tree = sheet(jest.fn());
+    });
+    expect(preferred()).toEqual(["Play order: Shuffle"]);
+  });
+
   it("asks before leaving an unsaved leave-out", () => {
     act(() => {
       tree = create(
