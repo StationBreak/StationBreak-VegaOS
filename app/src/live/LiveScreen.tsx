@@ -1829,6 +1829,10 @@ export function LiveScreen(props: LiveScreenProps) {
 
   refreshDaysRef.current = refreshDays;
 
+  // The settler is built once: it tunes with the latest `tune`, so a new lineup's lock and days apply to a settled flip.
+  const tuneRef = useRef(tune);
+  tuneRef.current = tune;
+
   if (settler.current === null) {
     settler.current = new FlipSettler(
       realTimers,
@@ -1839,7 +1843,7 @@ export function LiveScreen(props: LiveScreenProps) {
         // Debug builds only (the stamps are read by the first-frame line alone): this tune was made by a settled flip, the press to now.
         pendingKk.current = keyAt.current > 0 ? Date.now() - keyAt.current : -1;
         try {
-          tune(number);
+          tuneRef.current(number);
         } finally {
           pendingKk.current = -1;
         }
@@ -1931,6 +1935,9 @@ export function LiveScreen(props: LiveScreenProps) {
             ),
           ) !== null;
         heldByLock.current = locked;
+        // A new lineup can leave none while a channel plays (#748): it does not play on under the card.
+        dropTune();
+        latest.current.playback.release?.();
         setStatus(
           locked ? { kind: "card", text: CARD_TEXT.locked } : NO_CHANNELS,
         );

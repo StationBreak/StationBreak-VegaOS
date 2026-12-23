@@ -507,6 +507,51 @@ describe("LiveScreen", () => {
     });
   });
 
+  it("a new lineup that locks every channel on the air stops the picture (#748)", async () => {
+    const custom = (id: string, number: number, on: boolean) => ({
+      ...dayOf(
+        number,
+        [[0, 24 * 60, `i${number}`, 0]],
+        on ? null : "EmptyToday",
+      ),
+      channel: createLineupChannel({
+        id: channelId(`custom:${id}`),
+        defaultNumber: null,
+        numberOverride: number,
+        nameOverride: null,
+        state: on ? "on" : "shelf",
+        source: customSource(rules([Src.genre("drama")], {})),
+        onSinceMs: 5n,
+      }),
+    });
+    const runOf = (days: ReturnType<typeof dayOf>[]) =>
+      ({
+        days,
+        daysAt: () => days,
+        describe: () => null,
+        lineup: { catalogVersion: 12, channels: days.map((d) => d.channel) },
+      }) as unknown as LineupResult;
+    // "f" plays while it is the only custom channel; five that sort before it then lock it.
+    const before = [custom("f", 6, true)];
+    const after = [
+      ...["a", "b", "c", "d", "e"].map((id, i) => custom(id, i + 1, false)),
+      ...before,
+    ];
+    const { source, pending } = fakePlayback();
+    const props = {
+      playback: source,
+      onExit: jest.fn(),
+      kidsLock: null,
+    };
+    mount(source, { ...props, run: runOf(before) });
+    await act(async () => pending[0].answer(TARGET));
+    await act(async () =>
+      mounted?.update(<LiveScreen {...props} run={runOf(after)} />),
+    );
+    expect(source.release).toHaveBeenCalled();
+    expect(JSON.stringify(mounted?.toJSON())).not.toContain("Family Mode");
+  });
+
   it("a custom channel locked without Pro is not opened or flipped to (Fire ProLock, #748)", async () => {
     // Six custom channels: the five with the lowest IDs stay, so "f", on channel 2, is locked.
     const days = ["a", "f", "b", "c", "d", "e"].map((id, i) => ({
@@ -527,6 +572,16 @@ describe("LiveScreen", () => {
       describe: () => null,
       lineup: { catalogVersion: 12, channels: days.map((d) => d.channel) },
     } as unknown as LineupResult;
+    let pressBackKey: () => void = () => undefined;
+    const back = jest
+      .spyOn(BackHandler, "addEventListener")
+      .mockImplementation(((
+        _: unknown,
+        handler: Parameters<typeof BackHandler.addEventListener>[1],
+      ) => {
+        pressBackKey = () => act(() => void handler());
+        return { remove: () => undefined };
+      }) as typeof BackHandler.addEventListener);
     const { source, pending } = fakePlayback();
     // The app passes a lock state even while Family Mode is off.
     mount(source, {
@@ -543,6 +598,14 @@ describe("LiveScreen", () => {
       jest.advanceTimersByTime(SETTLE_MS + 1);
     });
     expect(pending[1].id).toBe("i3");
+    // Nor does the guide list it.
+    pressBackKey();
+    expect(
+      (mockGuideProps?.days ?? []).map(
+        (d) => (d as { channel: { id: { value: string } } }).channel.id.value,
+      ),
+    ).toEqual(["a", "b", "c", "d", "e"].map((id) => `custom:${id}`));
+    back.mockRestore();
   });
 
   it("with only a Pro-locked channel on, it says there are none, not that Family Mode refuses (#748)", () => {
