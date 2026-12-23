@@ -304,9 +304,19 @@ describe("ChannelsRoute copying", () => {
     await act(async () => answer({ kind: "failed" }));
   });
 
-  it("offers no copy from the guide's About sheet", async () => {
-    await openRoute(jest.fn(), jest.fn(), ID.value, false);
-    expect(mockList!.ctx.canCopy).toBe(false);
+  it("copies from the guide's About sheet, over a ground that covers the guide", async () => {
+    const edit = jest.fn((e: LineupEdit) =>
+      Promise.resolve({ kind: "saved", lineup: apply(e) }),
+    );
+    const onDone = jest.fn();
+    await openRoute(edit, onDone, ID.value, false);
+    expect(mockList!.ctx.canCopy).toBe(true);
+    await act(async () => mockList!.onCopy(ID.value));
+    await settle();
+    expect(JSON.stringify(tree!.toJSON())).toContain("backgroundColor");
+    await act(async () => mockNaming!.onSave("Mine"));
+    await settle();
+    expect(onDone).toHaveBeenCalledWith("planned", 700);
   });
 
   it("still closes after the save when an earlier replan was rejected under the name step", async () => {
@@ -393,7 +403,7 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
     collectionNames: { ids: [], get: () => null },
   };
 
-  async function openEdit() {
+  async function openEdit(fromGuide = false, onDone = jest.fn()) {
     const { id, lineup } = made();
     let stored = lineup;
     const edit = jest.fn((e: LineupEdit) => {
@@ -417,7 +427,8 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
           }
           store={null}
           mustStore={true}
-          onDone={jest.fn()}
+          onDone={onDone}
+          about={fromGuide ? id : undefined}
         />,
       );
     });
@@ -558,6 +569,16 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
     const { nameOf } = await openEdit();
     await act(async () => mockSheet!.onDelete());
     expect(nameOf()).toBeUndefined();
+  });
+
+  it("goes back to the guide on deleting the channel its About sheet showed", async () => {
+    const onDone = jest.fn();
+    await openEdit(true, onDone);
+    mockList = null;
+    await act(async () => mockSheet!.onDelete());
+    await act(async () => undefined);
+    expect(mockList).toBeNull();
+    expect(onDone).toHaveBeenCalledWith(expect.anything(), null);
   });
 
   it("stores a new order, and a new seed on Reshuffle while staying", async () => {

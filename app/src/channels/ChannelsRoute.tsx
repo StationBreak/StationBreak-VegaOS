@@ -231,12 +231,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       hidden: hiddenReasons(run.days),
       nowMs: BigInt(Date.now()),
       boundaryMs: run.boundaryMs,
-      // Not from the guide's About sheet: the name step would be drawn over the guide, which stays up behind it.
-      canCopy: run.edit !== undefined && props.about === undefined,
+      canCopy: run.edit !== undefined,
     }),
     // `copying`, `editing`: the list is drawn afresh after the name step, over the lineup as it is now.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [run, opened, copying, editing, props.about],
+    [run, opened, copying, editing],
   );
 
   const onSave = useCallback(
@@ -493,7 +492,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   // A save or a delete of the channel being edited: the list comes back once it is stored.
   const storeEdit = useCallback(
-    (plan: BuildPlan) => {
+    (plan: BuildPlan, deleted = false) => {
       if (editing === null || saving.current) return;
       if (plan.kind === "refused") {
         setCopyProblem(refusalLine(plan.reason));
@@ -501,10 +500,12 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       }
       store(plan.edit, editing.draft.tier, () => {
         saving.current = false;
-        setEditing(null);
+        // The About sheet of a deleted channel has nothing to come back to: the guide does.
+        if (deleted && props.about !== undefined) onClose();
+        else setEditing(null);
       });
     },
-    [editing, store],
+    [editing, store, onClose, props.about],
   );
 
   const onNew = useCallback(() => {
@@ -607,10 +608,15 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       </View>
     );
   }
+  // From the guide's About sheet the guide stays drawn behind this route, so a builder page covers it.
+  const builderGround = [
+    styles.screen,
+    props.about !== undefined && styles.cover,
+  ];
   if (editing !== null) {
     const lineup = () => saved.get(run) ?? run.lineup;
     return (
-      <View style={styles.screen}>
+      <View style={builderGround}>
         <EditChannelScreen
           draft={editing.draft}
           library={run.library}
@@ -620,7 +626,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
                 onSave: (draft: ChannelDraft) =>
                   storeEdit(savePlan(lineup(), editing.id, draft)),
                 onReshuffle,
-                onDelete: () => storeEdit(deletePlan(lineup(), editing.id)),
+                onDelete: () =>
+                  storeEdit(deletePlan(lineup(), editing.id), true),
               }
             : {
                 onSave: (draft: ChannelDraft) =>
@@ -633,7 +640,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   }
   if (copying !== null) {
     return (
-      <View style={styles.screen}>
+      <View style={builderGround}>
         <CopyChannelScreen
           name={copying.draft.name}
           number={copying.draft.number}
@@ -689,5 +696,6 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
     screen: { flex: 1 },
+    cover: { backgroundColor: c.page },
     text: { color: c.textPrimary, fontSize: 32 },
   });
