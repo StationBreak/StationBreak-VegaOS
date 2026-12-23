@@ -1057,6 +1057,17 @@ const AppScreens = ({
     librariesChanged: boolean;
     readonly fetch: () => Promise<void>;
   } | null>(null);
+  // The lineup to show in `run`'s place: the fetch that was kept off the screen, once no replan is still out (they failed, or there
+  // was none) and `run` is still the stored lineup or a replan of it (#778).
+  const heldFor = (run: LineupResult): LineupResult => {
+    const state = behind.current;
+    return state?.held &&
+      state.replans === 0 &&
+      !state.librariesChanged &&
+      state.stale.has(run)
+      ? state.held
+      : run;
+  };
   // The fetch behind a launch from stored data. It stores the new lineup and library itself; here the result only replaces the lineup in
   // use. It never shows an error: offline, or any failure, keeps what plays (only a refused token signs out, as any load does). The swap
   // changes `run` under a live screen that keeps its key, so nothing is retuned: the programme on air plays on from the days it was
@@ -1113,7 +1124,7 @@ const AppScreens = ({
           state.edits === edits &&
           now.kind === "channels" &&
           // Under another panel, only with no edit's replan still out: that one lands there, and a lineup swapped in here would
-          // keep the next fetch off the screen. It is held for a replan that fails.
+          // keep the next fetch off the screen.
           (now.view === "live" ||
             (now.view === "manage" ? edits > 0 : state.replans === 0)) &&
           state.stale.has(now.run)
@@ -1125,7 +1136,8 @@ const AppScreens = ({
           });
           trace("refresh:swapped", undefined, fresh.channels.length);
         } else {
-          if (state.edits === edits && state.replans > 0) state.held = fresh;
+          // Kept off the screen for now: `heldFor` puts it up later.
+          if (state.edits === edits) state.held = fresh;
           trace("refresh:kept");
         }
         setTimeout(() => {
@@ -1453,22 +1465,19 @@ const AppScreens = ({
                       }
                     },
                     () => {
-                      // The last edit still out failed: the fetch held back for it goes up (#778).
-                      const state = behind.current;
-                      const kept = state?.held;
-                      if (!state || !kept || state.replans > 0) return;
-                      state.held = null;
-                      setScreen((now) =>
-                        now.kind === "channels" &&
-                        now.view !== "manage" &&
-                        state.stale.has(now.run)
-                          ? {
+                      // Under Channels it waits for the close (`onDone`), which keeps the screen's own lineup while it is open.
+                      setScreen((now) => {
+                        if (now.kind !== "channels" || now.view === "manage")
+                          return now;
+                        const shown = heldFor(now.run);
+                        return shown === now.run
+                          ? now
+                          : {
                               ...now,
-                              run: kept,
+                              run: shown,
                               liveKey: now.liveKey ?? String(now.run.nowMs),
-                            }
-                          : now,
-                      );
+                            };
+                      });
                     },
                   );
                 }}
@@ -1487,12 +1496,15 @@ const AppScreens = ({
                     }
                     // Nothing new from the screen: what is under it stays, a reset's or a fetch's lineup included.
                     if (now.kind !== "channels") return now;
+                    const shown = heldFor(now.run);
                     const number =
-                      watch === null || now.run === next
+                      watch === null || shown === next
                         ? watch
-                        : renumbered(next, now.run, watch);
+                        : renumbered(next, shown, watch);
                     return {
                       ...now,
+                      run: shown,
+                      liveKey: now.liveKey ?? String(now.run.nowMs),
                       view: "live",
                       ...(number !== null && {
                         startChannel: number,

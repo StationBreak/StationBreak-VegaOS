@@ -3217,6 +3217,51 @@ describe("App launch", () => {
       },
     );
 
+    it.each([
+      ["Back", null],
+      ["Watch", 1],
+    ])(
+      "a replan rejected with Channels open: %s then shows the fetched lineup (#778)",
+      async (_, watch) => {
+        held();
+        mockStored.answer = STORED_RUN;
+        const tree = await mount(<App />);
+        await settle();
+        await act(async () => mockLive.props?.onChannels?.());
+        const { run: opened, onDone } = mockChannels.props!;
+        let reject!: (error: Error) => void;
+        await act(async () =>
+          mockChannels.props?.onReplanning?.(
+            new Promise<unknown>((_resolve, fail) => (reject = fail)),
+          ),
+        );
+        await behind();
+        await fetchSettles(0, { ...FRESH_RUN, lineup: lineupWith(5) });
+        await act(async () => reject(new Error("synthetic")));
+        // The open screen keeps its own lineup.
+        expect(mockChannels.props?.run).toBe(opened);
+        await act(async () => onDone?.(opened, watch));
+        expect(mockLive.props?.run?.nowMs).toBe(FRESH_RUN.nowMs);
+        expect(mockLive.props?.startChannel).toBe(watch === null ? null : 5);
+        act(() => tree.unmount());
+      },
+    );
+
+    it("a fetch that settles under Channels with nothing changed is up when it closes (#783)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await act(async () => mockLive.props?.onChannels?.());
+      const { run: opened, onDone } = mockChannels.props!;
+      await behind();
+      await fetchSettles(0, FRESH_RUN);
+      await act(async () => onDone?.(opened, null));
+      expect(mockLive.props?.run).toBe(FRESH_RUN);
+      expect(mockLive.mounts).toBe(1);
+      act(() => tree.unmount());
+    });
+
     // An edit still planning, then the Libraries panel, then the fetch behind the launch settles under it.
     const editThenLibraries = async () => {
       held();
