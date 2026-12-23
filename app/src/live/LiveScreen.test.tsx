@@ -228,11 +228,13 @@ const mockControllers: {
   dropPosition: jest.Mock;
   dropEngine: jest.Mock;
   positionMs: jest.Mock;
+  seek: jest.Mock;
   // What the screen gave the controller; a test raises the player's failure through `deps.onError`.
   deps: {
     onError: (kind: string, httpStatus?: number) => void;
     onAudioFocus: (event: string) => void;
     onPlaying: () => void;
+    onSeeked: () => void;
     onLandingMiss: () => void;
     onFirstPosition?: (positionMs: number) => void;
     aliveMs?: number;
@@ -246,6 +248,8 @@ jest.mock("./player/playerController", () => ({
     pause = jest.fn();
     resume = jest.fn();
     positionMs = jest.fn(() => null);
+    // False unless a test says otherwise: a seek is then a new describe.
+    seek = jest.fn(() => false);
     dropPosition = jest.fn();
     attachSurface = jest.fn();
     detachSurface = jest.fn();
@@ -255,6 +259,7 @@ jest.mock("./player/playerController", () => ({
       onError: (kind: string, httpStatus?: number) => void;
       onAudioFocus: (event: string) => void;
       onPlaying: () => void;
+      onSeeked: () => void;
       onLandingMiss: () => void;
       onFirstPosition?: (positionMs: number) => void;
       aliveMs?: number;
@@ -263,6 +268,7 @@ jest.mock("./player/playerController", () => ({
       onError: (kind: string, httpStatus?: number) => void;
       onAudioFocus: (event: string) => void;
       onPlaying: () => void;
+      onSeeked: () => void;
       onLandingMiss: () => void;
       onFirstPosition?: (positionMs: number) => void;
       aliveMs?: number;
@@ -6594,32 +6600,68 @@ describe("LiveScreen", () => {
       ).toEqual([]);
     });
 
-    it("a seek made while paused reports the resume too, since the new player plays", async () => {
+    it("a seek made while paused stays paused when it takes a new player: it is paused as its picture plays", async () => {
       const s = spies();
       const { pending } = await playing();
       press("playpause");
       await rewind(pending);
       await act(async () => pending[1].answer(NEXT_TARGET));
+      const pauses = controller().pause.mock.calls.length;
       act(() => controller().deps.onPlaying());
-      expect(s.unpaused).toHaveBeenCalledTimes(1);
+      expect(controller().pause).toHaveBeenCalledTimes(pauses + 1);
+      expect(s.unpaused).not.toHaveBeenCalled();
       expect(s.seeked).toHaveBeenCalledTimes(1);
-      expect(s.unpaused.mock.invocationCallOrder[0]).toBeLessThan(
-        s.seeked.mock.invocationCallOrder[0],
-      );
     });
 
-    it("a pause pressed while the seek is still loading is also over when its picture plays", async () => {
+    it("a pause pressed while the seek is still loading holds its picture too", async () => {
       const s = spies();
       const { pending } = await playing();
       await rewind(pending);
       press("playpause");
       await act(async () => pending[1].answer(NEXT_TARGET));
+      const pauses = controller().pause.mock.calls.length;
       act(() => controller().deps.onPlaying());
-      expect(s.paused).toHaveBeenCalledTimes(1);
-      expect(s.unpaused).toHaveBeenCalledTimes(1);
-      expect(s.unpaused.mock.invocationCallOrder[0]).toBeLessThan(
-        s.seeked.mock.invocationCallOrder[0],
-      );
+      expect(controller().pause).toHaveBeenCalledTimes(pauses + 1);
+      expect(s.unpaused).not.toHaveBeenCalled();
+    });
+
+    it("a seek the player can make in place describes nothing, shows no stand-by card and lands on seeked (#486)", async () => {
+      const s = spies();
+      const { pending } = await playing();
+      controller().seek.mockReturnValue(true);
+      const drawn = JSON.stringify(mounted?.toJSON());
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(controller().seek).toHaveBeenCalledTimes(1);
+      expect(pending).toHaveLength(1);
+      expect(controller().dropPosition).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(mounted?.toJSON())).not.toContain("Tuning");
+      expect(drawn).not.toContain("Tuning");
+      expect(s.seeking).toHaveBeenCalledTimes(1);
+      expect(s.seeked).not.toHaveBeenCalled();
+      act(() => controller().deps.onSeeked());
+      expect(s.seeked).toHaveBeenCalledWith(controller().seek.mock.calls[0][0]);
+      // Once: a later seeked is not another landing.
+      act(() => controller().deps.onSeeked());
+      expect(s.seeked).toHaveBeenCalledTimes(1);
+    });
+
+    it("a paused picture stepped back in place stays paused (#486)", async () => {
+      const s = spies();
+      const { pending } = await playing();
+      controller().seek.mockReturnValue(true);
+      press("playpause");
+      const resumes = controller().resume.mock.calls.length;
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      act(() => controller().deps.onSeeked());
+      expect(pending).toHaveLength(1);
+      expect(controller().resume.mock.calls.length).toBe(resumes);
+      expect(s.unpaused).not.toHaveBeenCalled();
     });
 
     it("the old player playing again while the seek's describe is in flight is not the landing", async () => {
@@ -7759,7 +7801,7 @@ describe("LiveScreen", () => {
         expect(seeked).toHaveBeenCalledWith(toMs);
       });
 
-      it("a choice made while paused plays from the new describe and reports the resume, as a seek does", async () => {
+      it("a choice made while paused stays paused on the new describe, as a seek does", async () => {
         const unpaused = jest.spyOn(LiveReporting.prototype, "unpaused");
         const { source, pending } = choosable("applied");
         mountChoosing(source);
@@ -7775,8 +7817,10 @@ describe("LiveScreen", () => {
           chooserRef.current?.choose(CHOICE);
         });
         await act(async () => pending[1].answer(NEXT_TARGET));
+        const pauses = controller().pause.mock.calls.length;
         act(() => controller().deps.onPlaying());
-        expect(unpaused).toHaveBeenCalledTimes(1);
+        expect(controller().pause).toHaveBeenCalledTimes(pauses + 1);
+        expect(unpaused).not.toHaveBeenCalled();
       });
     });
   });

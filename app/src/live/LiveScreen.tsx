@@ -538,6 +538,8 @@ export function LiveScreen(props: LiveScreenProps) {
   // A seek the transport made that has not landed yet: where it was aimed. Reported to the reporter when the new picture
   // plays (#87).
   const pendingSeek = useRef<number | null>(null);
+  // A seek in place changes no status: this draws the strip again when it lands, so its spinner goes.
+  const [, setSeeksLanded] = useState(0);
   // The tune of a track switch's describe: it seeks to the place the viewer is at, which is not the viewer's seek (Fire retunes there).
   const switchToken = useRef(0);
   // The token of the tune that started the player now playing: a player's failure is the current tune's only while it still
@@ -776,6 +778,13 @@ export function LiveScreen(props: LiveScreenProps) {
           }
         : undefined,
       onEnded: () => endedRef.current(),
+      onSeeked: () => {
+        const seek = pendingSeek.current;
+        if (seek === null || playerToken.current !== tuneToken.current) return;
+        pendingSeek.current = null;
+        reporting.current?.seeked(seek);
+        setSeeksLanded((n) => n + 1);
+      },
       onPlaying: () => {
         // One-way: a picture did play, whichever player it was (unlike the status below, which is the current tune's).
         setHasPlayed(true);
@@ -795,8 +804,12 @@ export function LiveScreen(props: LiveScreenProps) {
           if (switchToken.current === tuneToken.current) {
             transport.current?.show(vnow());
           }
-          if (transport.current?.paused === true) reporting.current?.unpaused();
           reporting.current?.seeked(seek);
+          // A new player plays at once: one for a paused viewer is held paused, as Fire holds it.
+          if (transport.current?.paused === true) {
+            controller.current?.pause();
+            reporting.current?.paused(seek);
+          }
         }
         // Only the current tune's player says the picture is up: a stale one (an old player still current while a describe
         // is in flight, a released one) must not clear "Tuning...".
@@ -1635,6 +1648,26 @@ export function LiveScreen(props: LiveScreenProps) {
           case "seek": {
             const air = onAirNow.current;
             if (air === null) break;
+            // In the same player where its stream is this item's and playing (Fire `play.control.seekTo`): no stand-by card, and
+            // a paused picture stays paused. Read before the player moves, for the ledger.
+            const was = attempt.current;
+            const fromMs = controller.current?.positionMs() ?? null;
+            if (
+              was !== null &&
+              was.token === tuneToken.current &&
+              playerToken.current === was.token &&
+              was.air.itemId === air.itemId &&
+              airAllowed(air) &&
+              controller.current?.seek(action.toMs) === true
+            ) {
+              reporting.current?.seeking(fromMs, action.toMs);
+              pendingSeek.current = action.toMs;
+              // A fallback of this stream starts where the viewer now is.
+              attempt.current = { ...was, offsetMs: action.toMs };
+              driftTraced.current = was.token;
+              bannerAtPlay.current = null;
+              break;
+            }
             const token = ++tuneToken.current;
             // A seek on a stand-in keeps the fill-in: its piece is the one now being tuned.
             if (fill.current?.token === token - 1) fill.current.token = token;
@@ -1642,10 +1675,7 @@ export function LiveScreen(props: LiveScreenProps) {
             driftTraced.current = token;
             // A seek is the viewer's: its picture is not the block's first, so no banner for the block's start.
             bannerAtPlay.current = null;
-            reporting.current?.seeking(
-              controller.current?.positionMs() ?? null,
-              action.toMs,
-            );
+            reporting.current?.seeking(fromMs, action.toMs);
             pendingSeek.current = action.toMs;
             startAt(air, action.toMs, token);
             break;
@@ -1677,7 +1707,7 @@ export function LiveScreen(props: LiveScreenProps) {
       );
       setTransportLine(line ?? "");
     },
-    [startAt, refreshDays, vnow],
+    [startAt, airAllowed, refreshDays, vnow],
   );
 
   // A picker row chosen (#88): the source applies it to the programme on air and the stream is described again at the

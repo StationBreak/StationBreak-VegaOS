@@ -119,6 +119,8 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
     readonly claim: () => boolean;
   };
   readonly onPlaying?: () => void;
+  /** A `seek` of the current tune is done: the player's `seeked` event. Optional. */
+  readonly onSeeked?: () => void;
   /**
    * The first picture of a tune played, but not within the check's tolerance of where it was asked to start (Fire's SeekCheck,
    * 2 s): a position later than that. Deliberately one-sided: a position below the start by more than the tolerance is hidden
@@ -264,6 +266,10 @@ export class PlayerController<P extends PlayerLike> {
   private playTimeout: ReturnType<typeof setTimeout> | null = null;
   // The current tune's stall timer, for `resume` to arm; null between tunes.
   private armResumeStall: (() => void) | null = null;
+  // The current tune's seek timer, for `seek` to arm; null until the tune has played, and between tunes.
+  private armSeekStall: (() => void) | null = null;
+  // Whether a `seek` is out: its `seeked` is the one to report (the engine's own seek at the load is not).
+  private seeking = false;
   // Debug builds only: the alive trace's timer, while a tune is loaded.
   private aliveTimer: ReturnType<typeof setInterval> | null = null;
   // Debug builds only: the first-frame poll and its repeated reports, while a tune is loaded.
@@ -454,6 +460,34 @@ export class PlayerController<P extends PlayerLike> {
   }
 
   /**
+   * Seeks the current tune in place, as Fire seeks its one player: the picture holds meanwhile and a paused player stays
+   * paused. `onSeeked` says when it is there; a seek that shows nothing within the play timeout is a failed play. False when
+   * there is no playing tune to seek (none has played yet, it failed or ended, or a new one is being asked for): the caller
+   * then tunes anew.
+   */
+  seek(toMs: number): boolean {
+    const player = this.current;
+    if (player === null || this.armSeekStall === null) return false;
+    if (!this.placed || this.playerFailed) return false;
+    if ((player as { ended?: unknown }).ended === true) return false;
+    const from = this.startMs;
+    // Before the move: a position below the start is hidden (`readPosition`), and a step back goes below it.
+    this.startMs = toMs;
+    this.seeking = true;
+    try {
+      player.currentTime = toMs / 1000;
+    } catch (e) {
+      trace("play:seekthrew", errorClass(e));
+      this.startMs = from;
+      this.seeking = false;
+      return false;
+    }
+    trace("play:seek", undefined, Math.round(toMs));
+    this.armSeekStall();
+    return true;
+  }
+
+  /**
    * The current player's position stops counting: a seek or a tune is being described, and the old player, still current
    * until the new one starts, keeps playing and reporting a position that is no longer the viewer's. Without this, a
    * step pressed while the describe is in flight stepped from that stale position, not from the seek's target (#125). The
@@ -619,6 +653,8 @@ export class PlayerController<P extends PlayerLike> {
     if (this.playTimeout !== null) clearTimeout(this.playTimeout);
     this.playTimeout = null;
     this.armResumeStall = null;
+    this.armSeekStall = null;
+    this.seeking = false;
     if (this.aliveTimer !== null) clearInterval(this.aliveTimer);
     this.aliveTimer = null;
     this.clearFrameTimers();
@@ -921,6 +957,11 @@ export class PlayerController<P extends PlayerLike> {
     // Fire's seek timer: the element's own seek after the first picture (a viewer's seek is a new tune) shows a picture within the play
     // timeout, or the play fails. Its end, "seeked" or "playing", stops it.
     onAny("seeking", () => armStall(true));
+    onAny("seeked", () => {
+      if (!this.seeking || stale()) return;
+      this.seeking = false;
+      this.deps.onSeeked?.();
+    });
     for (const type of ["pause", "seeked", "ended"])
       onAny(type, stopStallTimer);
     onAny("ended", () => {
@@ -1000,6 +1041,7 @@ export class PlayerController<P extends PlayerLike> {
     }
     const onPlaying = (): void => {
       playing = true;
+      if (!stale()) this.armSeekStall = () => armStall(true);
       if (this.watchdog !== null) clearTimeout(this.watchdog);
       this.watchdog = null;
       if (this.playTimeout !== null) clearTimeout(this.playTimeout);

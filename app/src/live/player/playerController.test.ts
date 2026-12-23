@@ -168,6 +168,7 @@ function setup(
   const statuses: (number | undefined)[] = [];
   const focus: string[] = [];
   let plays = 0;
+  let seeks = 0;
   let misses = 0;
   const landed: number[] = [];
   let engineThrows = false;
@@ -212,6 +213,9 @@ function setup(
     onPlaying: () => {
       plays += 1;
       if (options.playingThrows === true) throw new Error("synthetic");
+    },
+    onSeeked: () => {
+      seeks += 1;
     },
     onLandingMiss: () => {
       misses += 1;
@@ -260,6 +264,7 @@ function setup(
     focus,
     plays: () => plays,
     misses: () => misses,
+    seeks: () => seeks,
     landed,
     failNextLoads: (failure: EngineFailure | null) => {
       config.loadResult = failure;
@@ -1863,8 +1868,47 @@ describe("the first tune of the process waits longer for its first picture (Fire
     await t.controller.stop();
   });
 
-  // Fire's seek timer (Seeking starts 20 s, SeekDone or Playing stops it). A Vega seek by the viewer is a new tune (20 s above); this is
-  // the element's own seek after the first picture, which has no new tune.
+  // Fire seeks its one player (BehindPlay `seekTo`); so does `seek`, on a tune that has played (#486).
+  it("seek moves the playing tune's player in place, plays nothing and reports seeked once", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target(60_000));
+    await tick(1_000);
+    // Nothing has played yet: there is nothing to seek.
+    expect(t.controller.seek(30_000)).toBe(false);
+    t.players[0].emit("playing");
+    // The engine's own seek at the load is not the viewer's.
+    t.players[0].emit("seeked");
+    expect(t.seeks()).toBe(0);
+    const plays = t.players[0].plays;
+    expect(t.controller.seek(30_000)).toBe(true);
+    expect(t.players[0].currentTime).toBe(30);
+    // Below where the tune started, and still the viewer's position.
+    expect(t.controller.positionMs()).toBe(30_000);
+    expect(t.players[0].plays).toBe(plays);
+    expect(t.engines).toHaveLength(1);
+    t.players[0].emit("seeked");
+    t.players[0].emit("seeked");
+    expect(t.seeks()).toBe(1);
+    await tick(30_000);
+    expect(t.errors).toEqual([]);
+    await t.controller.stop();
+    expect(t.controller.seek(10_000)).toBe(false);
+  });
+
+  it("a seek in place that never lands fails as a player error after 20 s", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.players[0].emit("playing");
+    t.controller.seek(30_000);
+    await tick(19_900);
+    expect(t.errors).toEqual([]);
+    await tick(200);
+    expect(t.errors).toEqual(["player"]);
+    await t.controller.stop();
+  });
+
+  // The element's own seek after the first picture, armed by its `seeking` event.
   it("a seek of the element that shows no picture in 20 s fails as a player error, not before", async () => {
     const t = setup({ playTimeoutMs: 20_000 });
     t.controller.start(t.target());
