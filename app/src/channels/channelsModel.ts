@@ -106,6 +106,8 @@ export type Effect =
       readonly edit: ChannelEdit;
     }
   | { readonly kind: "watch"; readonly channelId: string }
+  /** Up or Down past the sheet's actions scrolls what is above them (Fire `scrollSheet`). */
+  | { readonly kind: "scrollSheet"; readonly down: boolean }
   | { readonly kind: "close" }
   | { readonly kind: "reset" }
   | { readonly kind: "copy"; readonly channelId: string }
@@ -819,6 +821,13 @@ function sheetKey(
   ctx: ChannelsContext,
 ): KeyOutcome {
   if (key === "back") return leaveSheet(screen);
+  const last = panelChoices(screen).length - 1;
+  if (
+    (key === "up" && screen.choice === 0) ||
+    (key === "down" && screen.choice === last)
+  ) {
+    return unchanged(screen, [{ kind: "scrollSheet", down: key === "down" }]);
+  }
   return choicesKey(screen, key, ctx);
 }
 

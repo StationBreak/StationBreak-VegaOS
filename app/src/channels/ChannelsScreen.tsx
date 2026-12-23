@@ -2,7 +2,7 @@
 
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import { addBackListener, unlessOpening } from "../stan/openingGate";
-import type { ChannelEdit } from "@stationbreak/core";
+import type { ChannelDay, ChannelEdit } from "@stationbreak/core";
 import React, {
   useCallback,
   useEffect,
@@ -44,6 +44,7 @@ import {
 } from "./channelsModel";
 import { ChannelPropertiesSheet } from "./ChannelPropertiesSheet";
 import { formatClock } from "../guide/guideDetails";
+import type { Describe } from "../guide/holdings";
 import { useOkRepeat } from "../guide/okRepeat";
 import { dpUnit } from "../layout/designScale";
 import { useGuideColors } from "../layout/GuideThemeContext";
@@ -93,6 +94,9 @@ export interface ChannelsScreenProps {
   readonly onSelectRow?: () => void;
   /** Open on this channel's properties sheet alone, over what is behind (the guide's About). */
   readonly about?: string | null;
+  /** Today's days and the programmes' names, for the sheet's "What it holds" and the names of its sources. */
+  readonly days?: () => readonly ChannelDay[];
+  readonly describe?: Describe;
 }
 
 const DESIGN_WIDTH = 1920;
@@ -604,6 +608,22 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const latest = useRef(screen);
   latest.current = screen;
 
+  // Found once per channel asked about: the days may have to be built.
+  const daysRef = useRef(props.days);
+  daysRef.current = props.days;
+  // Only a channel that is on has a day to tell of (Fire: no holdings for one that is off).
+  const dayOf =
+    screen.rows[screen.rowIndex.get(screen.about ?? "") ?? -1]?.group === "on"
+      ? screen.about
+      : null;
+  const sheetDay = useMemo(
+    () =>
+      dayOf === null
+        ? undefined
+        : daysRef.current?.().find((d) => d.channel.id.value === dayOf),
+    [dayOf],
+  );
+  const sheetScroll = useRef<((down: boolean) => void) | null>(null);
   const press = useCallback(
     (key: ChannelKey) => {
       if (choosing && key !== "back") return;
@@ -617,7 +637,9 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         else if (effect.kind === "reset") onReset();
         else if (effect.kind === "household") onHousehold(effect.on);
         else if (effect.kind === "watch") onWatch(effect.channelId);
-        else if (effect.kind === "copy") onCopy?.(effect.channelId);
+        else if (effect.kind === "scrollSheet") {
+          sheetScroll.current?.(effect.down);
+        } else if (effect.kind === "copy") onCopy?.(effect.channelId);
         else onClose();
       }
     },
@@ -732,6 +754,9 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         <ChannelPropertiesSheet
           screen={screen}
           planned={ctx.lineup}
+          day={sheetDay}
+          describe={props.describe}
+          scroll={sheetScroll}
           notes={[readOnly, props.notice, screen.message]}
           s={s}
           choiceStyle={(focused) => focusStyle(palette, s, focused, 6)}

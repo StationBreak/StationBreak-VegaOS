@@ -20,6 +20,8 @@ let mockScreen: {
   notice?: string | null;
   readOnly?: string | null;
   about?: string | null;
+  days?: () => unknown;
+  describe?: unknown;
   ctx?: { lineup: unknown };
 } | null = null;
 jest.mock("./ChannelsScreen", () => ({
@@ -39,13 +41,16 @@ jest.mock("./replanned", () => ({
 }));
 
 const RUN = {
+  describe: () => null,
+  // A day that ended long ago, and the one the run builds in its place.
+  daysAt: () => [{ hidden: null, epochStartMs: 0n, epochEndMs: 1n << 62n }],
   lineup: {
     channels: [
       { id: { value: "starter:example-one" }, state: "on" },
       { id: { value: "starter:example-off" }, state: "userHidden" },
     ],
   },
-  days: [],
+  days: [{ hidden: null, epochStartMs: 0n, epochEndMs: 1n }],
   boundaryMs: 0n,
 } as unknown as LineupResult;
 const ON: ViewerChoices = [
@@ -271,6 +276,9 @@ describe("ChannelsRoute from the guide", () => {
       await jest.advanceTimersByTimeAsync(0);
     });
     expect(screen()?.about).toBe("starter:example-one");
+    // What it holds needs the days and the names.
+    expect(screen()?.days?.()).toEqual(RUN.daysAt(0n));
+    expect(screen()?.describe).toBe(RUN.describe);
   });
 });
 

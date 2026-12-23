@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { channelId } from "@stationbreak/core";
+import { ScrollView } from "react-native";
 import React from "react";
 import { act, create } from "react-test-renderer";
 import * as quietGate from "../input/quietGate";
@@ -29,6 +31,15 @@ const RUN = runEngine({
   nowMs: BigInt(Date.UTC(2026, 10, 12, 20, 0, 0)),
   offsetMinutes: 0,
   clock: () => 0,
+});
+const describeAny = () => ({
+  title: "A synthetic title",
+  seriesName: "A synthetic title",
+  kind: "Movie" as const,
+  seasonNumber: null,
+  episodeNumber: null,
+  productionYear: null,
+  runtimeMs: null,
 });
 const NOW_MS = BigInt(Date.UTC(2026, 10, 12, 20, 0, 0));
 const CTX = {
@@ -118,6 +129,9 @@ describe("ChannelPropertiesSheet", () => {
             notes={["A synthetic refusal"]}
             s={(px) => px}
             choiceStyle={() => ({})}
+            day={undefined}
+            describe={undefined}
+            scroll={{ current: null }}
           />,
           null,
         ),
@@ -156,6 +170,9 @@ describe("a channel switched on since the screen opened", () => {
             notes={[]}
             s={(px) => px}
             choiceStyle={() => ({})}
+            day={undefined}
+            describe={undefined}
+            scroll={{ current: null }}
           />,
           null,
         ),
@@ -209,6 +226,8 @@ describe("the sheet opened from the guide", () => {
     onWatch: () => void,
     about = openChannels(CTX, []).rows[0].id,
     fit: "edge" | null = null,
+    live = false,
+    days = () => RUN.days,
   ) {
     let tree!: ReturnType<typeof create>;
     await act(async () => {
@@ -218,6 +237,8 @@ describe("the sheet opened from the guide", () => {
             ctx={CTX}
             choices={[]}
             about={about}
+            days={live ? days : undefined}
+            describe={live ? describeAny : undefined}
             onSave={jest.fn()}
             onReset={jest.fn()}
             onHousehold={jest.fn()}
@@ -318,6 +339,106 @@ describe("the sheet opened from the guide", () => {
     // The row's panel is up, its first choice (Watch) not taken.
     expect(texts).toContain("Watch");
     expect(onWatch).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it("shows the blocks once read", async () => {
+    const starter = openChannels(CTX, []).rows.find((r) =>
+      r.id.startsWith("starter:"),
+    )!;
+    const tree = await open(jest.fn(), jest.fn(), starter.id);
+    await act(async () => undefined);
+    const texts = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    expect(texts).toContain("WHAT IT PLAYS");
+    expect(texts).toContain("HOW IT RUNS");
+    expect(texts).toContain("Matching code");
+    act(() => tree.unmount());
+  });
+
+  it("scrolls the blocks on Up and Down past the actions, within what there is", async () => {
+    const scrollTo = jest
+      .spyOn(ScrollView.prototype, "scrollTo")
+      .mockImplementation(() => undefined);
+    const tree = await open(jest.fn(), jest.fn());
+    const view = tree.root.findByType(ScrollView);
+    act(() => {
+      view.props.onLayout({ nativeEvent: { layout: { height: 100 } } });
+      view.props.onContentSizeChange(0, 130);
+    });
+    send("up");
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: true });
+    for (let i = 0; i < 9; i++) send("down");
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 30, animated: true });
+    act(() => tree.unmount());
+    scrollTo.mockRestore();
+  });
+
+  it("says a channel that cannot be read cannot be read, not that it is the leftovers", async () => {
+    const id = openChannels(CTX, []).rows[0].id;
+    const lineup = {
+      ...CTX.lineup,
+      channels: CTX.lineup.channels.map((c) =>
+        c.id.value === id
+          ? { ...c, source: { kind: "unusable" as const, rawJson: "{}" } }
+          : c,
+      ),
+    };
+    const screen = openChannels({ ...CTX, lineup }, [], false, id);
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(
+        withTheme(
+          <ChannelPropertiesSheet
+            screen={screen}
+            planned={lineup}
+            notes={[]}
+            s={(px) => px}
+            choiceStyle={() => ({})}
+            day={undefined}
+            describe={undefined}
+            scroll={{ current: null }}
+          />,
+          null,
+        ),
+      );
+    });
+    const texts = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    expect(texts).toContain("Can't be read");
+    expect(texts.join()).not.toContain("Plays what has no channel");
+    act(() => tree.unmount());
+  });
+
+  it("is handed the days and names for What it holds", async () => {
+    const id = RUN.days.find((d) => d.hidden === null && d.pool.length > 0)!
+      .channel.id.value;
+    const tree = await open(jest.fn(), jest.fn(), id, null, true);
+    await act(async () => undefined);
+    const texts = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    expect(texts).toContain("WHAT IT HOLDS");
+    expect(texts.join()).toContain("A synthetic title");
+    act(() => tree.unmount());
+  });
+
+  it("tells no holdings of a channel that is off", async () => {
+    const off = openChannels(CTX, []).rows.find((r) => r.group !== "on")!.id;
+    const day = RUN.days.find((d) => d.hidden === null && d.pool.length > 0)!;
+    // Handed a day under its own ID, as one built before it was switched off.
+    const days = () => [
+      { ...day, channel: { ...day.channel, id: channelId(off) } },
+    ];
+    const tree = await open(jest.fn(), jest.fn(), off, null, true, days);
+    await act(async () => undefined);
+    const texts = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    expect(texts).toContain("WHAT IT PLAYS");
+    expect(texts).not.toContain("WHAT IT HOLDS");
     act(() => tree.unmount());
   });
 });

@@ -17,6 +17,7 @@ import React, {
 import { StyleSheet, View } from "react-native";
 import { Text } from "../layout/Text";
 import type { LineupResult } from "../data/lineupSource";
+import { currentDays } from "../data/liveDays";
 import { hiddenReasons } from "../data/plan";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import type { GuideColors } from "../layout/guideTheme";
@@ -474,6 +475,9 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     <View style={styles.screen}>
       <ChannelsScreen
         ctx={ctx}
+        // Read as the sheet opens: a run kept past its day's end holds that day still.
+        days={() => currentDays(run.days, run.daysAt, Date.now())}
+        describe={run.describe}
         choices={opened}
         choosing={choosing}
         onSave={onSave}
