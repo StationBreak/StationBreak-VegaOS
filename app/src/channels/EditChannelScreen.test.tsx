@@ -8,6 +8,8 @@ import { draftProblem, type ChannelDraft } from "@stationbreak/core";
 import { SetupButton } from "../setup/SetupFrame";
 import { EditChannelScreen } from "./EditChannelScreen";
 import { SourcesScreen } from "./SourcesScreen";
+import { NarrowScreen } from "./NarrowScreen";
+jest.mock("./NarrowScreen", () => ({ NarrowScreen: () => null }));
 
 let mockBack: (() => boolean) | null = null;
 jest.mock("../stan/openingGate", () => ({
@@ -196,6 +198,37 @@ describe("the edit sheet", () => {
     expect(calls.onSave.mock.calls[0][0].sources).toEqual([
       UNCAPPED.sources[0],
     ]);
+  });
+
+  it("keeps what Only include and Leave out set, and saves both", () => {
+    const calls = { onSave: jest.fn(), onBack: jest.fn() };
+    act(() => {
+      tree = create(
+        <EditChannelScreen
+          draft={DRAFT}
+          library={{} as never}
+          message={null}
+          {...calls}
+        />,
+      );
+    });
+    press("Only include: Everything");
+    const narrow = tree!.root.findByType(NarrowScreen);
+    const filters = { ...DRAFT.filters, yearFrom: 1980, yearTo: 1989 };
+    act(() => narrow.props.onChange(filters));
+    act(() => void mockBack!());
+    expect(labels()).toContain("Only include: 1980 to 1989");
+    press("Leave out: Nothing");
+    const page = tree!.root.findByType(SourcesScreen);
+    act(() => page.props.onChange([UNCAPPED.sources[0]]));
+    act(() => page.props.onDone());
+    expect(labels()).toContain("Leave out: Western");
+    press("Save and watch");
+    expect(calls.onSave.mock.calls[0][0]).toMatchObject({
+      filters,
+      leaveOut: [UNCAPPED.sources[0]],
+      sources: DRAFT.sources,
+    });
   });
 
   it("asks before Delete; Cancel and Back keep the channel", () => {
