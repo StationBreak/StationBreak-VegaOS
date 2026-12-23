@@ -46,6 +46,9 @@ jest.mock("../kids/pbkdfPort", () => ({
 let mockList: {
   onCopy: (id: string) => void;
   onClose: () => void;
+  onHousehold: (on: boolean) => void;
+  onWatch: (id: string) => void;
+  ctx: ChannelsContext;
   focus: string | null;
 } | null = null;
 jest.mock("./ChannelsScreen", () => ({
@@ -67,9 +70,12 @@ jest.mock("./CopyChannelScreen", () => ({
     return null;
   },
 }));
+const mockReplanned = jest.fn((): Promise<unknown> =>
+  Promise.resolve("planned"),
+);
 jest.mock("./replanned", () => ({
   numberOfChannel: () => 700,
-  replanned: () => Promise.resolve("planned"),
+  replanned: () => mockReplanned(),
 }));
 
 const SERVER = canonicalId("0".repeat(32));
@@ -213,7 +219,12 @@ describe("ChannelsRoute copying", () => {
   afterEach(() => act(() => tree?.unmount()));
   const settle = () => act(async () => undefined);
 
-  async function openRoute(edit: jest.Mock, onDone = jest.fn()) {
+  async function openRoute(
+    edit: jest.Mock,
+    onDone = jest.fn(),
+    about?: string,
+    copy = true,
+  ) {
     mockList = null;
     mockNaming = null;
     const run = {
@@ -229,10 +240,11 @@ describe("ChannelsRoute copying", () => {
           store={null}
           mustStore={true}
           onDone={onDone}
+          about={about}
         />,
       );
     });
-    await act(async () => mockList!.onCopy(ID.value));
+    if (copy) await act(async () => mockList!.onCopy(ID.value));
     await settle();
   }
 
@@ -258,16 +270,49 @@ describe("ChannelsRoute copying", () => {
     expect(mockNaming!.problem).toBe("Give the channel a name.");
     await act(async () => mockNaming!.onSave("x".repeat(101)));
     expect(mockNaming!.problem).toBe("That name is too long.");
-    let answer: (outcome: unknown) => void = () => undefined;
-    edit.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    let answer: (outcome: { kind: string }) => void = () => undefined;
+    edit.mockImplementation(
+      () => new Promise<{ kind: string }>((resolve) => (answer = resolve)),
+    );
     await act(async () => mockNaming!.onSave("Mine"));
     expect(mockNaming!.problem).toBe("Saving…");
     await act(async () => answer({ kind: "failed" }));
   });
 
+  it("offers no copy from the guide's About sheet", async () => {
+    await openRoute(jest.fn(), jest.fn(), ID.value, false);
+    expect(mockList!.ctx.canCopy).toBe(false);
+  });
+
+  it("still closes after the save when an earlier replan was rejected under the name step", async () => {
+    let reject: (error: Error) => void = () => undefined;
+    mockReplanned.mockImplementationOnce(
+      () => new Promise((_resolve, no) => (reject = no)),
+    );
+    const edit = jest.fn((e: LineupEdit) =>
+      Promise.resolve({ kind: "saved", lineup: apply(e) }),
+    );
+    const onDone = jest.fn();
+    await openRoute(edit, onDone, undefined, false);
+    // The switch alone, then Watch: the close waits for this replan while a copy is opened.
+    await act(async () => {
+      mockList!.onHousehold(true);
+      mockList!.onWatch(ID.value);
+      mockList!.onClose();
+    });
+    await act(async () => mockList!.onCopy(ID.value));
+    await settle();
+    await act(async () => reject(new Error("synthetic")));
+    await act(async () => mockNaming!.onSave("Mine"));
+    await settle();
+    expect(onDone).toHaveBeenCalledWith("planned", 700);
+  });
+
   it("does not leave the name step while it saves", async () => {
-    let answer: (outcome: unknown) => void = () => undefined;
-    const edit = jest.fn(() => new Promise((resolve) => (answer = resolve)));
+    let answer: (outcome: { kind: string }) => void = () => undefined;
+    const edit = jest.fn(
+      () => new Promise<{ kind: string }>((resolve) => (answer = resolve)),
+    );
     await openRoute(edit);
     await act(async () => mockNaming!.onSave("Mine"));
     mockList = null;

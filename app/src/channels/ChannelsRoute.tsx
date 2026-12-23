@@ -29,7 +29,11 @@ import {
   type ChannelCopy,
 } from "./channelCopy";
 import { CopyChannelScreen } from "./CopyChannelScreen";
-import { failedText, type ChannelsContext } from "./channelsModel";
+import {
+  failedText,
+  noNumberText,
+  type ChannelsContext,
+} from "./channelsModel";
 import { numberOfChannel, replanned } from "./replanned";
 import type { ViewerChoices } from "./viewerChoices";
 import {
@@ -78,7 +82,7 @@ const NO_CHOICES: ViewerChoices = [];
 const noNumberLine = (tier: ChannelCopy["draft"]["tier"]) =>
   tier === "tots"
     ? "No free Tots number; free one up in Channels"
-    : "There is no free number for this channel.";
+    : noNumberText();
 
 // `lineup` showing the switch as last turned over `run`, when the stored lineup is what a screen edits.
 function withSwitch(lineup: Lineup, run: LineupResult): Lineup {
