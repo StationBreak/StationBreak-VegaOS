@@ -323,6 +323,20 @@ test.each(["-9223372036854775809", "-0", "-01", "- 1"])(
   },
 );
 
+test("a starter's rules and previous rules with a signed seed are both repaired", () => {
+  const t = `{"formatVersion":1,"seed":"-2","sources":[{"type":"genre","name":"Comedy"}],"timing":{"broadcastDay":{"utcOffsetMinutes":0}}}`;
+  const file = withChannel(tree(), 0, (c) =>
+    withSource(c, { rules: t, previousRules: t, rulesFromMs: 1 }),
+  );
+  const source = loadedOf(decode(file)).lineup.channels[0]?.source;
+  expect(source?.kind === "starter" && source.rules.seed).toBe(
+    18446744073709551614n,
+  );
+  expect(source?.kind === "starter" && source.previousRules?.seed).toBe(
+    18446744073709551614n,
+  );
+});
+
 test("checkChannelRules refuses a seed the reader could not read back", () => {
   const good = rules("Mine", [tag("mine")]);
   for (const seed of [-1n, 1n << 64n]) {

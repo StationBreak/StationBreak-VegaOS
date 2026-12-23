@@ -782,7 +782,7 @@ export function requiredVersion(rules: ChannelRules): number {
 /** Fails unless `rules` are ones the file may hold. */
 export function checkChannelRules(rules: ChannelRules): void {
   // Kotlin's Seed is unsigned: the reader refuses anything else, so it must never be written (seen on copies).
-  if (rules.seed < 0n || rules.seed !== BigInt.asUintN(64, rules.seed)) {
+  if (rules.seed !== BigInt.asUintN(64, rules.seed)) {
     throw new RulesTypeError("seed must be from 0 to 18446744073709551615");
   }
   for (const source of rules.sources) {
