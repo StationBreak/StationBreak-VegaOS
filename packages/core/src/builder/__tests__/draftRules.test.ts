@@ -300,4 +300,24 @@ describe("draftToRules", () => {
     );
     expect(lowered.formatVersion).toBe(2);
   });
+
+  it("keeps a copied channel's adult mark", () => {
+    const marked = draftToRules(draft(), 0, {
+      kind: "new",
+      carry: null,
+      adult: true,
+    });
+    const copy = draftToRules(from(marked), 0, { kind: "new", carry: marked });
+    expect(isAdultMarked(copy)).toBe(true);
+  });
+
+  it("reads a hyphenated, braced or upper-case ID as Fire does", () => {
+    const key = "{01234567-89AB-CDEF-0123-456789ABCDEF}";
+    const rules = draftToRules(
+      draft({ sources: [{ kind: "show", key, label: "" }] }),
+      0,
+      NEW,
+    );
+    expect(rules.sources).toMatchObject([{ kind: "series", id: ID }]);
+  });
 });

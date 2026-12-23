@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { LineupDefaults } from "../engine/lineup/lineupDefaults";
+import { normaliseId } from "../primitives/canonicalId";
 import { trimWhitespace } from "../model/kotlinText";
 import { canonicalId } from "../model/types";
 import { isAdultMarked, withAdultMark } from "../rules/adultMark";
@@ -164,14 +165,16 @@ function keyOf(source: Source): string {
 
 function bareSourceOf({ kind, key }: DraftSource): Source {
   const extras = NO_EXTRAS;
+  // As Fire's `CanonicalId.parse`: a braced, hyphenated or upper-case ID is the same one.
+  const id = () => canonicalId(normaliseId(key) ?? key);
   switch (kind) {
     case "library":
     case "collection":
-      return { kind, id: canonicalId(key), extras };
+      return { kind, id: id(), extras };
     case "show":
-      return { kind: "series", id: canonicalId(key), extras };
+      return { kind: "series", id: id(), extras };
     case "pick":
-      return { kind: "item", id: canonicalId(key), extras };
+      return { kind: "item", id: id(), extras };
     case "genre":
     case "tag":
       return { kind, name: key, extras };

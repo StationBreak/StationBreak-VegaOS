@@ -62,7 +62,7 @@ export function canReshuffle(draft: ChannelDraft): boolean {
 }
 
 /** `draft` with a family channel's ceiling made one its tier allows; a grown-up draft is returned as it is. */
-export function tierNormalised(draft: ChannelDraft): ChannelDraft {
+function tierNormalised(draft: ChannelDraft): ChannelDraft {
   const { tier, filters } = draft;
   if (tier === null || allowsCeiling(filters.maxRating, tier)) return draft;
   const maxRating = ceilingFor(filters.maxRating, tier);
