@@ -5,18 +5,9 @@
 
 import React, { useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { FlashList } from "@shopify/flash-list";
 import type { DraftFilters, FamilyTier } from "@stationbreak/core";
-import { Text } from "../layout/Text";
-import type { GuideColors } from "../layout/guideTheme";
-import { useThemedStyles } from "../layout/useThemedStyles";
 import { SetupButton } from "../setup/SetupFrame";
-import {
-  sameSource,
-  sourceRows,
-  toggled,
-  type ChannelLibrary,
-} from "./channelSources";
+import { sameSource, sourceRows, type ChannelLibrary } from "./channelSources";
 import {
   onlyText,
   onlyTurned,
@@ -26,6 +17,7 @@ import {
   yearsText,
   yearsTurned,
 } from "./narrowChoices";
+import { TickList } from "./TickList";
 
 const genre = (key: string) => ({ kind: "genre" as const, key, label: key });
 
@@ -37,7 +29,6 @@ export function NarrowScreen(props: {
   readonly onDone: () => void;
 }): React.JSX.Element {
   const { library, filters, tier, onChange } = props;
-  const styles = useThemedStyles(stylesFor);
   // A genre the channel holds that the library no longer lists is listed first, so it can be unticked.
   const [held] = useState(filters.genres);
   const rows = useMemo(() => {
@@ -50,7 +41,6 @@ export function NarrowScreen(props: {
       ...listed,
     ];
   }, [library, held]);
-  const ticked = filters.genres.map(genre);
 
   return (
     <View style={styles.page}>
@@ -74,45 +64,25 @@ export function NarrowScreen(props: {
         />
         <SetupButton label="Done" onPress={props.onDone} />
       </View>
-      {rows.length === 0 ? (
-        <Text style={styles.text}>Nothing in your libraries to list here</Text>
-      ) : null}
-      <FlashList
-        style={styles.list}
-        data={rows}
-        // The ticks are not in the rows.
-        extraData={filters.genres}
-        keyExtractor={(row) => row.source.key}
-        renderItem={({ item }) => (
-          <SetupButton
-            logAs="genre"
-            label={
-              ticked.some((s) => sameSource(s, item.source))
-                ? `✓ ${item.text}`
-                : item.text
-            }
-            onPress={() =>
-              onChange({
-                ...filters,
-                genres: toggled(ticked, item.source).map((s) => s.key),
-              })
-            }
-          />
-        )}
+      <TickList
+        rows={rows}
+        ticked={filters.genres.map(genre)}
+        onChange={(picked) =>
+          onChange({ ...filters, genres: picked.map((s) => s.key) })
+        }
+        logAs="genre"
+        sayEmpty
       />
     </View>
   );
 }
 
-const stylesFor = (c: GuideColors) =>
-  StyleSheet.create({
-    page: { flex: 1, rowGap: 16 },
-    values: {
-      flexDirection: "row",
-      flexWrap: "wrap",
-      columnGap: 16,
-      rowGap: 16,
-    },
-    list: { flex: 1 },
-    text: { color: c.textPrimary, fontSize: 32 },
-  });
+const styles = StyleSheet.create({
+  page: { flex: 1, rowGap: 16 },
+  values: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: 16,
+    rowGap: 16,
+  },
+});

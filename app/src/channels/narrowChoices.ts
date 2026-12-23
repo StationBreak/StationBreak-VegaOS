@@ -84,7 +84,13 @@ export function narrowText(f: DraftFilters): string {
   const parts = [
     ...(genres === ""
       ? []
-      : [genres.length > 60 ? `${f.genres.length} genres` : genres]),
+      : [
+          genres.length > 60
+            ? f.genres.length === 1
+              ? "1 genre"
+              : `${f.genres.length} genres`
+            : genres,
+        ]),
     ...(yearsText(f) === "Any" ? [] : [yearsText(f)]),
     ...(runtimeText(f) === "Any" ? [] : [`${runtimeText(f)} minutes`]),
     ...(f.only === null ? [] : [onlyText(f)]),

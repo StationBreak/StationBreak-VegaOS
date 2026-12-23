@@ -70,6 +70,7 @@ describe("NarrowScreen", () => {
     act(() => button("✓ Gone").props.onPress());
     expect(onChange).toHaveBeenLastCalledWith({ ...FILTERS, genres: [] });
     act(() => button("Rating limit: G").props.onPress());
-    expect(onChange.mock.lastCall![0].maxRating).not.toBeNull();
+    // The next of the kids ladder, not of the grown-up one.
+    expect(onChange.mock.lastCall![0].maxRating).toBe("TV-Y7");
   });
 });

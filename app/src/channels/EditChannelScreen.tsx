@@ -81,7 +81,7 @@ const orderName = (draft: ChannelDraft): string => {
 export function EditChannelScreen(props: {
   /** The channel as stored. */
   readonly draft: ChannelDraft;
-  /** What the Sources page lists; the row is left out without it. */
+  /** What the pages list; their three rows are left out without it. */
   readonly library?: ChannelLibrary;
   /** What happened to the last change: why it was not made, or that it was. */
   readonly message: string | null;
