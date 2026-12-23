@@ -83,11 +83,38 @@ export interface SignInScreenProps {
 interface Problem {
   readonly message: string;
   readonly details: string;
-  /** A wrong password is typed again where it is; any other outcome offers Edit address. */
+  /** A refused password (401 or 403) is typed again where it is; any other outcome offers Edit address. */
   readonly retypePassword: boolean;
+  /** Focus goes to Password, not Edit address: see `problemOf`. */
+  readonly focusPassword: boolean;
   /** Nothing was sent: the form was not filled in. */
   readonly invalid: boolean;
 }
+
+/** Likely to pass, so trying again is Sign in: focus stays on Password (Fire `focusesPassword`). The rest are about the address. */
+const PASSING: ReadonlySet<string> = new Set([
+  "Timeout",
+  "NetworkUnreachable",
+  "ServerError",
+  "Unknown",
+]);
+
+/** The panel for an attempt the server or the network failed, Sign in's or Quick Connect's (Fire `fail`). */
+const problemOf = (
+  kind: string,
+  copy: { readonly message: string; readonly details: string },
+  passwordShown: boolean,
+): Problem => {
+  const retypePassword =
+    kind === "HttpUnauthorized" || kind === "HttpForbidden";
+  return {
+    message: copy.message,
+    details: copy.details,
+    retypePassword,
+    focusPassword: passwordShown && (retypePassword || PASSING.has(kind)),
+    invalid: false,
+  };
+};
 
 const quickOff = copyFor({ kind: "QuickConnectDisabled", causes: [] });
 
@@ -189,6 +216,26 @@ export const SignInScreen = ({
     return () => sub.remove();
   }, []);
 
+  const fail = (
+    kind: string,
+    copy: { readonly message: string; readonly details: string },
+  ) => {
+    const next = problemOf(kind, copy, available.password);
+    setProblem(next);
+    // Otherwise Edit address takes the focus, which is there now.
+    if (next.focusPassword) refocus("password");
+    // A refusal with no password form offers no Edit address either.
+    else if (next.retypePassword) refocus("quickConnect");
+    else setFocusOn(null);
+  };
+
+  // Typing is the viewer's own move: it clears what the last attempt said (Fire `settled`).
+  const settle = () => {
+    onNoticeDone?.();
+    setProblem(null);
+    if (quick?.kind === "Ended") setQuick(null);
+  };
+
   const startQuickConnect = () => {
     // One attempt at a time, as Fire's `onQuickConnect` (a sign-in in flight is not interrupted by a press).
     if (busy || quickRun.current !== null) return;
@@ -202,7 +249,16 @@ export const SignInScreen = ({
       (view) => {
         if (quickRun.current !== run) return;
         setQuick(view);
-        if (view.kind === "Ended") {
+        if (
+          view.kind === "Ended" &&
+          view.error !== undefined &&
+          view.error.kind !== "QuickConnectDisabled"
+        ) {
+          // A server or network failure is the same panel as a sign-in's.
+          quickRun.current = null;
+          setQuick(null);
+          fail(view.error.kind, copyFor(view.error));
+        } else if (view.kind === "Ended") {
           quickRun.current = null;
           // A server with Quick Connect off sends the viewer to the password; any other end back to its button (Fire `focusTarget`).
           refocus(
@@ -222,9 +278,12 @@ export const SignInScreen = ({
     if (busy || !available.password) return;
     onNoticeDone?.();
     if (username.trim() === "") {
+      // What a Quick Connect ended with goes too: this is the one thing to say now (Fire `InvalidInput`).
+      stopQuickConnect();
       setProblem({
         ...blankCopy(SIGNIN_TEXT.blankUsername),
         retypePassword: true,
+        focusPassword: false,
         invalid: true,
       });
       refocus("username");
@@ -269,22 +328,8 @@ export const SignInScreen = ({
       setSignedIn(true);
       return;
     }
-    const copy =
-      outcome === null
-        ? copyForKind("Unknown", "")
-        : copyForKind(outcome.kind, outcome.message);
-    setProblem({
-      message: copy.message,
-      details: copy.details,
-      retypePassword: outcome !== null && outcome.kind === "HttpUnauthorized",
-      invalid: false,
-    });
-    if (outcome !== null && outcome.kind === "HttpUnauthorized") {
-      refocus("password");
-    } else {
-      // Edit address, which is there now, takes the focus.
-      setFocusOn(null);
-    }
+    if (outcome === null) fail("Unknown", copyForKind("Unknown", ""));
+    else fail(outcome.kind, copyForKind(outcome.kind, outcome.message));
   };
 
   // Stan's step: what the screen is doing, in Fire's `SignInPhase` names.
@@ -295,7 +340,9 @@ export const SignInScreen = ({
       : waitingForCode
         ? "QuickConnect"
         : quick?.kind === "Ended"
-          ? "QuickConnectEnded"
+          ? quickEndCopy(quick).details === quickOff.details
+            ? "QuickConnectDisabled"
+            : "QuickConnectEnded"
           : problem !== null
             ? problem.invalid
               ? "InvalidInput"
@@ -354,8 +401,36 @@ export const SignInScreen = ({
         <BodyText>{SIGNIN_TEXT.signedIn}</BodyText>
       ) : (
         <>
-          <BodyText muted>{SIGNIN_TEXT.help}</BodyText>
-          <BodyText muted>{REMOTE_APP_TIP}</BodyText>
+          {/* What the last attempt said, or why the session ended, takes the help's place above the fields: below the buttons it is
+              off screen with the focus on Password (Fire draws it below; this form's buttons are stacked, so it is taller). */}
+          {problem !== null && !problem.invalid ? (
+            <View style={styles.panel} testID="signin-error-panel">
+              <ProblemLine
+                message={problem.message}
+                details={problem.details}
+              />
+              {!problem.retypePassword && (
+                <SetupButton
+                  label={SERVER_TEXT.editAddress}
+                  onPress={onEditAddress}
+                  preferred={!problem.focusPassword}
+                  testID="signin-edit-address"
+                />
+              )}
+            </View>
+          ) : quickEnd !== null ? (
+            <ProblemLine
+              message={quickEnd.message}
+              details={quickEnd.details}
+            />
+          ) : notice !== null ? (
+            <ProblemLine message={notice} details={noticeDetails(notice)} />
+          ) : (
+            <>
+              <BodyText muted>{SIGNIN_TEXT.help}</BodyText>
+              <BodyText muted>{REMOTE_APP_TIP}</BodyText>
+            </>
+          )}
           {available.password && (
             <>
               <SetupField
@@ -365,7 +440,7 @@ export const SignInScreen = ({
                 value={username}
                 onChangeText={(text) => {
                   if (text === username) return;
-                  onNoticeDone?.();
+                  settle();
                   setUsername(text);
                 }}
                 onSubmit={() => passwordInput.current?.focus()}
@@ -373,6 +448,10 @@ export const SignInScreen = ({
                 editable={!busy}
                 testID="signin-username"
               />
+              {problem?.invalid === true && (
+                // Under the field, the sentence alone (Fire `FieldError`).
+                <ProblemLine message={problem.message} />
+              )}
               <View style={styles.passwordRow}>
                 <View style={styles.passwordField}>
                   <SetupField
@@ -383,7 +462,7 @@ export const SignInScreen = ({
                     inputRef={passwordInput}
                     onChangeText={(text) => {
                       if (text === password) return;
-                      onNoticeDone?.();
+                      settle();
                       setPassword(text);
                     }}
                     onSubmit={() => {
@@ -452,31 +531,6 @@ export const SignInScreen = ({
               delayMs={SPINNER_DELAY_MS}
               testID="signin-signing-in"
             />
-          )}
-          {notice !== null && (
-            <ProblemLine message={notice} details={noticeDetails(notice)} />
-          )}
-          {quickEnd !== null && (
-            <ProblemLine
-              message={quickEnd.message}
-              details={quickEnd.details}
-            />
-          )}
-          {problem !== null && (
-            <View style={styles.panel} testID="signin-error-panel">
-              <ProblemLine
-                message={problem.message}
-                details={problem.details}
-              />
-              {!problem.retypePassword && (
-                <SetupButton
-                  label={SERVER_TEXT.editAddress}
-                  onPress={onEditAddress}
-                  preferred
-                  testID="signin-edit-address"
-                />
-              )}
-            </View>
           )}
         </>
       )}
