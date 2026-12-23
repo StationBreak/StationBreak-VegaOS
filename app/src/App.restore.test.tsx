@@ -350,6 +350,7 @@ const mockLive: {
     onLibraries?: () => void;
     onUpdate?: () => void;
     updateLine?: string | null;
+    startChannel?: number | null;
     onChannels?: (about?: string) => void;
     channelsSlot?: unknown;
     run?: { nowMs: bigint; channels: unknown[] };
@@ -2911,15 +2912,28 @@ describe("App launch", () => {
     });
   });
   describe("a launch with a stored lineup and library (#463)", () => {
+    // One channel, on, at `number`: what Watch's number is read from and found again in.
+    const lineupWith = (number: number) => ({
+      channels: [
+        {
+          id: { value: "one" },
+          defaultNumber: number,
+          numberOverride: null,
+          state: "on",
+        },
+      ],
+    });
     const STORED_RUN = {
       counts: { selectionEmpty: false, listedLibraries: 1 },
       channels: [{ number: 1, name: "Stored", nowPlaying: null }],
+      lineup: lineupWith(1),
       source: "server",
       nowMs: 1n,
     };
     const FRESH_RUN = {
       counts: { selectionEmpty: false, listedLibraries: 1 },
       channels: [{ number: 1, name: "Fresh", nowPlaying: null }],
+      lineup: lineupWith(1),
       source: "server",
       nowMs: 2n,
     };
@@ -3158,6 +3172,68 @@ describe("App launch", () => {
       await fetchSettles(0, BOTH);
       await act(async () => onDone?.(opened, 1));
       expect(mockLive.props?.run).toBe(BOTH);
+      act(() => tree.unmount());
+    });
+
+    it("Watch tunes the same channel by its number on the newer lineup (#778)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await act(async () => mockLive.props?.onChannels?.());
+      const { run: opened, onDone } = mockChannels.props!;
+      await act(async () =>
+        mockChannels.props?.onReplanning?.(Promise.resolve(EDITED)),
+      );
+      await behind();
+      await fetchSettles(0, { ...BOTH, lineup: lineupWith(5) });
+      await act(async () => onDone?.(opened, 1));
+      expect(mockLive.props?.startChannel).toBe(5);
+      act(() => tree.unmount());
+    });
+
+    // An edit still planning, then the Libraries panel, then the fetch behind the launch settles under it.
+    const editThenLibraries = async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await act(async () => mockLive.props?.onChannels?.());
+      let land!: (run: unknown) => void;
+      let reject!: (error: Error) => void;
+      await act(async () =>
+        mockChannels.props?.onReplanning?.(
+          new Promise<unknown>((resolve, fail) => {
+            land = resolve;
+            reject = fail;
+          }),
+        ),
+      );
+      const { run: opened, onDone } = mockChannels.props!;
+      await act(async () => onDone?.(opened, null));
+      await act(async () => mockLive.props?.onLibraries?.());
+      await behind();
+      return { tree, land, reject };
+    };
+
+    it("a replan rejected under the Libraries panel leaves the fetched lineup up (#778)", async () => {
+      const { tree, reject } = await editThenLibraries();
+      await fetchSettles(0, FRESH_RUN);
+      await act(async () => reject(new Error("synthetic")));
+      await act(async () => mockPanel.props.onDone());
+      expect(mockLive.props?.run).toBe(FRESH_RUN);
+      expect(mockLoads).toHaveLength(1);
+      act(() => tree.unmount());
+    });
+
+    it("an edit that lands under the Libraries panel is up though the fetch after it fails (#778)", async () => {
+      const { tree, land } = await editThenLibraries();
+      await fetchSettles(0, FRESH_RUN);
+      await act(async () => land(EDITED));
+      await behind();
+      await act(async () => mockLoads[1].settle(fails));
+      await act(async () => mockPanel.props.onDone());
+      expect(mockLive.props?.run).toBe(EDITED);
       act(() => tree.unmount());
     });
 
