@@ -274,15 +274,19 @@ function* skippedPicks(
       (item) => item.id,
     ),
   );
-  return picks.flatMap(({ pick, source }) => {
+  const skipped: SkippedPick[] = [];
+  for (const { pick, source } of picks) {
     const own = open.filter((item) =>
       source.kind === "series"
         ? item.seriesId === source.id
         : source.kind === "item" && item.id === source.id,
     );
-    if (own.length === 0 || own.some((item) => kept.has(item.id))) return [];
-    return [{ label: pick.label, reason: reasonOf(own, snapshot) }];
-  });
+    if (own.length === 0 || own.some((item) => kept.has(item.id))) continue;
+    skipped.push({ label: pick.label, reason: reasonOf(own, snapshot) });
+    // Each reason reads the whole snapshot.
+    yield "preview-skipped";
+  }
+  return skipped;
 }
 
 // Not made for kids when none of the source's items is; otherwise it is the rating that holds it back.
