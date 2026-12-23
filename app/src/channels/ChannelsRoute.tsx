@@ -49,6 +49,7 @@ import {
   failedText,
   noNumberText,
   type ChannelsContext,
+  NEW_FOCUS,
 } from "./channelsModel";
 import { numberOfChannel, replanned } from "./replanned";
 import type { ViewerChoices } from "./viewerChoices";
@@ -507,7 +508,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   const onNew = useCallback(() => {
     clearFailed();
-    copiedFrom.current = null;
+    // Back returns to New channel (Fire).
+    copiedFrom.current = NEW_FOCUS;
     const wanted = wantedCopy.current;
     // Not before every change is in, so the free number is free.
     Promise.all([copyRandom(), edits])

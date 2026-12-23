@@ -3,7 +3,7 @@
 // The builder's Only include page (Fire `NarrowRowKind`): years, runtime, films or shows, rating limit, then the
 // library's genres. Done and Back return with what is set.
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import type { DraftFilters, FamilyTier } from "@stationbreak/core";
@@ -32,7 +32,24 @@ export function NarrowScreen(props: {
   readonly onDone: () => void;
 }): React.JSX.Element {
   const { library, filters, tier, onChange } = props;
-  const rows = useMemo(() => sourceRows(library, "genre", ""), [library]);
+  // A genre the channel holds that the library no longer lists is listed first, so it can be unticked.
+  const [held] = useState(filters.genres);
+  const rows = useMemo(() => {
+    const listed = sourceRows(library, "genre", "");
+    const gone = held.filter(
+      (key) =>
+        !listed.some((row) =>
+          sameSource(row.source, { kind: "genre", key, label: key }),
+        ),
+    );
+    return [
+      ...gone.map((key) => ({
+        source: { kind: "genre" as const, key, label: key },
+        text: key,
+      })),
+      ...listed,
+    ];
+  }, [library, held]);
   const ticked = filters.genres.map((key) => ({
     kind: "genre" as const,
     key,
@@ -69,6 +86,7 @@ export function NarrowScreen(props: {
         keyExtractor={(row) => row.source.key}
         renderItem={({ item }) => (
           <SetupButton
+            logAs="genre"
             label={
               ticked.some((s) => sameSource(s, item.source))
                 ? `✓ ${item.text}`
@@ -89,6 +107,11 @@ export function NarrowScreen(props: {
 
 const styles = StyleSheet.create({
   page: { flex: 1, rowGap: 16 },
-  values: { flexDirection: "row", flexWrap: "wrap", columnGap: 16 },
+  values: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    columnGap: 16,
+    rowGap: 16,
+  },
   list: { flex: 1 },
 });

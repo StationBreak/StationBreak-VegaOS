@@ -198,6 +198,8 @@ export const SetupButton = (props: {
   readonly preferred?: boolean;
   readonly disabled?: boolean;
   readonly testID?: string;
+  /** What the log calls the button when its label names library content, which is never logged. */
+  readonly logAs?: string;
 }) => {
   const styles = useScaledStyles(stylesFor);
   const type = useSetupType();
@@ -213,13 +215,13 @@ export const SetupButton = (props: {
       testID={props.testID}
       onPress={() => {
         if (props.disabled === true) return;
-        trace("press", slug(props.label));
+        trace("press", slug(props.logAs ?? props.label));
         props.onPress();
       }}
       hasTVPreferredFocus={props.preferred === true && !covered}
       onFocus={() => {
         setFocused(true);
-        trace("focus", slug(props.label));
+        trace("focus", slug(props.logAs ?? props.label));
       }}
       onBlur={() => setFocused(false)}
       style={[

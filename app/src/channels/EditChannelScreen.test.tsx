@@ -231,6 +231,25 @@ describe("the edit sheet", () => {
     });
   });
 
+  it("is headed New channel and ends in Save and watch for one not made yet", () => {
+    const onSave = jest.fn();
+    act(() => {
+      tree = create(
+        <EditChannelScreen
+          draft={DRAFT}
+          message={null}
+          onSave={onSave}
+          onBack={jest.fn()}
+        />,
+      );
+    });
+    expect(JSON.stringify(tree!.toJSON())).toContain("New channel");
+    expect(labels()).not.toContain("Reshuffle");
+    expect(labels()).not.toContain("Delete channel");
+    press("Save and watch");
+    expect(onSave).toHaveBeenCalledWith(DRAFT);
+  });
+
   it("asks before Delete; Cancel and Back keep the channel", () => {
     const calls = open();
     press("Delete channel");

@@ -19,7 +19,14 @@ import {
   NO_LIBRARY,
   NO_NAMES,
 } from "@stationbreak/core/src/testing/catalogFixtures";
-import type { ChannelDraft, Lineup, LineupEdit } from "@stationbreak/core";
+import {
+  channelId,
+  type ChannelDraft,
+  type Lineup,
+  type LineupEdit,
+} from "@stationbreak/core";
+import { draftEdit, savePlan } from "./channelEdit";
+import type { ChannelLibrary } from "./channelSources";
 import type { LineupResult } from "../data/lineupSource";
 import {
   copyPlan,
@@ -455,15 +462,36 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
     await act(async () =>
       mockSheet!.onSave({
         ...draft,
-        name: "Fresh",
+        name: "",
         sources: [{ kind: "genre", key: "Western", label: "Western" }],
       }),
     );
     await act(async () => undefined);
     expect(rowsOf(stored, { ...CTX, lineup: stored })).toContainEqual(
-      expect.objectContaining({ name: "Fresh", custom: true }),
+      expect.objectContaining({ name: "Western", custom: true }),
     );
     expect(onDone).toHaveBeenCalledWith("planned", 700);
+  });
+
+  it("comes back to New channel, and refuses one past the free five", async () => {
+    expect(openChannels(CTX, [], false, null, NEW_FOCUS).focus).toBe(NEW_FOCUS);
+    let lineup = LINEUP;
+    for (let i = 0; i < 5; i++) {
+      const plan = copyPlan(
+        lineup,
+        draftCopy(lineup, ID, { newId: String(i).repeat(32), seed: 5n })!,
+        `Mine ${i}`,
+      );
+      if (plan.kind !== "edit") throw new Error(plan.reason.kind);
+      const out = LineupEdits.apply(lineup, plan.edit, 1n, 2n);
+      if (out.kind !== "applied") throw new Error(out.kind);
+      lineup = out.lineup;
+    }
+    const ctx = { ...CTX, lineup };
+    const full = openChannels(ctx, [], false, null, NEW_FOCUS);
+    const out = channelsKey(full, "OK", ctx);
+    expect(out.effects).toEqual([]);
+    expect(out.screen.message).toContain("5 custom channels");
   });
 
   it("is offered for a channel of the viewer's own only", () => {
@@ -548,5 +576,48 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
     expect(mockSheet!.message).toBe("Saved");
     await saveOrder("rotation");
     expect(rules().ordering).toMatchObject({ mode: "rotation" });
+  });
+
+  it("names stored sources from the library, and refuses a save with none", async () => {
+    await openEdit();
+    const id = "b".repeat(32);
+    await act(async () =>
+      mockSheet!.onSave({
+        ...mockSheet!.draft,
+        sources: [{ kind: "collection", key: id, label: id }],
+      }),
+    );
+    const { id: own, lineup } = made();
+    const plan = savePlan(lineup, channelId(own), {
+      ...draftEdit(lineup, channelId(own))!,
+      sources: [{ kind: "collection", key: id, label: id }],
+    });
+    if (plan.kind !== "edit") throw new Error(plan.kind);
+    const out = LineupEdits.apply(lineup, plan.edit, 1n, 2n);
+    if (out.kind !== "applied") throw new Error(out.kind);
+    const library = {
+      snapshot: { items: [], series: new Map() },
+      collectionNames: { ids: [id], get: () => "Saturday" },
+    } as unknown as ChannelLibrary;
+    const opened = draftEdit(out.lineup, channelId(own), library);
+    expect(opened!.sources.map((s) => s.label)).toEqual(["Saturday"]);
+    const left = savePlan(out.lineup, channelId(own), {
+      ...draftEdit(out.lineup, channelId(own))!,
+      leaveOut: [{ kind: "collection", key: id, label: id }],
+    });
+    if (left.kind !== "edit") throw new Error(left.kind);
+    const out2 = LineupEdits.apply(out.lineup, left.edit, 1n, 2n);
+    if (out2.kind !== "applied") throw new Error(out2.kind);
+    expect(
+      draftEdit(out2.lineup, channelId(own), library)!.leaveOut.map(
+        (s) => s.label,
+      ),
+    ).toEqual(["Saturday"]);
+
+    await act(async () => mockList!.onEdit(own));
+    await act(async () =>
+      mockSheet!.onSave({ ...mockSheet!.draft, sources: [] }),
+    );
+    expect(mockSheet!.message).toBe("Choose at least one source.");
   });
 });

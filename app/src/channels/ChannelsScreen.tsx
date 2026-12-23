@@ -424,7 +424,6 @@ const HouseholdLine = React.memo(function HouseholdLine(props: {
   );
 });
 
-/** The Reset channels row that stands after the rows. */
 // A line of the list that does something: New channel, Reset channels.
 const ActionLine = React.memo(function ActionLine(props: {
   readonly text: string;
