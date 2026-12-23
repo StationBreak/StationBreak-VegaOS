@@ -1034,6 +1034,7 @@ const AppScreens = ({
     readonly stale: WeakSet<LineupResult>;
     fetched: LineupResult | null;
     edits: number;
+    replans: number;
     busy: boolean;
     librariesChanged: boolean;
     readonly fetch: () => Promise<void>;
@@ -1093,7 +1094,10 @@ const AppScreens = ({
           // An edit that landed during this fetch is not surely in it: the next one has it.
           state.edits === edits &&
           now.kind === "channels" &&
-          (now.view !== "manage" || edits > 0) &&
+          // Under another panel, only with no edit's replan still out: that one lands on live TV or Channels alone, and a
+          // lineup swapped in here would keep the next fetch off the screen.
+          (now.view === "live" ||
+            (now.view === "manage" ? edits > 0 : state.replans === 0)) &&
           state.stale.has(now.run)
         ) {
           setScreen({
@@ -1120,6 +1124,7 @@ const AppScreens = ({
       stale: new WeakSet([shown]),
       fetched: null,
       edits: 0,
+      replans: 0,
       busy: true,
       librariesChanged: false,
       fetch,
@@ -1393,6 +1398,12 @@ const AppScreens = ({
                   // It also overtakes an update still out, which planned without the change.
                   const mine = ++newestBuild.current;
                   alsoChanging(replanning.catch(() => undefined));
+                  const asked = behind.current;
+                  if (asked !== null) asked.replans++;
+                  const over = () => {
+                    if (asked !== null) asked.replans--;
+                  };
+                  replanning.then(over, over);
                   replanning.then(
                     (fresh) => {
                       const state = behind.current;
