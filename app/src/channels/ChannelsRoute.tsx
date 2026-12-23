@@ -5,6 +5,7 @@ import {
   isStepsCancelled,
   type ChannelEdit,
   type Lineup,
+  channelId,
 } from "@stationbreak/core";
 import React, {
   useCallback,
@@ -20,7 +21,6 @@ import { hiddenReasons } from "../data/plan";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
-import { channelId } from "@stationbreak/core";
 import { ChannelsScreen } from "./ChannelsScreen";
 import {
   copyPlan,
@@ -74,6 +74,12 @@ export interface ChannelsRouteProps {
 
 const NO_CHOICES: ViewerChoices = [];
 
+// Fire's words for a copy with no number left in its band.
+const noNumberLine = (tier: ChannelCopy["draft"]["tier"]) =>
+  tier === "tots"
+    ? "No free Tots number; free one up in Channels"
+    : "There is no free number for this channel.";
+
 // `lineup` showing the switch as last turned over `run`, when the stored lineup is what a screen edits.
 function withSwitch(lineup: Lineup, run: LineupResult): Lineup {
   const on = run.edit === undefined ? undefined : switched.get(run);
@@ -100,10 +106,13 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // A reset plans at once, the screen staying up to say so (Fire "Choosing channels…"); it closes when that lands, or on Back.
   const resetting = useRef<Promise<LineupResult> | null>(null);
   const [choosing, setChoosing] = useState(false);
+  const mounted = useRef(true);
   useEffect(
     () => () => {
       // Taken away meanwhile (Family Mode, sign-out): there is no screen left to close.
       resetting.current = null;
+      wantedCopy.current++;
+      mounted.current = false;
     },
     [],
   );
@@ -120,8 +129,12 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   writer.current ??= new ChoicesWriter(opening.current, mustStore, () =>
     setFailed((was) => (was === "unread" || was === "slow" ? was : "save")),
   );
+  // Moves on with anything the viewer does, so a copy still being made ready is dropped instead of covering it.
+  const wantedCopy = useRef(0);
+  const saving = useRef(false);
   // A new change, or a row opened, takes the last failure's line down (Fire clears its message then).
   const clearFailed = useCallback(() => {
+    wantedCopy.current++;
     setFailed((was) => (was === "save" || was === "replan" ? null : was));
   }, []);
 
@@ -280,6 +293,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   }, []);
 
   const onClose = useCallback(() => {
+    wantedCopy.current++;
     const id = watchId.current;
     // Back while a reset plans: the replan is already on its way to the live screen.
     if (resetting.current !== null) {
@@ -331,16 +345,20 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     (id: string) => {
       clearFailed();
       copiedFrom.current = id;
+      const wanted = wantedCopy.current;
       // Not before every change is in, so the free number is free.
       Promise.all([copyRandom(), edits])
         .then(([random]) => {
+          if (wanted !== wantedCopy.current) return;
           const lineup = saved.get(run) ?? run.lineup;
           const copy = draftCopy(lineup, channelId(id), random);
           if (copy === null) throw new Error("The channel cannot be copied");
           setCopyProblem(null);
           setCopying(copy);
         })
-        .catch(() => setFailed("save"));
+        .catch(() => {
+          if (wanted === wantedCopy.current) setFailed("save");
+        });
     },
     [run, clearFailed],
   );
@@ -348,7 +366,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const onSaveCopy = useCallback(
     (name: string) => {
       const save = run.edit;
-      if (copying === null || save === undefined) return;
+      // Once only: a second press would ask for the same new ID, which is then taken.
+      if (copying === null || save === undefined || saving.current) return;
       const plan = copyPlan(saved.get(run) ?? run.lineup, copying, name);
       if (plan.kind === "refused") {
         setCopyProblem(
@@ -358,26 +377,48 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         );
         return;
       }
+      saving.current = true;
+      setCopyProblem(null);
       const stored = edits.then(async () => {
         const outcome = await save(plan.edit, BigInt(Date.now()));
-        if (outcome.kind !== "saved") throw new Error("The copy was not saved");
-        saved.set(run, outcome.lineup);
+        if (outcome.kind === "saved") saved.set(run, outcome.lineup);
+        return outcome;
       });
-      edits = stored.catch(() => undefined);
+      edits = stored.then(
+        () => undefined,
+        () => undefined,
+      );
+      const failed = (text: string) => {
+        saving.current = false;
+        setCopyProblem(text);
+      };
       stored.then(
-        () => {
+        (outcome) => {
+          if (outcome.kind !== "saved") {
+            failed(
+              outcome.kind === "refused" &&
+                outcome.refusal.kind === "noFreeNumber"
+                ? noNumberLine(copying.draft.tier)
+                : "Couldn't save the channel. Try again.",
+            );
+            return;
+          }
+          if (!mounted.current) return;
           changed.current = true;
           savedChange.current = true;
           watchId.current = plan.id.value;
           onClose();
         },
-        () => setCopyProblem("Couldn't save the channel. Try again."),
+        () => failed("Couldn't save the channel. Try again."),
       );
     },
     [run, copying, onClose],
   );
 
-  const onLeaveCopy = useCallback(() => setCopying(null), []);
+  // Not while it saves: the copy would then be made and tuned after the viewer had backed out of it.
+  const onLeaveCopy = useCallback(() => {
+    if (!saving.current) setCopying(null);
+  }, []);
 
   // Back while the stored choices are read closes the screen with nothing changed (the screen itself is not up yet).
   useEffect(() => {

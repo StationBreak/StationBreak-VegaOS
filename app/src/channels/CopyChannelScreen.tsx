@@ -3,7 +3,8 @@
 // The name step of a copy (Fire `NameStep`): its name, the number it takes, and Save and watch. Back leaves it unsaved.
 
 import React, { useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { Text } from "../layout/Text";
 import { SetupButton, SetupField } from "../setup/SetupFrame";
 import { addBackListener } from "../stan/openingGate";
 import type { GuideColors } from "../layout/guideTheme";
@@ -64,7 +65,8 @@ export function CopyChannelScreen(props: {
 
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
-    screen: { flex: 1, backgroundColor: c.page },
+    // No ground of its own: the live picture shows through its hole (#473).
+    screen: { flex: 1 },
     column: { width: "50%", rowGap: 16 },
     text: { color: c.textPrimary, fontSize: 32 },
   });

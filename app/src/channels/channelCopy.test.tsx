@@ -45,6 +45,7 @@ jest.mock("../kids/pbkdfPort", () => ({
 
 let mockList: {
   onCopy: (id: string) => void;
+  onClose: () => void;
   focus: string | null;
 } | null = null;
 jest.mock("./ChannelsScreen", () => ({
@@ -68,7 +69,7 @@ jest.mock("./CopyChannelScreen", () => ({
 }));
 jest.mock("./replanned", () => ({
   numberOfChannel: () => 700,
-  replanned: () => new Promise(() => undefined),
+  replanned: () => Promise.resolve("planned"),
 }));
 
 const SERVER = canonicalId("0".repeat(32));
@@ -169,6 +170,36 @@ describe("Copy to customise", () => {
     expect(copyRefusalText(lineup, false)).toContain("5 custom channels");
   });
 
+  it("refuses the adult built-in itself without Pro, at the key press and in the builder", () => {
+    const adult = StarterCatalog.recipes.find((r) => r.key === "after-hours")!;
+    const id = LineupIds.starter(adult.key);
+    const channel = createLineupChannel({
+      id,
+      defaultNumber: adult.number,
+      numberOverride: null,
+      nameOverride: null,
+      state: "shelf",
+      source: starterSource({
+        recipeKey: adult.key,
+        edited: false,
+        rules: RecipeResolver.resolve(adult, SERVER, 0, NO_NAMES, NO_LIBRARY),
+      }),
+      onSinceMs: 0n,
+      chosenByViewer: false,
+      shelfReason: "optIn",
+    });
+    const lineup = createLineup({ ...LINEUP, channels: [channel] });
+    const ctx = { ...CTX, lineup };
+    let screen = channelsKey(openChannels(ctx, []), "OK", ctx).screen;
+    for (let i = panelChoices(screen).indexOf("copy"); i > 0; i--) {
+      screen = channelsKey(screen, "down", ctx).screen;
+    }
+    const pressed = channelsKey(screen, "OK", ctx);
+    expect(pressed.effects).toEqual([]);
+    expect(pressed.screen.message).toContain("Adult content");
+    expect(draftCopy(lineup, id, RANDOM)).toBeNull();
+  });
+
   it("takes its ID and seed from the platform's random bytes", async () => {
     await expect(copyRandom()).resolves.toEqual({
       newId: "ab".repeat(16),
@@ -205,14 +236,43 @@ describe("ChannelsRoute copying", () => {
     await settle();
   }
 
-  it("saves the copy to the stored lineup on Save and watch", async () => {
+  it("saves the copy once on Save and watch, however often pressed, and watches it", async () => {
     const edit = jest.fn((e: LineupEdit) =>
       Promise.resolve({ kind: "saved", lineup: apply(e) }),
     );
-    await openRoute(edit);
-    await act(async () => mockNaming!.onSave("Mine"));
+    const onDone = jest.fn();
+    await openRoute(edit, onDone);
+    await act(async () => {
+      mockNaming!.onSave("Mine");
+      mockNaming!.onSave("Mine");
+    });
     await settle();
     expect(edit).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith("planned", 700);
+  });
+
+  it("does not leave the name step while it saves", async () => {
+    let answer: (outcome: unknown) => void = () => undefined;
+    const edit = jest.fn(() => new Promise((resolve) => (answer = resolve)));
+    await openRoute(edit);
+    await act(async () => mockNaming!.onSave("Mine"));
+    mockList = null;
+    await act(async () => mockNaming!.onBack());
+    expect(mockList).toBeNull();
+    // The queue of edits is the module's: left open, it would hold up every later test.
+    await act(async () => answer({ kind: "failed" }));
+  });
+
+  it("drops a copy the viewer has moved on from before it was ready", async () => {
+    await openRoute(jest.fn());
+    await act(async () => mockNaming!.onBack());
+    mockNaming = null;
+    await act(async () => {
+      mockList!.onCopy(ID.value);
+      mockList!.onClose();
+    });
+    await settle();
+    expect(mockNaming).toBeNull();
   });
 
   it("goes back to the row it was asked from, saving nothing", async () => {
