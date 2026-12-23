@@ -41,6 +41,7 @@ import {
   FADE_OPACITIES,
   FADE_STRIP,
   edgeFadesFor,
+  noteClearOffset,
   groupsFor,
   helpOf,
   hintsOf,
@@ -171,6 +172,8 @@ export function SettingsSheet({
       : edgeFadesFor(offset, rowsHeight, contentHeight);
   // Each group's and row's place in the content, from layout: where the focused row is when the window follows it.
   const places = useRef(new Map<string, { y: number; h: number }>());
+  const placeNote = (id: SettingsRow, at: { y: number; height: number }) =>
+    places.current.set(`n:${id}`, { y: at.y, h: at.height });
   const state = useRef<SheetState>(openSheet(rows));
   const [row, setRow] = useState(state.current.row);
   const { width } = useWindowDimensions();
@@ -283,16 +286,40 @@ export function SettingsSheet({
     if (g === undefined || r === undefined) return;
     // A row's place is within its group's. The group's first row takes the flag above it too.
     const first = group.rows[0] === row;
-    setOffset((now) =>
-      windowOffsetFor(
+    const top = first ? g.y : g.y + r.y;
+    // The fade's strips, as tall as they are drawn.
+    const fade = FADE_OPACITIES.length * scaleFor(width)(FADE_STRIP);
+    const notes = groups.flatMap((other) =>
+      other.rows.flatMap((id) => {
+        if (!isInert(id, family) && !(id === "update" && updateLine != null)) {
+          return [];
+        }
+        const flag = places.current.get(`g:${other.flag}`);
+        const at = places.current.get(`r:${id}`);
+        const note = places.current.get(`n:${id}`);
+        if (!flag || !at || !note) return [];
+        const y = flag.y + at.y + note.y;
+        return [{ top: y, bottom: y + note.h }];
+      }),
+    );
+    setOffset((now) => {
+      const to = windowOffsetFor(
         now,
         rowsHeight,
         contentHeight,
-        first ? g.y : g.y + r.y,
+        top,
         first ? r.y + r.h : r.h,
-      ),
-    );
-  }, [row, groups, rowsHeight, contentHeight]);
+      );
+      return noteClearOffset(
+        to,
+        rowsHeight,
+        contentHeight,
+        Math.max(to, top - fade),
+        fade,
+        notes,
+      );
+    });
+  }, [row, groups, rowsHeight, contentHeight, width, family, updateLine]);
 
   // Debug builds only (a release build prints nothing): where everything is at each focus, so a stick run can show why a row is not on screen.
   // inner, title, foot and rows are the measured heights (-1 unmeasured), off and view the window's offset and height, ch the content height, gy and ry
@@ -434,12 +461,22 @@ export function SettingsSheet({
                       )}
                     </View>
                     {isInert(r, family) ? (
-                      <Text style={styles.note}>{LOCKED_NOTE}</Text>
+                      <Text
+                        style={styles.note}
+                        onLayout={(e) => placeNote(r, e.nativeEvent.layout)}
+                      >
+                        {LOCKED_NOTE}
+                      </Text>
                     ) : (
                       // Fire `SyncStatus`, in the locked note's style.
                       r === "update" &&
                       updateLine != null && (
-                        <Text style={styles.note}>{updateLine}</Text>
+                        <Text
+                          style={styles.note}
+                          onLayout={(e) => placeNote(r, e.nativeEvent.layout)}
+                        >
+                          {updateLine}
+                        </Text>
                       )
                     )}
                   </View>
