@@ -611,6 +611,8 @@ export function LiveScreen(props: LiveScreenProps) {
   // A seek in place that has not landed, and the way to make it again with a new player: the element's seek is not
   // proven on every stream, so one that shows nothing is described instead of ending on the trouble card.
   const seekingInPlace = useRef(false);
+  // That seek is Go to live's: made again, it must go where live is by then, not where it was when asked.
+  const goingLive = useRef(false);
   const seekAnewRef = useRef<(toMs: number) => void>(() => undefined);
   const crashRef = useRef(useLiveCrash());
   // Called when the picture of tune `token` plays: ends a switch that was waiting for it; set below.
@@ -1677,6 +1679,7 @@ export function LiveScreen(props: LiveScreenProps) {
         reporting.current?.seeking(fromMs, toMs);
         pendingSeek.current = toMs;
         seekingInPlace.current = true;
+        goingLive.current = false;
         // A fallback of this stream starts at this seek's target.
         attempt.current = { ...was, offsetMs: toMs };
         driftTraced.current = was.token;
@@ -1737,11 +1740,13 @@ export function LiveScreen(props: LiveScreenProps) {
             if (air === null) break;
             // The block that is playing is sought to its live place and played, as Fire `BehindPlay.goLive`.
             if (
+              !anew &&
               action.kind === "goLive" &&
               air.kind === "program" &&
               airing.current?.blockStartMs === air.blockStartMs &&
               seekInPlace(air, air.offsetMs)
             ) {
+              goingLive.current = true;
               if (action.wasPaused) {
                 reporting.current?.unpaused();
                 controller.current?.resume();
@@ -2105,7 +2110,10 @@ export function LiveScreen(props: LiveScreenProps) {
   // fallback): the choice is undone and the previous one is tuned again at the same place (Fire `Switching.kt` `retuneTo`). If that does not
   // play either the play is lost, as any failed tune is: nothing is left waiting, and the screen's own failure path runs.
   seekAnewRef.current = (toMs) =>
-    applyTransport([{ kind: "seek", toMs }], true);
+    applyTransport(
+      [goingLive.current ? { kind: "goLive" } : { kind: "seek", toMs }],
+      true,
+    );
   retreatRef.current = (token) => {
     const sw = switching.current;
     if (sw === null || sw.token !== token) return false;

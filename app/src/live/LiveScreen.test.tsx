@@ -8513,19 +8513,35 @@ describe("LiveScreen", () => {
 
     it("Select on Live on a paused picture seeks it and plays (#735)", async () => {
       const unpaused = jest.spyOn(LiveReporting.prototype, "unpaused");
-      const { pending } = await open(false, false);
+      const { pending } = await open(false, true);
+      controller().seek.mockClear();
       controller().seek.mockReturnValue(true);
-      press("select");
-      press("playpause");
-      expect(controller().pause).toHaveBeenCalledTimes(1);
-      await wait(BANNER_MS / 2);
       const before = pending.length;
       press("select");
+      // Paused with the row up: Select is still the row's.
+      press("playpause");
+      expect(controller().resume).not.toHaveBeenCalled();
       press("select");
-      press("select");
+      expect(controller().seek).toHaveBeenCalledTimes(1);
       expect(pending).toHaveLength(before);
       expect(unpaused).toHaveBeenCalledTimes(1);
       expect(controller().resume).toHaveBeenCalledTimes(1);
+    });
+
+    it("a Go to live seek that shows nothing is tuned at the live place (#735)", async () => {
+      const { pending } = await open(false, true);
+      controller().seek.mockClear();
+      controller().seek.mockReturnValue(true);
+      const before = pending.length;
+      press("select");
+      press("select");
+      await act(async () => controller().deps.onError("timeout"));
+      expect(controller().seek).toHaveBeenCalledTimes(1);
+      expect(pending).toHaveLength(before + 1);
+      // Where live is now, not where it was when Live was pressed.
+      expect(pending[before].offsetMs).toBeGreaterThanOrEqual(
+        controller().seek.mock.calls[0][0],
+      );
     });
 
     it("Back closes the buttons and the banner, and is the buttons' alone; the next Back is the guide's", async () => {
