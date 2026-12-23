@@ -170,6 +170,21 @@ describe("playsLine", () => {
     expect(playsLine(read)).toBe(`${label}: ${value}`);
   });
 
+  it("is null for a row with nothing the day can name", () => {
+    expect(
+      playsLine(
+        properties({
+          description: {
+            sources: [{ kind: "collection", key: "c1", label: "" }],
+            kept: [],
+            leaveOut: [],
+            ceiling: null,
+          } as unknown as ChannelProperties["description"],
+        }),
+      ),
+    ).toBeNull();
+  });
+
   it("is not the anchors, and null with no row", () => {
     expect(playsLine(properties({ anchors: ["An anchor"] }))).toBeNull();
     expect(playsLine(properties({ leftoversCeiling: "PG" }))).toBe(

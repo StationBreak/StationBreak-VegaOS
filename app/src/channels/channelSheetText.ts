@@ -8,6 +8,7 @@ import {
   type DraftSource,
   type PlaysItem,
   type PlaysKind,
+  type PlaysRow,
   type RulesDescription,
 } from "@stationbreak/core";
 import { displayText } from "../data/titles";
@@ -105,6 +106,11 @@ function listed(texts: readonly string[]): string {
     : `${named.join(", ")} + ${unnamed} more`;
 }
 
+const rowOf = (row: PlaysRow): PropertyRow => [
+  PLAYS_LABEL[row.kind],
+  listed(row.items.map(itemText)),
+];
+
 /**
  * The guide box's line for a channel with no personality (Fire `ChannelBoxText.playsLine`): the first row of what it
  * plays as "Label: values"; null with no row. The theme's anchors and what narrows the pool are not such rows there.
@@ -115,8 +121,10 @@ export function playsLine(properties: ChannelProperties): string | null {
     [],
     properties.leftoversCeiling,
   )[0];
+  // A row the day names nothing of would only count what it lists: no line.
   if (first === undefined) return null;
-  return `${PLAYS_LABEL[first.kind]}: ${listed(first.items.map(itemText))}`;
+  if (first.items.every((i) => displayText(itemText(i)) === null)) return null;
+  return rowOf(first).join(": ");
 }
 
 /** "What it plays": core's rows, then what narrows the rest. */
@@ -125,9 +133,7 @@ export function playRows(properties: ChannelProperties): PropertyRow[] {
     properties.description,
     properties.anchors,
     properties.leftoversCeiling,
-  ).flatMap((row): PropertyRow[] => {
-    return [[PLAYS_LABEL[row.kind], listed(row.items.map(itemText))]];
-  });
+  ).map(rowOf);
   const only = narrowed(properties.description);
   return only.length === 0
     ? rows

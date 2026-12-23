@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-import { runEngine } from "../runEngine";
 import React from "react";
 import * as ReactNative from "react-native";
 import { Image, StyleSheet } from "react-native";
@@ -13,6 +12,7 @@ import { KeyHintRow } from "../layout/KeyHintRow";
 import { hintRank } from "../layout/keyHints";
 import { hintLine } from "../layout/testing";
 import { BandFlag } from "../layout/BandFlag";
+import { runEngine } from "../runEngine";
 import { Guide } from "./Guide";
 import { TagRow } from "./TagRow";
 
@@ -33,6 +33,10 @@ jest.mock("../debugTrace", () => ({
   trace: jest.fn(),
   errorClass: () => "error",
 }));
+
+// Unmounted after each test: a guide left mounted can take the keys back when it next renders.
+const mounted: ReactTestRenderer[] = [];
+afterEach(() => act(() => mounted.splice(0).forEach((t) => t.unmount())));
 
 /** The guide with the focus on the channel column. */
 function onChannel(
@@ -61,6 +65,7 @@ function onChannel(
     );
   });
   press("left");
+  mounted.push(tree);
   return tree;
 }
 
@@ -294,9 +299,38 @@ describe("a custom channel's line under its name", () => {
       .map((n) => [n.props.children].flat(Infinity).join(""))
       .filter((t) => /^(Genres|Tags|Shows|Titles|Never|Years): /.test(t));
 
-  it("says the first thing it plays", async () => {
-    const tree = onChannel(source);
+  it("says the first thing it plays, and drops it on another channel", async () => {
+    const first = dayOf(40, [[0, 60, "a", 0]]);
+    const second = dayOf(41, [[0, 60, "b", 0]]);
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(
+        <Guide
+          days={
+            [
+              { ...first, channel: { ...first.channel, source } },
+              {
+                ...second,
+                channel: {
+                  ...second.channel,
+                  source: { kind: "leftovers", recipeKey: "gone" },
+                },
+              },
+            ] as unknown as React.ComponentProps<typeof Guide>["days"]
+          }
+          nowMs={DAY_START + 10 * MIN}
+          describe={() => null}
+          onTune={jest.fn()}
+          onClose={jest.fn()}
+          dayEndMs={DAY_START + 1440 * MIN}
+        />,
+      );
+    });
+    press("left");
     await act(async () => {});
-    expect(lines(tree)).toHaveLength(1);
+    expect(lines(tree)).toEqual(["Genres: Preschool, Pre-school"]);
+    press("down");
+    expect(lines(tree)).toEqual([]);
+    mounted.push(tree);
   });
 });

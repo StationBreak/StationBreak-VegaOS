@@ -866,7 +866,8 @@ export function Guide(props: GuideProps) {
       sheetWords(boxDay, describe),
     ).then(
       (properties) => {
-        if (live && properties.personality === null) {
+        // A personality still wins (`tagLineOf`).
+        if (live) {
           setShownPlays({ day: boxDay, line: playsLine(properties) });
         }
       },
