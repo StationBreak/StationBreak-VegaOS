@@ -2031,9 +2031,32 @@ describe("the first tune of the process waits longer for its first picture (Fire
       }
       await tick(20_100);
       expect(t.errors).toEqual([]);
+      // The seek is over, so a later stall is the player's.
+      Object.assign(t.players[0], { paused: false });
+      t.players[0].emit("waiting");
+      await tick(20_100);
+      expect(t.errors).toEqual(["player"]);
       await t.controller.stop();
     },
   );
+
+  it("a seek held short of data lands when the viewer pauses (#732)", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.players[0].emit("playing");
+    t.controller.seek(30_000);
+    t.players[0].emit("waiting");
+    Object.assign(t.players[0], { readyState: 2 });
+    t.players[0].emit("seeked");
+    expect(t.seeks()).toBe(0);
+    t.controller.pause();
+    t.players[0].emit("pause");
+    expect(t.seeks()).toBe(1);
+    await tick(20_100);
+    expect(t.errors).toEqual([]);
+    await t.controller.stop();
+  });
 
   it("refuses to seek a player whose position was dropped (#733)", async () => {
     const t = setup();
