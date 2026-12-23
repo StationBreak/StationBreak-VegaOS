@@ -1104,6 +1104,7 @@ const AppScreens = ({
           trace("refresh:failed", "empty");
           return;
         }
+        const before = state.fetched;
         state.fetched = fresh;
         const now = screenNow.current;
         if (
@@ -1111,7 +1112,8 @@ const AppScreens = ({
           state.edits === edits &&
           now.kind === "channels" &&
           (now.view !== "manage" || edits > 0) &&
-          state.stale.has(now.run)
+          // The stored lineup, a replan of it, or what an earlier fetch put up: an edit dropped meanwhile is in this one.
+          (state.stale.has(now.run) || now.run === before)
         ) {
           setScreen({
             ...now,
@@ -1404,8 +1406,9 @@ const AppScreens = ({
                 store={choicesKeeperFor(run, holder)}
                 mustStore={run.source === "server"}
                 // A replan runs behind the live screen, which keeps playing: when it lands the lineup is swapped in (no re-key), unless the
-                // viewer has moved on from the lineup it was made from (Channels, still or again open, and the Libraries panel get it too). The fetch behind the
-                // launch is not the viewer moving on: an edit with nothing newer is shown over the lineup that fetch swapped in.
+                // viewer has moved on from the lineup it was made from (Channels, still or again open, and the Libraries panel get it
+                // too). The fetch behind the launch is not the viewer moving on: an edit with nothing newer is shown over the lineup
+                // that fetch swapped in.
                 onReplanning={(replanning) => {
                   // It also overtakes an update still out, which planned without the change.
                   const mine = ++newestBuild.current;

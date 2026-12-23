@@ -3331,6 +3331,19 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    it("an edit dropped by a failed library change is in the fetch that follows (#778)", async () => {
+      const { tree, land } = await editThenLibraries();
+      await fetchSettles(0, FRESH_RUN);
+      await changeLibraries();
+      await act(async () => mockLoads[1].settle(fails));
+      await act(async () => land(EDITED));
+      await behind();
+      await fetchSettles(2, BOTH);
+      await act(async () => mockPanel.props.onDone());
+      expect(mockLive.props?.run).toBe(BOTH);
+      act(() => tree.unmount());
+    });
+
     it.each([
       ["a failed library change is followed by it", fails, 2],
       [
