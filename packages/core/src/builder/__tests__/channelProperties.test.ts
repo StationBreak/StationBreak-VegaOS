@@ -34,8 +34,10 @@ function read(extra: object): ChannelRules {
       ...extra,
     }),
   );
-  if (result.kind !== "ok") throw new Error(JSON.stringify(result.kind));
-  return result.rules;
+  // A filler the scheduler does not play yet is read as unsupported, with its rules.
+  if (result.kind === "ok") return result.rules;
+  if (result.kind === "unsupported" && result.rules) return result.rules;
+  throw new Error(result.kind);
 }
 
 const collectionId = "00000000000000000000000000000005";
