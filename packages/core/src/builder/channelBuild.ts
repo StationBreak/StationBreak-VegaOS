@@ -21,6 +21,7 @@ import { LineupDefaults } from "../engine/lineup/lineupDefaults";
 import { BAND_NUMBERS, type StarterCatalogView } from "../engine/lineup/recipe";
 import { StarterCatalog } from "../engine/lineup/starterCatalog";
 import type { ChannelId } from "../model/channelId";
+import { isAdultMarked } from "../rules/adultMark";
 import type { ChannelRules } from "../rules/types";
 import {
   draftFromRules,
@@ -58,6 +59,8 @@ export type BuildRefusal =
   | { readonly kind: "lastOn" }
   | { readonly kind: "customLimit" }
   | { readonly kind: "needsPro" }
+  /** A copy of an opt-in (adult) starter is made switched on, so it asks as switching the starter on does. */
+  | { readonly kind: "optInNotConfirmed" }
   | { readonly kind: "numberTaken"; readonly holder: ChannelId };
 
 /** The edit a build asks for, on the channel `id`, or why there is none. */
@@ -245,6 +248,8 @@ export interface CreateRequest {
   /** A fresh random part for the new channel's ID: 32 hex digits. */
   readonly newId: string;
   readonly pro: boolean;
+  /** The viewer's yes to the opt-in question, needed for a copy of an adult built-in. */
+  readonly confirmedOptIn?: boolean;
 }
 
 /** The edit that creates the channel of `draft`. */
@@ -255,6 +260,10 @@ export function createChannel(request: CreateRequest): BuildPlan {
   if (problem !== null) return refused({ kind: "invalid", problem });
   const from = channelOf(lineup, origin);
   const adult = from !== undefined && isAfterHoursStarter(from);
+  // An adult draft whose origin is gone would be written without its mark: refused.
+  if (draft.adult && from === undefined) {
+    return refused({ kind: "unknownChannel" });
+  }
   if (adult && !pro) return refused({ kind: "needsPro" });
   const source = from?.source;
   const carry =
@@ -263,6 +272,10 @@ export function createChannel(request: CreateRequest): BuildPlan {
       : null;
   if (draft.kept.length > 0 && carry === null) {
     return refused({ kind: "unknownChannel" });
+  }
+  const marked = adult || (carry !== null && isAdultMarked(carry));
+  if (marked && request.confirmedOptIn !== true) {
+    return refused({ kind: "optInNotConfirmed" });
   }
   const id = LineupIds.custom(request.newId);
   return {
@@ -366,8 +379,9 @@ export function buildRefusalOf(
     case "lastOn":
     case "customLimit":
       return { kind: refusal.kind };
-    case "notSwitchable":
     case "optInNotConfirmed":
+      return { kind: refusal.kind };
+    case "notSwitchable":
     case "idTaken":
       return null;
   }

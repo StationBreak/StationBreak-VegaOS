@@ -9,7 +9,11 @@ import {
   type Lineup,
   type LineupChannel,
 } from "../../engine/lineup/lineup";
-import { LineupEdits } from "../../engine/lineup/lineupEdits";
+import {
+  LineupEdits,
+  switchOffEdit,
+  switchOnEdit,
+} from "../../engine/lineup/lineupEdits";
 import { canonicalId } from "../../model/types";
 import { isAdultMarked } from "../../rules/adultMark";
 import { readRulesText } from "../../rules/reader";
@@ -28,7 +32,7 @@ import {
   type BuildPlan,
 } from "../channelBuild";
 
-// The cases of the reference's `ChannelBuildManagerTest.kt` (Fire v1.0.0) over the pure plans.
+// Cases after the reference's `ChannelBuildManagerTest.kt` (Fire v1.0.0), over the pure plans.
 
 const id = (n: number) => canonicalId(n.toString(16).padStart(32, "0"));
 
@@ -175,10 +179,25 @@ describe("the builder's plans", () => {
       newId: id(9),
     };
     expect(reason(createChannel({ ...request, pro: false }))).toBe("needsPro");
-    const plan = createChannel({ ...request, pro: true });
+    expect(reason(createChannel({ ...request, pro: true }))).toBe(
+      "optInNotConfirmed",
+    );
+    expect(reason(createChannel({ ...request, origin: null, pro: true }))).toBe(
+      "unknownChannel",
+    );
+    const plan = createChannel({ ...request, pro: true, confirmedOptIn: true });
     if (plan.kind !== "edit" || plan.edit.kind !== "addCustom")
       throw new Error();
     expect(isAdultMarked(plan.edit.rules)).toBe(true);
+    // The copy asks again whenever it is switched back on.
+    const off = applied(
+      { kind: "edit", id: plan.id, edit: switchOffEdit(plan.id) },
+      applied(plan),
+    );
+    expect(LineupEdits.apply(off, switchOnEdit(plan.id), 1n, 2n)).toEqual({
+      kind: "refused",
+      refusal: { kind: "optInNotConfirmed" },
+    });
   });
 
   it("holds a free lineup to five channels of its own", () => {
@@ -239,5 +258,46 @@ describe("the builder's plans", () => {
       needs: "teens",
     });
     expect(buildRefusalOf({ kind: "idTaken" }, null)).toBeNull();
+  });
+
+  it("opens a custom channel to edit, in the tier of its number", () => {
+    const kids = lineupOf(custom(1, 40), custom(2, 601));
+    const opened = open(LineupIds.custom(id(1)), false, false, kids);
+    if (opened.kind !== "opened") throw new Error(opened.kind);
+    expect(opened.draft).toMatchObject({
+      tier: "kids",
+      number: 40,
+      filters: { maxRating: "PG" },
+    });
+    expect(opened.builtInName).toBeNull();
+  });
+
+  it("copies a kids built-in as a Tots channel", () => {
+    const kids = lineupOf(starter("comedy-club", 5));
+    const opened = open(LineupIds.starter("comedy-club"), true, false, kids);
+    if (opened.kind !== "opened") throw new Error(opened.kind);
+    expect(opened.draft).toMatchObject({ tier: "tots", number: 1 });
+  });
+
+  it("moves a channel into the kids band when Tots is turned on", () => {
+    const key = LineupIds.custom(id(1));
+    const saved = applied(
+      saveChannel(lineup, key, draft({ tier: "tots" }), false),
+    );
+    const held = saved.channels.find((c) => c.id.value === key.value);
+    expect(held?.numberOverride).toBe(1);
+  });
+
+  it("reshuffles, and refuses kept settings with no origin", () => {
+    const key = LineupIds.custom(id(1));
+    const next = applied(reshuffleChannel(lineup, key, 123n, false));
+    const held = next.channels.find((c) => c.id.value === key.value);
+    if (held?.source.kind !== "custom") throw new Error();
+    expect(held.source.rules.seed).toBe(123n);
+    const kept = draft({ kept: [{ kind: "filler" }] });
+    const request = { lineup, draft: kept, newId: id(9), pro: false };
+    expect(reason(createChannel({ ...request, origin: null }))).toBe(
+      "unknownChannel",
+    );
   });
 });
