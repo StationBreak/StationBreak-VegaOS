@@ -610,6 +610,18 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
     } as unknown as ChannelLibrary;
     const opened = draftEdit(out.lineup, channelId(own), library);
     expect(opened!.sources.map((s) => s.label)).toEqual(["Saturday"]);
+    const left = savePlan(out.lineup, channelId(own), {
+      ...draftEdit(out.lineup, channelId(own))!,
+      leaveOut: [{ kind: "collection", key: id, label: id }],
+    });
+    if (left.kind !== "edit") throw new Error(left.kind);
+    const out2 = LineupEdits.apply(out.lineup, left.edit, 1n, 2n);
+    if (out2.kind !== "applied") throw new Error(out2.kind);
+    expect(
+      draftEdit(out2.lineup, channelId(own), library)!.leaveOut.map(
+        (s) => s.label,
+      ),
+    ).toEqual(["Saturday"]);
 
     await act(async () => mockList!.onEdit(own));
     await act(async () =>

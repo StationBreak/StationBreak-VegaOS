@@ -8,6 +8,8 @@ import { draftProblem, type ChannelDraft } from "@stationbreak/core";
 import { SetupButton } from "../setup/SetupFrame";
 import { EditChannelScreen } from "./EditChannelScreen";
 import { SourcesScreen } from "./SourcesScreen";
+import { NarrowScreen } from "./NarrowScreen";
+jest.mock("./NarrowScreen", () => ({ NarrowScreen: () => null }));
 
 let mockBack: (() => boolean) | null = null;
 jest.mock("../stan/openingGate", () => ({
@@ -204,6 +206,41 @@ describe("the edit sheet", () => {
     ]);
   });
 
+  it("keeps what Only include and Leave out set, and saves both", () => {
+    const calls = { onSave: jest.fn(), onBack: jest.fn() };
+    act(() => {
+      tree = create(
+        <EditChannelScreen
+          draft={DRAFT}
+          library={{} as never}
+          message={null}
+          {...calls}
+        />,
+      );
+    });
+    press("Only include");
+    const narrow = tree!.root.findByType(NarrowScreen);
+    const filters = { ...DRAFT.filters, yearFrom: 1980, yearTo: 1989 };
+    act(() => narrow.props.onChange(filters));
+    act(() => void mockBack!());
+    expect(labels()).toContain("Only include: 1980 to 1989");
+    // Unsaved, so Back asks first.
+    act(() => void mockBack!());
+    expect(labels()).toContain("Keep editing");
+    press("Keep editing");
+    press("Leave out");
+    const page = tree!.root.findByType(SourcesScreen);
+    act(() => page.props.onChange([UNCAPPED.sources[0]]));
+    act(() => page.props.onDone());
+    expect(labels()).toContain("Leave out: Western");
+    press("Save and watch");
+    expect(calls.onSave.mock.calls[0][0]).toMatchObject({
+      filters,
+      leaveOut: [UNCAPPED.sources[0]],
+      sources: DRAFT.sources,
+    });
+  });
+
   it("is headed New channel and ends in Save and watch for one not made yet", () => {
     const onSave = jest.fn();
     act(() => {
@@ -221,6 +258,26 @@ describe("the edit sheet", () => {
     expect(labels()).not.toContain("Delete channel");
     press("Save and watch");
     expect(onSave).toHaveBeenCalledWith(DRAFT);
+  });
+
+  it("asks before leaving an unsaved leave-out", () => {
+    act(() => {
+      tree = create(
+        <EditChannelScreen
+          draft={DRAFT}
+          library={{} as never}
+          message={null}
+          onSave={jest.fn()}
+          onBack={jest.fn()}
+        />,
+      );
+    });
+    press("Leave out");
+    const page = tree!.root.findByType(SourcesScreen);
+    act(() => page.props.onChange([UNCAPPED.sources[0]]));
+    act(() => page.props.onDone());
+    act(() => void mockBack!());
+    expect(labels()).toContain("Keep editing");
   });
 
   it("asks before Delete; Cancel and Back keep the channel", () => {

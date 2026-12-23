@@ -136,7 +136,7 @@ export { kidsLockActive } from "./kids/kidsAccess";
 export { CollectionNames, canonicalId } from "./model/types";
 export { decodeUtf8StrictSteps } from "./primitives/utf8";
 // What a channel's rules say it plays and how it runs (the properties sheet).
-export type { ChannelDraft, DraftSource, KeptItem, KeptOrder, OnlyKind, PlayOrder } from "./builder/channelDraft";
+export type { ChannelDraft, DraftFilters, DraftSource, KeptItem, KeptOrder, OnlyKind, PlayOrder } from "./builder/channelDraft";
 export { DEFAULT_FILM_CAP, DEFAULT_SERIES_CAP } from "./rules/types";
 export { shownFilmCap, shownSeriesCap, showsCaps } from "./builder/channelDraft";
 export { playsRowsOf } from "./builder/rulesDescription";

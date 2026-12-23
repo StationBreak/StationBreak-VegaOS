@@ -13,6 +13,7 @@ import {
   saveChannel,
   type BuildPlan,
   type ChannelDraft,
+  type DraftSource,
   type ChannelId,
   type Lineup,
 } from "@stationbreak/core";
@@ -39,16 +40,19 @@ export function draftEdit(
   });
   if (opened.kind !== "opened") return null;
   if (library === undefined) return opened.draft;
-  const { sources } = opened.draft;
+  const { sources, leaveOut } = opened.draft;
   const names = sourceLabelsOf(
     library.snapshot,
     library.collectionNames,
     new Map(),
-    sources,
+    [...sources, ...leaveOut],
   );
+  const named = (list: readonly DraftSource[]) =>
+    list.map((s) => ({ ...s, label: names.get(s) ?? s.key }));
   return {
     ...opened.draft,
-    sources: sources.map((s) => ({ ...s, label: names.get(s) ?? s.key })),
+    sources: named(sources),
+    leaveOut: named(leaveOut),
   };
 }
 

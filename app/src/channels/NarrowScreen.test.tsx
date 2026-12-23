@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+// The Only include page over the synthetic library.
+
+import React, * as mockReact from "react";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import type { DraftFilters } from "@stationbreak/core";
+import { runEngine } from "../runEngine";
+import { SetupButton } from "../setup/SetupFrame";
+import { sourceRows } from "./channelSources";
+import { NarrowScreen } from "./NarrowScreen";
+
+jest.mock("../setup/SetupFrame", () => ({ SetupButton: () => null }));
+jest.mock("@shopify/flash-list", () => ({
+  FlashList: (props: {
+    data: readonly unknown[];
+    renderItem: (entry: { item: unknown }) => React.JSX.Element;
+  }) =>
+    props.data.map((item, i) => (
+      <mockReact.Fragment key={i}>
+        {props.renderItem({ item })}
+      </mockReact.Fragment>
+    )),
+}));
+
+const RUN = runEngine({
+  librarySize: 400,
+  nowMs: BigInt(Date.UTC(2026, 10, 12, 20, 0, 0)),
+  offsetMinutes: 0,
+  clock: () => 0,
+});
+
+const FILTERS: DraftFilters = {
+  genres: ["Gone"],
+  yearFrom: null,
+  yearTo: null,
+  minMinutes: null,
+  maxMinutes: null,
+  only: null,
+  maxRating: "G",
+};
+
+describe("NarrowScreen", () => {
+  let tree: ReactTestRenderer | null = null;
+  afterEach(() => act(() => tree?.unmount()));
+  const button = (label: string) =>
+    tree!.root.findAllByType(SetupButton).find((b) => b.props.label === label)!;
+
+  it("ticks a genre, unticks one the library lost, and keeps a family rating", () => {
+    const onChange = jest.fn();
+    act(() => {
+      tree = create(
+        <NarrowScreen
+          library={RUN.library}
+          filters={FILTERS}
+          tier="kids"
+          onChange={onChange}
+          onDone={jest.fn()}
+        />,
+      );
+    });
+    const genre = sourceRows(RUN.library, "genre", "")[0];
+    // Names from the library never reach the log.
+    expect(button(genre.text).props.logAs).toBe("genre");
+    act(() => button(genre.text).props.onPress());
+    expect(onChange).toHaveBeenLastCalledWith({
+      ...FILTERS,
+      genres: ["Gone", genre.source.key],
+    });
+    act(() => button("✓ Gone").props.onPress());
+    expect(onChange).toHaveBeenLastCalledWith({ ...FILTERS, genres: [] });
+    act(() => button("Rating limit: G").props.onPress());
+    // The next of the kids ladder, not of the grown-up one.
+    expect(onChange.mock.lastCall![0].maxRating).toBe("TV-Y7");
+  });
+});

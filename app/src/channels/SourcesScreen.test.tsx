@@ -90,6 +90,7 @@ describe("SourcesScreen", () => {
     act(() => {
       tree = create(
         <SourcesScreen
+          heading="Sources"
           library={RUN.library}
           sources={[first.source]}
           onChange={onChange}
@@ -122,6 +123,7 @@ describe("SourcesScreen", () => {
     act(() => {
       tree = create(
         <SourcesScreen
+          heading="Sources"
           library={named}
           sources={[library]}
           onChange={onChange}

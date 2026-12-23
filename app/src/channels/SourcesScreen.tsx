@@ -1,26 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 // The builder's Sources page (Fire `SourceTabs` and `SourceList`): a tab of the library's collections, tags, genres or
-// a title search, each row ticked while the channel draws from it. Done and Back return with what is ticked.
+// a title search, each row ticked while it is chosen, to draw from or to leave out. Done and Back return with what is
+// ticked.
 
 import React, { useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { FlashList } from "@shopify/flash-list";
 import type { DraftSource } from "@stationbreak/core";
 import { Text } from "../layout/Text";
 import { SetupButton, SetupField } from "../setup/SetupFrame";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import {
-  sameSource,
   SOURCE_TABS,
   sourceRows,
-  toggled,
   type ChannelLibrary,
   type SourceTab,
 } from "./channelSources";
+import { TickList } from "./TickList";
 
 export function SourcesScreen(props: {
+  /** Says what a tick means: drawn from, or left out. */
+  readonly heading: string;
   readonly library: ChannelLibrary;
   readonly sources: readonly DraftSource[];
   readonly onChange: (sources: readonly DraftSource[]) => void;
@@ -46,6 +47,7 @@ export function SourcesScreen(props: {
 
   return (
     <View style={styles.page}>
+      <Text style={styles.text}>{props.heading}</Text>
       <View style={styles.tabs}>
         {SOURCE_TABS.map(([key, label]) => (
           <SetupButton
@@ -66,26 +68,12 @@ export function SourcesScreen(props: {
           onChangeText={setSearch}
         />
       ) : null}
-      {rows.length === 0 && tab !== "title" ? (
-        <Text style={styles.text}>Nothing in your libraries to list here</Text>
-      ) : null}
-      <FlashList
-        style={styles.list}
-        data={rows}
-        // The ticks are not in the rows.
-        extraData={sources}
-        keyExtractor={(row) => `${row.source.kind}:${row.source.key}`}
-        renderItem={({ item }) => (
-          <SetupButton
-            logAs="source"
-            label={
-              sources.some((s) => sameSource(s, item.source))
-                ? `✓ ${item.text}`
-                : item.text
-            }
-            onPress={() => props.onChange(toggled(sources, item.source))}
-          />
-        )}
+      <TickList
+        rows={rows}
+        ticked={sources}
+        onChange={props.onChange}
+        logAs="source"
+        sayEmpty={tab !== "title"}
       />
     </View>
   );
@@ -95,6 +83,5 @@ const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
     page: { flex: 1, rowGap: 16 },
     tabs: { flexDirection: "row", flexWrap: "wrap", columnGap: 16 },
-    list: { flex: 1 },
     text: { color: c.textPrimary, fontSize: 32 },
   });

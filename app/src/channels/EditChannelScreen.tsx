@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The sheet of a channel of the viewer's own (Fire `EditSheet`), also how a new one is made: name, play order, episodes and films in a row, Save,
-// Reshuffle and Delete channel. OK turns a value row, round past the last. Back asks before it drops changes, and does
-// nothing while a change is stored; Delete asks first.
+// The sheet of a channel of the viewer's own (Fire `EditSheet`), also how a new one is made: name, sources, Only
+// include, Leave out, play order, episodes and films in a row, Save, Reshuffle and Delete channel. OK turns a value
+// row, round past the last. Back asks before it drops changes, and does nothing while a change is stored; Delete asks
+// first.
 
 import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -26,6 +27,8 @@ import { SAVING } from "./channelEdit";
 import { ORDER_NAMES } from "./channelSheetText";
 import { sourcesText, type ChannelLibrary } from "./channelSources";
 import { SourcesScreen } from "./SourcesScreen";
+import { NarrowScreen } from "./NarrowScreen";
+import { narrowText } from "./narrowChoices";
 
 const NEXT_ORDER: Record<PlayOrder, PlayOrder> = {
   shuffle: "rotation",
@@ -49,9 +52,23 @@ function capsTurned(
     : { ...both, [knob]: (both[knob] % 10) + 1 };
 }
 
+// A row is bare when it has nothing to list, as Fire's: the rules may still narrow by what it cannot show.
+const summed = (row: string, what: string) =>
+  what === "" ? row : `${row}: ${what}`;
+
+type Page = "sources" | "leaveOut" | "narrow";
+
 // What the sheet can change, compared by value (Fire's `draft != opened`).
 const editable = (d: ChannelDraft) =>
-  JSON.stringify([d.name, d.order, d.seriesCap, d.filmCap, d.sources]);
+  JSON.stringify([
+    d.name,
+    d.order,
+    d.seriesCap,
+    d.filmCap,
+    d.sources,
+    d.leaveOut,
+    d.filters,
+  ]);
 const changed = (a: ChannelDraft, b: ChannelDraft) =>
   editable(a) !== editable(b);
 
@@ -64,7 +81,7 @@ const orderName = (draft: ChannelDraft): string => {
 export function EditChannelScreen(props: {
   /** The channel as stored. */
   readonly draft: ChannelDraft;
-  /** What the Sources page lists; the row is left out without it. */
+  /** What the pages list; their three rows are left out without it. */
   readonly library?: ChannelLibrary;
   /** What happened to the last change: why it was not made, or that it was. */
   readonly message: string | null;
@@ -79,9 +96,13 @@ export function EditChannelScreen(props: {
   const styles = useThemedStyles(stylesFor);
   const [draft, setDraft] = useState(props.draft);
   const [asking, setAsking] = useState<"delete" | "leave" | null>(null);
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState<Page | null>(null);
   // The sheet comes back with the focus on the row that opened the page (Fire).
-  const [left, setLeft] = useState(false);
+  const [from, setFrom] = useState<Page | null>(null);
+  const open = (page: Page) => {
+    setFrom(page);
+    setPicking(page);
+  };
   const dirty = changed(draft, props.draft);
   const saving = props.message === SAVING;
   // What the last change came to says nothing of the draft once it is turned again (Fire clears it).
@@ -91,7 +112,7 @@ export function EditChannelScreen(props: {
     const sub = addBackListener(() => {
       // Back on a question is its way out.
       if (saving) return true;
-      if (picking) setPicking(false);
+      if (picking !== null) setPicking(null);
       else if (asking !== null) setAsking(null);
       else if (dirty) setAsking("leave");
       else onBack();
@@ -109,12 +130,27 @@ export function EditChannelScreen(props: {
 
   return (
     <View style={[styles.screen, padding]}>
-      {picking && library !== undefined ? (
+      {picking === "narrow" && library !== undefined ? (
+        <NarrowScreen
+          library={library}
+          filters={draft.filters}
+          tier={draft.tier}
+          onChange={(filters) => change({ filters })}
+          onDone={() => setPicking(null)}
+        />
+      ) : picking !== null && library !== undefined ? (
         <SourcesScreen
           library={library}
-          sources={draft.sources}
-          onChange={(sources) => change({ sources })}
-          onDone={() => setPicking(false)}
+          heading={picking === "leaveOut" ? "Leave out" : "Sources"}
+          sources={draft[picking === "leaveOut" ? "leaveOut" : "sources"]}
+          onChange={(picked) =>
+            change(
+              picking === "leaveOut"
+                ? { leaveOut: picked }
+                : { sources: picked },
+            )
+          }
+          onDone={() => setPicking(null)}
         />
       ) : (
         <ScrollView style={styles.scroll} contentContainerStyle={styles.column}>
@@ -151,19 +187,30 @@ export function EditChannelScreen(props: {
                 onChangeText={(name) => change({ name })}
               />
               {library === undefined ? null : (
-                <SetupButton
-                  label={`Sources: ${sourcesText(draft.sources) || "Nothing"}`}
-                  preferred={left}
-                  logAs="sources"
-                  onPress={() => {
-                    setLeft(true);
-                    setPicking(true);
-                  }}
-                />
+                <>
+                  <SetupButton
+                    label={`Sources: ${sourcesText(draft.sources) || "Nothing"}`}
+                    preferred={from === "sources"}
+                    logAs="sources"
+                    onPress={() => open("sources")}
+                  />
+                  <SetupButton
+                    label={summed("Only include", narrowText(draft.filters))}
+                    preferred={from === "narrow"}
+                    logAs="only-include"
+                    onPress={() => open("narrow")}
+                  />
+                  <SetupButton
+                    label={summed("Leave out", sourcesText(draft.leaveOut))}
+                    preferred={from === "leaveOut"}
+                    logAs="leave-out"
+                    onPress={() => open("leaveOut")}
+                  />
+                </>
               )}
               <SetupButton
                 label={`Play order: ${orderName(draft)}`}
-                preferred={!left}
+                preferred={from === null}
                 onPress={() =>
                   // A kept order turns from Shuffle, as Fire's.
                   change({ order: NEXT_ORDER[draft.order ?? "shuffle"] })
