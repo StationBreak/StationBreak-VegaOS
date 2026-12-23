@@ -308,6 +308,18 @@ describe("the sign-in step", () => {
       act(() => tree.unmount());
     });
 
+    it("a failure is said above the fields, in the help's place, so it is on screen with the focus on Password", async () => {
+      const tree = mount(element({ onSignIn: () => Promise.resolve(wrong) }));
+      typeInto(tree, "Username", "tester");
+      await signIn(tree);
+      const shown = drawn(tree);
+      expect(shown.indexOf("Wrong username or password.")).toBeLessThan(
+        shown.indexOf("Username"),
+      );
+      expect(shown).not.toContain("type with your phone");
+      act(() => tree.unmount());
+    });
+
     it("a sign-in that throws is the unknown error and shows nothing of what was thrown", async () => {
       const tree = mount(
         element({
@@ -582,6 +594,20 @@ describe("the sign-in step", () => {
       });
       expect(preferred(tree)).toEqual(["Password"]);
       expect(buttons(tree)).toContain("Edit address");
+      act(() => tree.unmount());
+    });
+
+    it("typing clears an expired Quick Connect's line", () => {
+      const q = quick();
+      const tree = mount(element({ onQuickConnect: q.onQuickConnect }));
+      press(tree, "Quick Connect");
+      q.emit({
+        kind: "Ended",
+        message: QUICK_CONNECT_TEXT.expired,
+        needsCleartextConfirmation: false,
+      });
+      typeInto(tree, "Username", "t");
+      expect(drawn(tree)).not.toContain(QUICK_CONNECT_TEXT.expired);
       act(() => tree.unmount());
     });
 

@@ -250,8 +250,7 @@ export const SignInScreen = ({
         if (
           view.kind === "Ended" &&
           view.error !== undefined &&
-          view.error.kind !== "QuickConnectDisabled" &&
-          view.message !== QUICK_CONNECT_OFF
+          view.error.kind !== "QuickConnectDisabled"
         ) {
           // A server or network failure is the same panel as a sign-in's.
           quickRun.current = null;
@@ -400,8 +399,29 @@ export const SignInScreen = ({
         <BodyText>{SIGNIN_TEXT.signedIn}</BodyText>
       ) : (
         <>
-          <BodyText muted>{SIGNIN_TEXT.help}</BodyText>
-          <BodyText muted>{REMOTE_APP_TIP}</BodyText>
+          {/* A failed attempt takes the help's place, above the fields: below them it is off screen with the focus on Password
+              (Fire draws it below; this form's buttons are stacked, so it is taller). */}
+          {problem !== null && !problem.invalid ? (
+            <View style={styles.panel} testID="signin-error-panel">
+              <ProblemLine
+                message={problem.message}
+                details={problem.details}
+              />
+              {!problem.retypePassword && (
+                <SetupButton
+                  label={SERVER_TEXT.editAddress}
+                  onPress={onEditAddress}
+                  preferred={!problem.focusPassword}
+                  testID="signin-edit-address"
+                />
+              )}
+            </View>
+          ) : (
+            <>
+              <BodyText muted>{SIGNIN_TEXT.help}</BodyText>
+              <BodyText muted>{REMOTE_APP_TIP}</BodyText>
+            </>
+          )}
           {available.password && (
             <>
               <SetupField
@@ -511,22 +531,6 @@ export const SignInScreen = ({
               message={quickEnd.message}
               details={quickEnd.details}
             />
-          )}
-          {problem !== null && !problem.invalid && (
-            <View style={styles.panel} testID="signin-error-panel">
-              <ProblemLine
-                message={problem.message}
-                details={problem.details}
-              />
-              {!problem.retypePassword && (
-                <SetupButton
-                  label={SERVER_TEXT.editAddress}
-                  onPress={onEditAddress}
-                  preferred={!problem.focusPassword}
-                  testID="signin-edit-address"
-                />
-              )}
-            </View>
           )}
         </>
       )}

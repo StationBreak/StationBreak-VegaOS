@@ -41,7 +41,7 @@ Focus: the server step opens on the field, then follows the phase (Cancel while 
 error, Test after Cancel or the dialog's Cancel, the field after Edit address). The cleartext dialog is "Connect without encryption?" with
 Cancel first and focused, then "Connect anyway"; Back is Cancel. Sign-in opens on Username; a refused password (401 or 403), a timeout, an
 unreachable network, a server error or an unknown one puts the focus on the password, anything about the address on Edit address (a Quick
-Connect the server fails too); typing clears the message. Back is the server step, or stops a Quick Connect that is waiting (its panel has
+Connect the server fails too); typing clears the message. Vega shows it above the fields, in the help's place (Fire: below the buttons), so it is on screen. Back is the server step, or stops a Quick Connect that is waiting (its panel has
 Cancel focused).
 
 Progress: the Fire spinner (`ProgressSpinner.kt`: 28 dp, 4 dp round arc of 270 degrees in the text colour, 1100 ms a turn, still under reduced
