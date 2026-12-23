@@ -633,4 +633,24 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     expect(mockReplanned).toHaveBeenCalledTimes(1);
     expect(screen()?.ctx?.lineup).toBe(lineup);
   });
+
+  it("closes once a reset of the stored lineup is made", async () => {
+    mockReplanned.mockImplementationOnce(() =>
+      Promise.resolve({ lineup: { channels: [] } }),
+    );
+    const onDone = jest.fn();
+    const run = { ...RUN, edit: jest.fn() } as unknown as LineupResult;
+    open(
+      {
+        read: () => Promise.resolve(ON),
+        write: () => Promise.resolve(true),
+        forget: () => Promise.resolve(true),
+      },
+      { run, onDone },
+    );
+    await settle();
+    await act(async () => screen()?.onReset());
+    await settle();
+    expect(onDone).toHaveBeenCalledWith(run, null);
+  });
 });
