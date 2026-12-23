@@ -7,7 +7,7 @@ import {
 } from "@stationbreak/core";
 import { runEngine } from "../runEngine";
 import { holdingsLine, holdingsList, holdingsOfDay } from "../guide/holdings";
-import { playRows, runRows, sheetWords } from "./channelSheetText";
+import { playRows, playsLine, runRows, sheetWords } from "./channelSheetText";
 
 // The sheet's blocks, from the synthetic library.
 
@@ -147,5 +147,33 @@ describe("the sheet's words", () => {
     expect(holdingsList({ ...held, names: [] })).toBeNull();
     const hidden = { ...day, pool: [] } as ChannelDay;
     expect(await holdingsOfDay(hidden, describeItem)).toBeNull();
+  });
+});
+
+describe("playsLine", () => {
+  const properties = (over: Partial<ChannelProperties>): ChannelProperties => ({
+    personality: null,
+    description: null,
+    anchors: [],
+    timing: null,
+    leftoversCeiling: null,
+    ...over,
+  });
+
+  it("is the sheet's first row, label and values", async () => {
+    const read = await channelPropertiesOf(
+      channel,
+      StarterCatalog,
+      sheetWords(day, describeItem),
+    );
+    const [label, value] = playRows({ ...read, anchors: [] })[0];
+    expect(playsLine(read)).toBe(`${label}: ${value}`);
+  });
+
+  it("is not the anchors, and null with no row", () => {
+    expect(playsLine(properties({ anchors: ["An anchor"] }))).toBeNull();
+    expect(playsLine(properties({ leftoversCeiling: "PG" }))).toBe(
+      "Never: Anything rated above PG",
+    );
   });
 });

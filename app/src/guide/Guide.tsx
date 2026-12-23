@@ -14,6 +14,7 @@ import {
   TITLE_FONT,
   twoLinesFit,
 } from "./guideCells";
+import { playsLine, sheetWords } from "../channels/channelSheetText";
 import { RunLabel } from "./RunLabel";
 import { useRowRuns } from "./useRowRuns";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
@@ -40,7 +41,7 @@ import { backHint, type KeyHintPair } from "../layout/keyHints";
 import { guideFigures, guideProse, guideText } from "../layout/typography";
 import type { ChannelDay } from "@stationbreak/core";
 import type { StarterCatalogView } from "@stationbreak/core";
-import { StarterCatalog } from "@stationbreak/core";
+import { channelPropertiesOf, StarterCatalog } from "@stationbreak/core";
 import {
   channelIdentityOf,
   channelTagsOf,
@@ -267,6 +268,8 @@ const BOX_KEEP_ORDER: readonly BoxSlot[] = [
 function ChannelBox(props: {
   row: GuideRow;
   identity: ChannelIdentity | null;
+  /** `playsLine` of a channel with no personality, once its names are read. */
+  plays: string | null;
   held: ChannelHoldings | null;
   nowMs: number;
   words: GuideWords;
@@ -277,9 +280,9 @@ function ChannelBox(props: {
 }) {
   const palette = useGuidePalette();
   const colors = useGuideColors();
-  const { row, identity, held, nowMs, words, initials, s, room } = props;
+  const { row, identity, plays, held, nowMs, words, initials, s, room } = props;
   const band = numberBandOf(row.channelNumber);
-  const tagLine = identity === null ? null : tagLineOf(identity);
+  const tagLine = identity === null ? null : tagLineOf(identity, plays);
   const tags = identity === null ? [] : channelTagsOf(identity);
   const line = onNowNextLine(row.cells, nowMs, formatClock, words);
   const showNext =
@@ -846,6 +849,35 @@ export function Guide(props: GuideProps) {
     };
   }, [boxDay, describe]);
 
+  // A channel with no personality says what it plays instead (Fire `ChannelIdentity.plays`); no rest needed, as the
+  // lookups are the day's own.
+  const [shownPlays, setShownPlays] = useState<{
+    readonly day: ChannelDay;
+    readonly line: string | null;
+  } | null>(null);
+  useEffect(() => {
+    if (boxDay === undefined) return undefined;
+    const kind = boxDay.channel.source.kind;
+    if (kind !== "custom" && kind !== "starter") return undefined;
+    let live = true;
+    channelPropertiesOf(
+      boxDay.channel,
+      catalog,
+      sheetWords(boxDay, describe),
+    ).then(
+      (properties) => {
+        if (live && properties.personality === null) {
+          setShownPlays({ day: boxDay, line: playsLine(properties) });
+        }
+      },
+      // The box shows the channel without the line.
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [boxDay, catalog, describe]);
+
   // The next day is wanted once the guide's window (Fire's 6 h, from now or the viewport start, whichever is later) reaches
   // today's day end, whatever the focus or keys, and asked for once (#292).
   const askedNextDay = useRef(false);
@@ -1077,6 +1109,11 @@ export function Guide(props: GuideProps) {
                 <ChannelBox
                   row={focusedRow}
                   identity={identities.get(focusedRow.channelId) ?? null}
+                  plays={
+                    shownPlays !== null && shownPlays.day === boxDay
+                      ? shownPlays.line
+                      : null
+                  }
                   held={
                     shownHeld !== null && shownHeld.day === boxDay
                       ? shownHeld.held

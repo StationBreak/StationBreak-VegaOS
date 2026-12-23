@@ -10,8 +10,6 @@ import { STATION_BREAK, type GuideCell } from "./guideModel";
 
 // The words of the guide's channel box under the name (reference feature/guide/.../ui/ChannelBoxText.kt, #777): its tag
 // line, its tags, and what is on now and next. Pure functions; the box itself is drawn by Guide.tsx.
-//
-// Not ported yet: a custom channel's tag line from the first row of the properties sheet's "What it plays".
 
 export type ChannelKind = "starter" | "custom" | "leftovers";
 
@@ -64,7 +62,7 @@ export function channelIdentityOf(
 }
 
 /** The leftovers channel's line in the properties sheet's words. */
-export const PLAYS_LEFTOVERS = "Plays whatever nothing else does";
+export const PLAYS_LEFTOVERS = "Plays what has no channel of its own";
 
 /** The tag line: its text, and whether it is the recipe's own personality or words about the rules. */
 export interface TagLine {
@@ -76,16 +74,19 @@ const QUOTES = /^["“”'‘’]+|["“”'‘’]+$/g;
 
 /**
  * The line under the channel's name: a starter's personality, without quotation marks; a leftovers channel's "Plays
- * whatever nothing else does"; null when there is nothing to say.
+ * what has no channel of its own"; else `plays` (`playsLine`); null when there is nothing to say.
  */
-export function tagLineOf(identity: ChannelIdentity): TagLine | null {
+export function tagLineOf(
+  identity: ChannelIdentity,
+  plays: string | null = null,
+): TagLine | null {
   const personality =
     identity.personality?.trim().replace(QUOTES, "").trim() ?? "";
   if (personality !== "") return { text: personality, personality: true };
   if (identity.kind === "leftovers") {
     return { text: PLAYS_LEFTOVERS, personality: false };
   }
-  return null;
+  return plays === null ? null : { text: plays, personality: false };
 }
 
 /**

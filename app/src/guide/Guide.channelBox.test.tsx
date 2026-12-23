@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import { runEngine } from "../runEngine";
 import React from "react";
 import * as ReactNative from "react-native";
 import { Image, StyleSheet } from "react-native";
@@ -272,5 +273,30 @@ describe("Guide first cell's Left hint", () => {
     const tree = onChannel(undefined, FAMILY_MODE);
     press("right");
     expect(hintLine(tree)).toBe("OK Watch   Back Open the menu");
+  });
+});
+
+describe("a custom channel's line under its name", () => {
+  const source = {
+    kind: "custom",
+    rules: runEngine({
+      librarySize: 400,
+      nowMs: BigInt(Date.UTC(2026, 10, 12, 20, 0, 0)),
+      offsetMinutes: 0,
+      clock: () => 0,
+    }).lineup.channels.flatMap((c) =>
+      c.source.kind === "starter" ? [c.source.rules] : [],
+    )[0],
+  };
+  const lines = (tree: ReactTestRenderer) =>
+    tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""))
+      .filter((t) => /^(Genres|Tags|Shows|Titles|Never|Years): /.test(t));
+
+  it("says the first thing it plays", async () => {
+    const tree = onChannel(source);
+    await act(async () => {});
+    expect(lines(tree)).toHaveLength(1);
   });
 });

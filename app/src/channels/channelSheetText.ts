@@ -105,6 +105,20 @@ function listed(texts: readonly string[]): string {
     : `${named.join(", ")} + ${unnamed} more`;
 }
 
+/**
+ * The guide box's line for a channel with no personality (Fire `ChannelBoxText.playsLine`): the first row of what it
+ * plays as "Label: values"; null with no row. The theme's anchors and what narrows the pool are not such rows there.
+ */
+export function playsLine(properties: ChannelProperties): string | null {
+  const first = playsRowsOf(
+    properties.description,
+    [],
+    properties.leftoversCeiling,
+  )[0];
+  if (first === undefined) return null;
+  return `${PLAYS_LABEL[first.kind]}: ${listed(first.items.map(itemText))}`;
+}
+
 /** "What it plays": core's rows, then what narrows the rest. */
 export function playRows(properties: ChannelProperties): PropertyRow[] {
   const rows = playsRowsOf(
