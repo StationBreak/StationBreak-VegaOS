@@ -2272,7 +2272,7 @@ describe("LiveScreen", () => {
       const { source, pending } = fakePlayback();
       mount(source, { run: RUN12, startChannel: 5 });
       await act(async () =>
-        pending[0].answer({ kind: "none", reason: "noStream" } as never),
+        pending[0].answer({ kind: "none", reason: "noSession" } as never),
       );
       expect(shown()).toContain("isn't available");
       press("7");
@@ -2454,7 +2454,7 @@ describe("LiveScreen", () => {
       mount(source, { run: RUN12, startChannel: 5 });
       press("1");
       await act(async () =>
-        pending[0].answer({ kind: "none", reason: "noStream" } as never),
+        pending[0].answer({ kind: "none", reason: "noSession" } as never),
       );
       expect(shown()).toContain("isn't available");
       act(() => {
@@ -4038,7 +4038,7 @@ describe("LiveScreen", () => {
     it("the static is absent in the card state (nothing to play), where the card says so", async () => {
       const { tree, pending } = await chosen("snow");
       await act(async () =>
-        pending[0].answer({ kind: "none", reason: "noStream" } as never),
+        pending[0].answer({ kind: "none", reason: "noSession" } as never),
       );
       expect(hasNoise(tree)).toBe(false);
       expect(JSON.stringify(tree.toJSON())).toContain("isn't available");
@@ -4138,7 +4138,7 @@ describe("LiveScreen", () => {
 
     it("the card of a tune that cannot play is the Dark card with the primary text, in both appearances", async () => {
       for (const stored of [null, "light"]) {
-        const tree = await open(stored, { kind: "none", reason: "noStream" });
+        const tree = await open(stored, { kind: "none", reason: "noSession" });
         const colours = drawn(tree);
         expect(colours).toContain(withAlpha(dark.page, 0.92));
         expect(colours.filter((c) => !allowed.has(c))).toEqual([]);
@@ -4739,14 +4739,52 @@ describe("LiveScreen", () => {
       expect(shown()).toContain("TECHNICAL DIFFICULTIES");
     });
 
-    it("is not shown for a channel with no stream to offer or one that is off the air", async () => {
+    it("is not shown when there is no signed-in session to ask with", async () => {
       const { source, pending } = fakePlayback();
       mount(source);
       await act(async () =>
-        pending[0].answer({ kind: "none", reason: "noStream" } as never),
+        pending[0].answer({ kind: "none", reason: "noSession" } as never),
       );
       expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+      expect(shown()).toContain("isn't available");
     });
+
+    const NO_STREAM = { kind: "none", reason: "noStream" } as never;
+
+    it("no stream is retried once, then shows the slate, and a later tune plays by itself (#408)", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(NO_STREAM));
+      expect(pending).toHaveLength(2);
+      expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+      await act(async () => pending[1].answer(NO_STREAM));
+      expect(shown()).toContain("TECHNICAL DIFFICULTIES");
+      await act(async () => {
+        jest.advanceTimersByTime(SLATE_HOLD_MS);
+      });
+      expect(shown()).toContain("GONE TO BED");
+      // Past the block's end: the next block tunes by itself.
+      act(() => {
+        jest.advanceTimersByTime(80 * MIN);
+      });
+      expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+      expect(pending.map((p) => p.id)).toEqual(["a", "a", "b"]);
+    });
+
+    it.each(["noSession", "refused"])(
+      "%s keeps the card, with no retry and the source not released",
+      async (reason) => {
+        const { source, pending } = fakePlayback();
+        const release = jest.fn();
+        mount({ ...source, release });
+        await act(async () =>
+          pending[0].answer({ kind: "none", reason } as never),
+        );
+        expect(shown()).toContain("isn't available");
+        expect(pending).toHaveLength(1);
+        expect(release).not.toHaveBeenCalled();
+      },
+    );
 
     it("holds the slate 3 s, then (50 min left, no stand-in to name) holds the ident to the block's end, and the next block plays", async () => {
       const { source, pending } = fakePlayback();
@@ -4853,6 +4891,16 @@ describe("LiveScreen", () => {
       await wait(1);
       expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
       expect(pending[1].offsetMs).toBe(0);
+    });
+
+    it("with 30 min or less left and no stream from the server: the retry, the slate, then the next show (#408)", async () => {
+      const { pending } = open(40);
+      const none = { kind: "none", reason: "noStream" } as never;
+      await act(async () => pending[0].answer(none));
+      await act(async () => pending[1].answer(none));
+      await wait(SLATE_HOLD_MS);
+      expect(pending.map((p) => p.id)).toEqual(["a", "a", "b"]);
+      expect(pending[2].offsetMs).toBe(0);
     });
 
     it("the drift then carries on: the show after is asked when the sitting's block ends, not the clock's", async () => {
@@ -7054,9 +7102,18 @@ describe("LiveScreen", () => {
           reason: "noStream",
         } as unknown as PlaybackTarget),
       );
-      expect(controller().stop).toHaveBeenCalledTimes(1);
-      expect(failed).toHaveBeenCalledTimes(1);
-      expect(JSON.stringify(mounted?.toJSON())).toContain("isn't available");
+      // The one retry, which finds nothing either.
+      await act(async () =>
+        pending[1].answer({
+          kind: "none",
+          reason: "noStream",
+        } as unknown as PlaybackTarget),
+      );
+      expect(controller().stop).toHaveBeenCalled();
+      expect(failed).toHaveBeenCalledTimes(2);
+      expect(JSON.stringify(mounted?.toJSON())).toContain(
+        "TECHNICAL DIFFICULTIES",
+      );
     });
   });
 

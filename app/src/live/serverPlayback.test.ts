@@ -2587,7 +2587,7 @@ describe("an expired session", () => {
     const target = await new ServerPlaybackSource(media, () => SESSION, {
       onSessionExpired: () => signedOut++,
     }).describe(ITEM, 0);
-    expect(target).toEqual({ kind: "none", reason: "noStream" });
+    expect(target).toEqual({ kind: "none", reason: "refused" });
     expect(signedOut).toBe(1);
   });
 
@@ -2730,7 +2730,7 @@ describe("a 403 on the media path", () => {
       onSessionExpired: () => signedOut++,
     }).describe(ITEM, 0);
     await settle();
-    expect(target).toEqual({ kind: "none", reason: "noStream" });
+    expect(target).toEqual({ kind: "none", reason: "refused" });
     expect(signedOut).toBe(1);
 
     let kept = 0;
