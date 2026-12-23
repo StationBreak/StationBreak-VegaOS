@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import {
   StarterCatalog,
   channelPropertiesOf,
@@ -107,6 +108,36 @@ describe("the sheet's words", () => {
       ["Block length", "3 in a row"],
       ["Matching code", "AAAA-BBBB"],
     ]);
+  });
+
+  it("names a show by its series and a picked title by itself", async () => {
+    const episode = { id: "e1", seriesId: "s1" };
+    const words = sheetWords(
+      { pool: [episode] } as unknown as ChannelDay,
+      (id) =>
+        id === "e1" || id === "m1"
+          ? { ...describeItem(day.pool[0].id)!, title: id, seriesName: "Show" }
+          : null,
+    );
+    const asked = [
+      { kind: "show", key: "s1" },
+      { kind: "pick", key: "m1" },
+    ] as const;
+    expect([...(await words.sourceLabels(asked)).values()]).toEqual([
+      "Show",
+      "m1",
+    ]);
+  });
+
+  it("words the days, the titles not listed and which list it is", async () => {
+    const held = (await holdingsOfDay(day, describeItem))!;
+    const many = { ...held, days: 9, names: ["A"], more: 2 };
+    expect(holdingsLine(many)).toContain("(about 9 days)");
+    expect(holdingsList({ ...many, homeTo: true })).toEqual({
+      label: "Home to:",
+      names: "A + 2 more",
+    });
+    expect(holdingsList({ ...many, homeTo: false })?.label).toBe("Mostly:");
   });
 
   it("says what a day holds, and nothing for a hidden one", async () => {
