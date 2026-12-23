@@ -199,6 +199,8 @@ export class HlsUrls implements StreamUrls {
       options.fragmentedMp4 === true ? Codecs.MP4 : Codecs.TS,
     );
     url.param("BreakOnNonKeyFrames", "True");
+    // Experiment (#485): 6 s segments halve a long item's playlist, which Shaka parses on the JS thread.
+    url.param("SegmentLength", 6);
     url.param("AllowVideoStreamCopy", !forceTranscode);
     url.param("AllowAudioStreamCopy", true);
     if (audio !== null) url.param("AudioStreamIndex", audio);
