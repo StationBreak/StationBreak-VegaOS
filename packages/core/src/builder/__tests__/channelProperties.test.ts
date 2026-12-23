@@ -13,13 +13,13 @@ import {
 import { exactMatcher, prefixMatcher } from "../../engine/lineup/theme";
 import { readRulesText } from "../../rules/reader";
 import type { ChannelRules } from "../../rules/types";
-import { draftFromRules, keptInForce } from "../channelDraft";
+import { draftFromRules, keptInForce, type DraftSource } from "../channelDraft";
 import {
   channelPropertiesOf,
   scheduleCodeOf,
   type ChannelWords,
 } from "../channelProperties";
-import { playsRowsOf } from "../rulesDescription";
+import { describeRules, playsRowsOf } from "../rulesDescription";
 
 // The cases of the reference's `ChannelPropertiesTest.kt`, `RulesDescriptionTest.kt`, `PlaysRowsTest.kt` and the
 // `fromRules` side of `DraftRulesTest.kt` that bear on the properties sheet (Fire v1.0.0).
@@ -267,5 +267,128 @@ describe("the draft of a channel's rules", () => {
     expect(draft.order).toBeNull();
     expect(keptInForce(draft)).toEqual([order, short]);
     expect(keptInForce({ ...draft, order: "shuffle" })).toEqual([]);
+  });
+});
+
+// The same inputs as `PlaysRowsTest.theRowsComeInTheSheetsOrderEachWithAnythingInIt`.
+it("lists every row with its items, in the sheet's order", () => {
+  const source = (kind: DraftSource["kind"], label: string): DraftSource => ({
+    kind,
+    key: label,
+    label,
+  });
+  const names = (...texts: string[]) =>
+    texts.map((text) => ({ kind: "name", text }));
+  const rows = playsRowsOf(
+    {
+      sources: [
+        source("library", "Films"),
+        source("show", "Stargate"),
+        source("collection", "Star Trek"),
+        source("genre", "Comedy"),
+        source("tag", "Cosy"),
+        source("pick", "Heat"),
+      ],
+      leaveOut: [source("tag", "Late")],
+      kept: [
+        { kind: "studioSource", name: "Acme" },
+        { kind: "years", from: 1990, to: 1999 },
+        { kind: "studioExclusion", name: "Bad Films" },
+      ],
+      narrowing: {
+        genres: ["Narrowed"],
+        notGenres: [],
+        tags: [],
+        studios: [],
+        yearFrom: null,
+        yearTo: null,
+        runtime: null,
+        episodeRuntime: null,
+        movieRuntime: null,
+        only: null,
+      },
+      ceiling: "PG",
+      order: { kind: "play", order: "shuffle" },
+      showsCaps: false,
+      seriesCap: null,
+      filmCap: null,
+    },
+    ["Noir"],
+  );
+
+  expect(rows).toEqual([
+    { kind: "genres", items: names("Comedy") },
+    { kind: "tags", items: names("Cosy") },
+    { kind: "collections", items: names("Star Trek") },
+    { kind: "shows", items: names("Stargate") },
+    { kind: "titles", items: names("Heat") },
+    { kind: "libraries", items: names("Films") },
+    { kind: "studios", items: names("Acme") },
+    { kind: "years", items: [{ kind: "years", from: 1990, to: 1999 }] },
+    { kind: "always", items: names("Noir") },
+    {
+      kind: "never",
+      items: [
+        ...names("Late", "Bad Films"),
+        { kind: "ratedAbove", rating: "PG" },
+      ],
+    },
+  ]);
+});
+
+describe("what the builder cannot show", () => {
+  // Rules the builder writes itself: capped shuffle, 06:00, back to back. Nothing is kept.
+  const plain = {
+    ordering: { mode: "shuffle", caps: { series: 3, film: 1 } },
+    timing: {
+      broadcastDay: { utcOffsetMinutes: 0, start: "06:00" },
+      alignToGrid: false,
+    },
+  };
+  const keptOf = (extra: object) =>
+    draftFromRules(read({ ...plain, ...extra }), (s) => s.key).kept;
+  const other = [{ kind: "otherSettings" }];
+
+  it("keeps nothing of the builder's own rules, the adult mark included", () => {
+    expect(keptOf({})).toEqual([]);
+    expect(keptOf({ stationbreakAdult: true })).toEqual([]);
+  });
+
+  it("says other settings for each thing it would write differently", () => {
+    expect(keptOf({ unknownField: 1 })).toEqual(other);
+    expect(
+      keptOf({ sources: [{ type: "genre", name: "A", extra: 1 }] }),
+    ).toEqual(other);
+    expect(
+      keptOf({ exclusions: [{ type: "yearRange", from: 1950, to: 1959 }] }),
+    ).toEqual(other);
+    expect(
+      keptOf({ ordering: { ...plain.ordering, repeatGapMinutes: 60 } }),
+    ).toEqual(other);
+    expect(keptOf({ filler: { mode: "none" } })).toEqual(other);
+    expect(keptOf({ filters: { episodeRuntime: { minMinutes: 20 } } })).toEqual(
+      other,
+    );
+  });
+
+  it("names a studio exclusion, filler and the grid", () => {
+    expect(keptOf({ exclusions: [{ type: "studio", name: "acme" }] })).toEqual([
+      { kind: "studioExclusion", name: "acme" },
+    ]);
+    expect(
+      keptOf({
+        filler: { mode: "padToGrid", source: { type: "tag", name: "f" } },
+      }),
+    ).toEqual([{ kind: "filler" }]);
+    expect(
+      keptOf({ timing: { broadcastDay: plain.timing.broadcastDay } }),
+    ).toEqual([{ kind: "backToBackOff" }]);
+  });
+
+  it("shows no caps for In order", () => {
+    const rules = read({ ...plain, ordering: { mode: "inOrder" } });
+    const draft = draftFromRules(rules, (s) => s.key);
+
+    expect(describeRules(rules, draft).showsCaps).toBe(false);
   });
 });
