@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { filterExtras } from "../engine/extrasFilter";
-import { groupCollectionsOf } from "../engine/groupCollections";
 import { isMadeForKids } from "../engine/kidHold";
 import { evaluatePoolSteps } from "../engine/poolEvaluator";
 import { POOL_OPEN } from "../engine/poolPolicy";
 import { schedulerSettingsFromRules } from "../engine/schedulerSettingsFromRules";
 import type { Steps } from "../engine/stepping";
-import { Ceilings, policyRules } from "../engine/lineup/channelDays";
+import {
+  Ceilings,
+  policyRules,
+  ruledPoolSteps,
+} from "../engine/lineup/channelDays";
+import { isAfterHoursStarter } from "../engine/lineup/kidStatus";
 import {
   createLineupChannel,
   customSource,
@@ -19,19 +23,13 @@ import { BAND_NUMBERS, type StarterCatalogView } from "../engine/lineup/recipe";
 import { StarterCatalog } from "../engine/lineup/starterCatalog";
 import { channelId, type ChannelId } from "../model/channelId";
 import { TITLE_WEIGHTS_NONE } from "../model/schedule";
-import {
-  canonicalIdOrNull,
-  type CanonicalId,
-  type RuleSnapshot,
-} from "../model/types";
-import { AFTER_HOURS_KEY } from "../rules/adultMark";
+import { type CanonicalId, type RuleSnapshot } from "../model/types";
 import type { ChannelRules, Source } from "../rules/types";
-import { build as epochPoolOf } from "../scheduler/epochPool";
 import { buildDay, type Day } from "../scheduler/day";
 import { cutoff, epochNumber } from "../scheduler/epochs";
 import type { ChannelDraft, DraftSource } from "./channelDraft";
 import { tierNormalised } from "./draftProblems";
-import { draftToRules, type RulesTarget } from "./draftRules";
+import { bareSourceOf, draftToRules, type RulesTarget } from "./draftRules";
 import { TIER_BANDS, tierOfNumber, type FamilyTier } from "./familyTier";
 
 // Ported from the reference's `ChannelPreviews.kt` (spec 22, Fire v1.0.0): what a channel being built would air, from
@@ -112,10 +110,7 @@ function* previewOf(request: PreviewRequest): Steps<ChannelPreview> {
   const draft = tierNormalised(request.draft);
   const target = targetOf(request);
   if (target === null) return UNAVAILABLE;
-  // Kept settings come from the rules they were read from: without them the draft cannot be previewed.
-  const previous = target.kind === "new" ? target.carry : target.previous;
-  if (draft.kept.length > 0 && previous === null) return UNAVAILABLE;
-
+  // Throws, so `unavailable`, for kept settings whose rules are gone.
   const rules = draftToRules(draft, lineup.utcOffsetMinutes, target);
   const channel = syntheticChannel(lineup, draft, rules, atMs, catalog);
   const ceilings = new Ceilings(catalog, lineup.catalogVersion);
@@ -130,10 +125,14 @@ function* previewOf(request: PreviewRequest): Steps<ChannelPreview> {
     const snapshot = filterExtras(
       request.readSnapshot(cutoff(settings, n)),
     ).snapshot;
-    const ruled = policyRules(ceilings, rules, channel);
-    const pool = yield* evaluatePoolSteps(ruled.rules, snapshot, ruled.policy);
-    const items = epochPoolOf(settings, pool.items, n);
-    const films = groupCollectionsOf(ruled.rules, snapshot, items);
+    const { day: items, films } = yield* ruledPoolSteps(
+      ceilings,
+      rules,
+      channel,
+      snapshot,
+      settings,
+      n,
+    );
     const day = buildDay(settings, items, n, films, TITLE_WEIGHTS_NONE);
     today ??= { pool: items, snapshot };
     aired.push(
@@ -201,19 +200,20 @@ function previewItem(program: {
 // `editing` (null when it is gone or not custom: save refuses it), or a new channel carrying the rules of its origin.
 function targetOf(request: PreviewRequest): RulesTarget | null {
   const { lineup, editing, origin } = request;
-  const sourceOf = (id: ChannelId | null) =>
-    lineup.channels.find((c) => c.id.value === id?.value)?.source;
+  const channelOf = (id: ChannelId | null) =>
+    lineup.channels.find((c) => c.id.value === id?.value);
   if (editing !== null) {
-    const source = sourceOf(editing);
+    const source = channelOf(editing)?.source;
     return source?.kind === "custom"
       ? { kind: "edit", previous: source.rules }
       : null;
   }
-  const held = sourceOf(origin);
+  const opened = channelOf(origin);
+  const held = opened?.source;
   const carry =
     held?.kind === "starter" || held?.kind === "custom" ? held.rules : null;
   // A built-in whose copies are adult content (#984): After Hours. Read from the stored channel, never from a draft.
-  const adult = held?.kind === "starter" && held.recipeKey === AFTER_HOURS_KEY;
+  const adult = opened !== undefined && isAfterHoursStarter(opened);
   if (adult && !request.adultAllowed) return null;
   return { kind: "new", carry, adult };
 }
@@ -301,12 +301,8 @@ function reasonOf(
 }
 
 // Only a show or a single film is a pick; the other sources are not listed as skipped.
-function pickSource({ kind, key }: DraftSource): Source | null {
-  const id = canonicalIdOrNull(key);
-  if (id === null || (kind !== "show" && kind !== "pick")) return null;
-  return {
-    kind: kind === "show" ? "series" : "item",
-    id,
-    extras: new Map(),
-  };
+function pickSource(pick: DraftSource): Source | null {
+  return pick.kind === "show" || pick.kind === "pick"
+    ? bareSourceOf(pick)
+    : null;
 }

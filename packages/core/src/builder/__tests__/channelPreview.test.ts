@@ -12,7 +12,8 @@ import { draftToRules } from "../draftRules";
 import { draftFromRules, type ChannelDraft } from "../channelDraft";
 import { previewSteps, type PreviewRequest } from "../channelPreview";
 
-// The cases of the reference's `ChannelPreviewsTest.kt` (Fire v1.0.0) that bear on the pure preview.
+// The cases of the reference's `ChannelPreviewsTest.kt` (Fire v1.0.0) for the pool, the picks and the layout; its caching and threading cases have no
+// counterpart here.
 
 const id = (n: number) => canonicalId(n.toString(16).padStart(32, "0"));
 const HOUR = 3_600_000n;
@@ -296,5 +297,49 @@ describe("previewSteps", () => {
       episode: 2,
       minutes: 60,
     });
+  });
+
+  it("says a kids pick is above the rating, and lists a PG ceiling's", () => {
+    const held = snapshot({ items: [film(9, "Children", "R")] });
+    const pick = { kind: "pick", key: id(9), label: "Late" } as const;
+    const above = [{ label: "Late", reason: "aboveKidsRating" }];
+    for (const change of [
+      { tier: "tots" as const },
+      { filters: { ...draft().filters, maxRating: "PG" } },
+    ]) {
+      const result = preview(
+        { draft: draft({ ...change, sources: [pick] }) },
+        () => held,
+      );
+      expect(result).toEqual({ kind: "nothingFits", skipped: above });
+    }
+  });
+
+  it("goes on into the next day, as the lineup airs it", () => {
+    const rules = draftToRules(draft(), 0, { kind: "new", carry: null });
+    const held = createLineup({
+      ...lineup,
+      channels: [lineupChannel("custom:b", 601, customSource(rules))],
+    });
+    const on = (atMs: bigint) =>
+      channelDays(held, atMs, () => library, { extrasFromMs: 0n })[0];
+    const late = on(NOON).epochEndMs - 1n;
+    const programs = (atMs: bigint, from: bigint) =>
+      on(atMs).day.blocks.flatMap((block) =>
+        block.endMs > from && block.content.kind === "Program"
+          ? [block.content.itemId]
+          : [],
+      );
+    const expected = [
+      ...programs(late, late),
+      ...programs(late + 1n, late + 1n),
+    ].slice(0, 12);
+    const result = preview({
+      lineup: held,
+      editing: channelId("custom:b"),
+      atMs: late,
+    });
+    if (result.kind !== "ready") throw new Error(result.kind);
+    expect(result.next.map((i) => i.id)).toEqual(expected);
   });
 });
