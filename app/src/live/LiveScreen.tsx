@@ -1481,6 +1481,12 @@ export function LiveScreen(props: LiveScreenProps) {
     },
     [refreshDays, vnow],
   );
+  const onAirDriftedRef = useRef(onAirDrifted);
+  onAirDriftedRef.current = onAirDrifted;
+  const airAllowedRef = useRef(airAllowed);
+  airAllowedRef.current = airAllowed;
+  // The last open found no channel, and nothing has been tuned since: a new lineup is opened again.
+  const noneOn = useRef(false);
   const playAir = useCallback(
     (air: OnAir, quiet: boolean, atBlockStart = false) => {
       // Nothing is tuned while the app is in the background: a block timer or a flip that settles then must not start the
@@ -1528,6 +1534,7 @@ export function LiveScreen(props: LiveScreenProps) {
           );
         return;
       }
+      noneOn.current = false;
       // Any tune ends a number being typed (this one may be its own), and the flips queued before the screen's first tune.
       clearEntry();
       // A tune ends the Select banner's buttons (Fire: a tune writes the next state in their place).
@@ -1632,16 +1639,17 @@ export function LiveScreen(props: LiveScreenProps) {
           );
           // A viewer behind stays put: the transport's own tick catches up at the item's end.
           if (behind) return;
+          // Through refs: a lineup swapped in since this tune, and its lock, apply.
           const next =
             driftRef.current > 0
-              ? onAirDrifted(
+              ? onAirDriftedRef.current(
                   air.channel,
                   air.kind === "offAir" ? 0 : air.blockEndMs,
                 )
               : afterBlock(refreshDaysRef.current(now), air, now);
           if (next !== null) playAirRef.current(next, true, true);
           // The lock refuses the channel this block was on (it turned on or changed): the old player must not run on.
-          else if (!airAllowed(air)) holdForLock();
+          else if (!airAllowedRef.current(air)) holdForLock();
         }, wait);
       }
     },
@@ -1660,7 +1668,6 @@ export function LiveScreen(props: LiveScreenProps) {
       props.nowBannerAtBlockStart,
       vnow,
       cancelDead,
-      onAirDrifted,
     ],
   );
   playAirRef.current = playAir;
@@ -1993,9 +2000,6 @@ export function LiveScreen(props: LiveScreenProps) {
   useEffect(() => {
     reporting.current?.start();
   }, []);
-
-  // The last open found no channel: a new lineup is opened again.
-  const noneOn = useRef(false);
 
   // Tunes the channel the screen opens on: the wanted one when it is on the air, else the first.
   const openChannel = useCallback(() => {
@@ -2465,14 +2469,19 @@ export function LiveScreen(props: LiveScreenProps) {
   useEffect(() => {
     if (shownRun.current === run) return;
     shownRun.current = run;
+    const number = latest.current.channel;
+    // The channel the screen was on, a programme, a slate or off air, by its id.
+    const wasOn =
+      onAirNow.current?.channelId ??
+      (number === null
+        ? undefined
+        : dayOfChannel(rawDaysRef.current, number)?.channel.id.value);
     rawDaysRef.current = run.days;
     latest.current.days = visibleOf(run.days);
     setRawDays(run.days);
-    const number = latest.current.channel;
     // The channel playing is now locked without Pro (another may have taken its number): it stops at once, so nothing plays on while
     // one is picked and no lock check reads it as Family Mode's.
-    const on = onAirNow.current;
-    const stopped = on !== null && proLocked.has(on.channelId);
+    const stopped = wasOn !== undefined && proLocked.has(wasOn);
     if (stopped) {
       dropTune();
       latest.current.playback.release?.();
@@ -2481,7 +2490,7 @@ export function LiveScreen(props: LiveScreenProps) {
     }
     if (
       stopped ||
-      (noneOn.current && on === null) ||
+      noneOn.current ||
       (number !== null &&
         dayOfChannel(latest.current.days, number) === undefined)
     ) {

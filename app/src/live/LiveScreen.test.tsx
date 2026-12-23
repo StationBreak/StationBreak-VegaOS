@@ -739,6 +739,113 @@ describe("LiveScreen", () => {
     expect(JSON.stringify(mounted?.toJSON())).not.toContain("Family Mode");
   });
 
+  describe("Pro lock after a lineup change (#753)", () => {
+    const custom = (
+      id: string,
+      number: number,
+      on: boolean,
+      specs: Parameters<typeof dayOf>[1] = [[0, 24 * 60, `i${number}`, 0]],
+    ) => ({
+      ...dayOf(number, specs, on ? null : "EmptyToday"),
+      channel: createLineupChannel({
+        id: channelId(`custom:${id}`),
+        defaultNumber: null,
+        numberOverride: number,
+        nameOverride: null,
+        state: on ? "on" : "shelf",
+        source: customSource(rules([Src.genre("drama")], {})),
+        onSinceMs: 5n,
+      }),
+    });
+    const runOf = (days: ReturnType<typeof dayOf>[]) =>
+      ({
+        days,
+        daysAt: () => days,
+        describe: () => null,
+        lineup: { catalogVersion: 12, channels: days.map((d) => d.channel) },
+      }) as unknown as LineupResult;
+    const shelved = () =>
+      ["a", "b", "c", "d", "e"].map((id, i) => custom(id, i + 1, false));
+    const off = { enabled: false, cap: "teen" as const, pinSet: true };
+
+    it("with no lock state at all, a locked number is not tuned by typing it, and the next day omits it", async () => {
+      const days = ["a", "f", "b", "c", "d", "e"].map((id, i) =>
+        custom(id, i + 1, true),
+      );
+      let pressBack: () => boolean = () => false;
+      const back = jest
+        .spyOn(BackHandler, "addEventListener")
+        .mockImplementation(((
+          _: unknown,
+          handler: Parameters<typeof BackHandler.addEventListener>[1],
+        ) => {
+          pressBack = handler as () => boolean;
+          return { remove: () => undefined };
+        }) as typeof BackHandler.addEventListener);
+      const { source, pending } = fakePlayback();
+      mount(source, { run: runOf(days), kidsLock: null });
+      await act(async () => pending[0].answer(TARGET));
+      act(() => mockKeyHandler?.({ eventType: "2", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "2", eventKeyAction: 1 }));
+      await act(async () => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["i1"]);
+      act(() => void pressBack());
+      act(() => {
+        mockGuideProps?.onNeedNextDay?.();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      const ids = (mockGuideProps?.nextDays ?? []).map(
+        (d) => (d as { channel: { id: { value: string } } }).channel.id.value,
+      );
+      expect(ids).toHaveLength(5);
+      expect(ids).not.toContain("custom:f");
+      back.mockRestore();
+    });
+
+    it("a locked channel that was off air gives its number up to the one now holding it", async () => {
+      const offAir = custom("f", 6, true, [[0, 24 * 60, null]]);
+      const { source, pending } = fakePlayback();
+      const props = { playback: source, onExit: jest.fn(), kidsLock: off };
+      mount(source, { ...props, run: runOf([offAir]) });
+      expect(pending).toHaveLength(0);
+      const after = [
+        custom("a", 6, true, [[0, 24 * 60, "new", 0]]),
+        ...shelved().slice(1),
+        custom("f", 7, true, [[0, 24 * 60, null]]),
+      ];
+      await act(async () =>
+        mounted?.update(<LiveScreen {...props} run={runOf(after)} />),
+      );
+      expect(pending.map((p) => p.id)).toEqual(["new"]);
+    });
+
+    it("a block that ends after a new lineup asks the new days", async () => {
+      const first = custom("f", 6, true, [
+        [0, 60, "one", 0],
+        [60, 24 * 60, "old", 0],
+      ]);
+      const second = custom("f", 6, true, [
+        [0, 60, "one", 0],
+        [60, 24 * 60, "next", 0],
+      ]);
+      const { source, pending } = fakePlayback();
+      const props = { playback: source, onExit: jest.fn(), kidsLock: off };
+      mount(source, { ...props, run: runOf([first]) });
+      await act(async () => pending[0].answer(TARGET));
+      await act(async () =>
+        mounted?.update(<LiveScreen {...props} run={runOf([second])} />),
+      );
+      await act(async () => {
+        jest.advanceTimersByTime(60 * MIN);
+      });
+      expect(pending[pending.length - 1].id).toBe("next");
+    });
+  });
+
   describe("Kids Mode: the channel actually picked is asked, with its own floor (#403)", () => {
     // Synthetic channels. 40 is an Adult channel stored in the Family band (floor 100), 41 a PG one (floor 34), 50 a PG-13 one stored under
     // its own floor of 67 (inside a Teen cap), 70 a PG-13 one in the Teen band.
