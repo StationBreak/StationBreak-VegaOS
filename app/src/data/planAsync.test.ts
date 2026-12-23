@@ -95,6 +95,17 @@ function lineupHash(lineup: ReturnType<typeof planAndBuild>["lineup"]): string {
   return stableHash(rest);
 }
 
+// A `ChannelDay` gained `homed` (the titles at home on it). The day hashes leave it out, so the GOLDEN ones are kept as
+// they were and still prove every other part of each day is identical; `homedDays.test.ts` in core covers it.
+function daysHash(days: ReturnType<typeof planAndBuild>["days"]): string {
+  return stableHash(
+    days.map(({ homed: _none, ...rest }) => {
+      void _none;
+      return rest;
+    }),
+  );
+}
+
 const GOLDEN = {
   300: {
     lineup: "a832e05321682cc2:177284",
@@ -123,9 +134,9 @@ describe.each([300, 1500] as const)(
     const { snapshot, names } = snapshotOf(new SyntheticLibrary(n));
     const hashes = (p: ReturnType<typeof planAndBuild>) => ({
       lineup: lineupHash(p.lineup),
-      days: stableHash(p.days),
+      days: daysHash(p.days),
       channels: stableHash(p.channels),
-      later: stableHash(p.daysAt(LATER)),
+      later: daysHash(p.daysAt(LATER)),
     });
 
     it("gives what it gave before the days build was made steppable (golden master of the sync path)", () => {
@@ -221,8 +232,8 @@ describe("planAndBuildAsync", () => {
       planAndBuildAsync(snapshot, names, ARGS, pace()),
       planAndBuildAsync(snapshot, names, { ...ARGS }, pace()),
     ]);
-    expect(stableHash(a.days)).toBe(GOLDEN[1500].days);
-    expect(stableHash(b.days)).toBe(GOLDEN[1500].days);
+    expect(daysHash(a.days)).toBe(GOLDEN[1500].days);
+    expect(daysHash(b.days)).toBe(GOLDEN[1500].days);
   });
 
   it("a build given up in the middle of its curation leaves nothing behind: the next build is the golden one", async () => {
@@ -244,7 +255,7 @@ describe("planAndBuildAsync", () => {
       pause: noPause,
       now: busy(),
     });
-    expect(stableHash(next.days)).toBe(GOLDEN[1500].days);
+    expect(daysHash(next.days)).toBe(GOLDEN[1500].days);
   });
 
   it("is not disturbed by another build, a replan and a later day made while it is paused (nothing shared is mutated)", async () => {
@@ -264,7 +275,7 @@ describe("planAndBuildAsync", () => {
     });
     expect(others).toBeGreaterThan(0);
     expect(planned.days).toEqual(expected.days);
-    expect(stableHash(planned.days)).toBe(GOLDEN[1500].days);
+    expect(daysHash(planned.days)).toBe(GOLDEN[1500].days);
   });
 });
 

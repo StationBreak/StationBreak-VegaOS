@@ -140,3 +140,5 @@ export { playsRowsOf } from "./builder/rulesDescription";
 export type { MinuteWindow, Narrowing, PlaysItem, PlaysKind, PlaysRow, RulesDescription, ShownOrder } from "./builder/rulesDescription";
 export { channelPropertiesOf } from "./builder/channelProperties";
 export type { ChannelProperties, ChannelTiming, ChannelWords } from "./builder/channelProperties";
+export { channelHoldingsOf } from "./builder/channelHoldings";
+export type { ChannelHoldings } from "./builder/channelHoldings";

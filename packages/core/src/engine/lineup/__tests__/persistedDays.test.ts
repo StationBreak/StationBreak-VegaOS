@@ -10,6 +10,7 @@ import {
 } from "../../../model/types";
 import { TITLE_KEEPS_NONE, titleWeightsOf } from "../../../model/schedule";
 import { episode, idOf, movie, snapshot } from "../../../testing/snapshots";
+import { scheduleItemGroupId, type CanonicalId } from "../../../model/types";
 import { runSync } from "../../stepping";
 import {
   channelDays,
@@ -220,6 +221,7 @@ function describeDays(days: readonly ChannelDay[]): unknown {
     d.hidden,
     d.ceilingRank,
     [...d.weights.byTitle],
+    [...d.homed].sort(),
     d.films.entries,
     d.day.blocks,
   ]);
@@ -323,6 +325,7 @@ describe("PersistedDays", () => {
               weights: titleWeightsOf(new Map([[title, 3]])),
               keeps: TITLE_KEEPS_NONE,
               hidden: null,
+              homed: d.homed,
             },
           )
         : d,
@@ -609,6 +612,7 @@ describe("PersistedDays", () => {
               weights: titleWeightsOf(new Map([[title, 2]])),
               keeps: TITLE_KEEPS_NONE,
               hidden: null,
+              homed: d.homed,
             },
           )
         : d,
@@ -765,6 +769,56 @@ describe("PersistedDays", () => {
     expect(loaded[0].day).toBe(loaded[0].day);
   });
 
+  it("keepsTheHomesOfADayAndRejectsAHomeTheDayDoesNotAir", () => {
+    const built = builtOn(NOON);
+    const base = built.find((d) => d.channel.id.value === "custom:comedy")!;
+    const restored = (homed: ReadonlySet<CanonicalId>) =>
+      built.map((d) =>
+        d === base
+          ? restore(
+              scheduledOn(NOON).find((s) => s.channel.id === d.channel.id)!,
+              {
+                pool: d.pool,
+                films: d.films,
+                weights: d.weights,
+                keeps: TITLE_KEEPS_NONE,
+                hidden: null,
+                homed,
+              },
+            )
+          : d,
+      );
+    const read = (days: readonly ChannelDay[]) => {
+      const file = runSync(
+        encodeDaysSteps(keyOf(persisted()), sortedById(days)),
+      );
+      const header = runSync(readHeaderSteps(file));
+      if (header.kind !== "read") throw new Error("header");
+      return runSync(readBodySteps(file, header, days.length)).find(
+        (b) => b.channel === "custom:comedy",
+      )!.stored;
+    };
+    const home = scheduleItemGroupId(base.pool[0]);
+
+    expect([...read(restored(new Set([home]))).homed]).toEqual([home]);
+    expect(() => read(restored(new Set([idOf(0xfff)])))).toThrow();
+
+    // A home list the writer never makes, under a checksum that is right.
+    const days = sortedById(restored(new Set([home])));
+    const file = runSync(encodeDaysSteps(keyOf(persisted()), days));
+    const row = /"homes":\[(\d+)\]/.exec(file)![1];
+    for (const homes of [`[${row},${row}]`, "[999999]", "1"]) {
+      const forged = withChecksum(
+        file.replace(`"homes":[${row}]`, `"homes":${homes}`),
+      );
+      const header = runSync(readHeaderSteps(forged));
+      if (header.kind !== "read") throw new Error("header");
+      expect(() =>
+        runSync(readBodySteps(forged, header, days.length)),
+      ).toThrow();
+    }
+  });
+
   it("aRestoredDayEqualsTheBuiltOneAndLaysItOutTheSame", () => {
     const built = builtOn(NOON);
     const scheduled = scheduledOn(NOON);
@@ -775,6 +829,7 @@ describe("PersistedDays", () => {
         weights: built[i].weights,
         keeps: TITLE_KEEPS_NONE,
         hidden: built[i].hidden,
+        homed: built[i].homed,
       }),
     );
     expect(describeDays(again)).toEqual(describeDays(built));
