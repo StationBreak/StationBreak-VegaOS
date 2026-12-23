@@ -526,6 +526,8 @@ export function LiveScreen(props: LiveScreenProps) {
   }, []);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [transportLine, setTransportLine] = useState("");
+  // Whether the strip's time is still running, read with its words: a change here redraws even when the words were already "".
+  const [stripUp, setStripUp] = useState(false);
 
   // What the callbacks below read, so they stay the same functions across renders.
   const latest = useRef({ days, playback, describe, channel });
@@ -1723,6 +1725,7 @@ export function LiveScreen(props: LiveScreenProps) {
         controller.current?.positionMs() ?? null,
       );
       setTransportLine(line ?? "");
+      setStripUp(transport.current?.visible(vnow()) === true);
     },
     [startAt, airAllowed, refreshDays, vnow],
   );
@@ -3290,12 +3293,14 @@ export function LiveScreen(props: LiveScreenProps) {
           row={rowViewOf(transport.current?.behind === true, drawnBanner.row)}
         />
       )}
-      {!guideOpen && (
+      {/* Fire hides the strip whole, arc and all, when its time is up. A trouble or message card has none. */}
+      {!guideOpen && status.kind !== "card" && (
         <TransportStrip
           line={transportLine}
           seeking={
             pendingSeek.current !== null &&
-            switchToken.current !== tuneToken.current
+            switchToken.current !== tuneToken.current &&
+            stripUp
           }
         />
       )}
