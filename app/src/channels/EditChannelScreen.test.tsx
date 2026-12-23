@@ -3,6 +3,7 @@
 // The sheet of a channel of the viewer's own: the value rows turn, and Delete and leaving unsaved ask first.
 
 import React from "react";
+import { ScrollView } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { draftProblem, type ChannelDraft } from "@stationbreak/core";
 import { SetupButton } from "../setup/SetupFrame";
@@ -107,6 +108,13 @@ describe("the edit sheet", () => {
       "Save",
       "Delete channel",
     ]);
+  });
+
+  it("asks on a page of its own, so the sheet's scroll cannot hide the question", () => {
+    open();
+    const sheet = tree!.root.findByType(ScrollView).instance;
+    press("Delete channel");
+    expect(tree!.root.findByType(ScrollView).instance).not.toBe(sheet);
   });
 
   it("names a kept order, and goes round from ten", () => {
