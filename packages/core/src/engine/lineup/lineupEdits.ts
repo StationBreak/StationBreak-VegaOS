@@ -19,6 +19,7 @@ import {
   type Lineup,
   type LineupChannel,
   type ViewerChoice,
+  viewerCustomCount,
 } from "./lineup";
 import { lineupDayEndingAt, startsAfter } from "./lineupDay";
 import { inRange, LineupDefaults, type IntRange } from "./lineupDefaults";
@@ -85,7 +86,8 @@ export interface ClearNumberEdit {
  * grown-up). A given number decides alone whether the channel is a kid channel (the Kids band, 1..33); a `band` with a number
  * outside it is refused (`kidsBandOnly` for the Kids band, `outsideBand` for the others). A given number may be one the catalog
  * retired; only the automatic pick skips those. A number below the channel's floor (`ChannelFloors`) is refused as
- * `belowBand`. (Fire's `customLimit`, the free-tier cap on the viewer's channels, is the Pro port's and is not here.)
+ * `belowBand`. `customLimit` is the free tier's cap on the viewer's channels (null is none): a lineup that already holds
+ * that many refuses the add as `customLimit`.
  */
 export interface AddCustomEdit {
   readonly kind: "addCustom";
@@ -93,6 +95,7 @@ export interface AddCustomEdit {
   readonly rules: ChannelRules;
   readonly number: number | null;
   readonly band: Band | null;
+  readonly customLimit: number | null;
 }
 
 /**
@@ -192,6 +195,7 @@ export function addCustomEdit(input: {
   readonly rules: ChannelRules;
   readonly number: number | null;
   readonly band: Band | null;
+  readonly customLimit?: number | null;
 }): AddCustomEdit {
   requireYoungOrNone(input.band);
   return {
@@ -200,6 +204,7 @@ export function addCustomEdit(input: {
     rules: input.rules,
     number: input.number,
     band: input.band,
+    customLimit: input.customLimit ?? null,
   };
 }
 
@@ -252,6 +257,8 @@ export type EditRefusal =
   | { readonly kind: "notCustom" }
   /** A reseed is for a channel that plays in a shuffle, and this one does not. */
   | { readonly kind: "notShuffle" }
+  /** The viewer already has as many channels as `AddCustomEdit.customLimit` allows. */
+  | { readonly kind: "customLimit" }
   /** A channel already has the ID of the channel to add. */
   | { readonly kind: "idTaken" }
   /** The Kids band (1 to 33) is for kid channels, and a kid channel stays in it. */
@@ -550,6 +557,10 @@ function addCustom(
   const number = edit.number ?? firstFreeCustom(lineup, edit.band, catalog);
   if (lineup.channels.some((c) => sameId(c.id, edit.id))) {
     return refused({ kind: "idTaken" });
+  }
+  const limit = edit.customLimit;
+  if (limit !== null && viewerCustomCount(lineup) >= limit) {
+    return refused({ kind: "customLimit" });
   }
   if (number === null) return refused({ kind: "noFreeNumber" });
   const channel = createLineupChannel({

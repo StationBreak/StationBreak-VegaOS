@@ -610,7 +610,7 @@ export function policyRules(
 
 /**
  * The epoch `n` pool of `channel` under `rules`, as a day that is not curated airs it, with its film collections: the
- * one composition the lineup's days and the builder's preview share (`ruledDayOf`).
+ * one composition the lineup's days and the builder's preview share (the reference's `ruledDayOf`).
  */
 export function* ruledPoolSteps(
   ceilings: Ceilings,
@@ -619,9 +619,13 @@ export function* ruledPoolSteps(
   snapshot: RuleSnapshot,
   settings: SchedulerSettings,
   n: bigint,
-) {
+): Steps<{
+  readonly pool: Pool;
+  readonly day: readonly ScheduleItem[];
+  readonly films: FilmCollections;
+}> {
   const { rules: ruled, policy } = policyRules(ceilings, rules, channel);
-  const pool: Pool = yield* evaluatePoolSteps(ruled, snapshot, policy);
+  const pool = yield* evaluatePoolSteps(ruled, snapshot, policy);
   const day = buildEpochPool(settings, pool.items, n);
   return { pool, day, films: groupCollectionsOf(ruled, snapshot, day) };
 }
