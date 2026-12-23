@@ -89,7 +89,7 @@ export interface PreviewRequest {
   readonly atMs: bigint;
   /** The chosen libraries as of `cutoffMs`, as `channelDays` reads them. */
   readonly readSnapshot: (cutoffMs: bigint) => RuleSnapshot;
-  /** Whether a copy of an adult built-in channel may be made (Pro), as create refuses it. */
+  /** Whether a copy of adult content (After Hours, or a marked channel) may be made (Pro), as create refuses it. */
   readonly adultAllowed: boolean;
   readonly catalog?: StarterCatalogView;
 }
