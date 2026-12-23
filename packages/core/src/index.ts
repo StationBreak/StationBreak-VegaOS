@@ -149,3 +149,5 @@ export { canReshuffle, draftProblem, draftProblems, hasPool, keepsReplaceable, w
 export type { DraftProblem } from "./builder/draftProblems";
 export { draftToRules } from "./builder/draftRules";
 export type { RulesTarget } from "./builder/draftRules";
+export { pickerCollections, pickerGenres, pickerTags, searchTitles, sortedByName, sourceLabelsOf, studioSpellingsOf } from "./builder/catalogPicker";
+export type { PickerEntry, TitleHit } from "./builder/catalogPicker";
