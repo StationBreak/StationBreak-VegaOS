@@ -3373,6 +3373,22 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    it("an edit that ended before the swap no longer counts as planning (#796)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      const land = await editMade();
+      await land(EDITED);
+      await behind();
+      await fetchSettles(0, BOTH);
+      const landNext = await editMade();
+      await landNext({ ...BOTH, nowMs: 5n });
+      await behind();
+      expect(mockLoads).toHaveLength(1);
+      act(() => tree.unmount());
+    });
+
     const changeLibraries = async () => {
       await act(async () => {
         mockLive.props?.onLibraries?.();
