@@ -4,6 +4,7 @@
 
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { FlashList } from "@shopify/flash-list";
 import { ChannelsScreen } from "./ChannelsScreen";
 import { NEW_FOCUS } from "./channelsModel";
 import { withTheme } from "../layout/testing";
@@ -76,6 +77,8 @@ it("draws New channel and hands OK on it to onNew, without closing", async () =>
     );
   });
   expect(JSON.stringify(tree.toJSON())).toContain("New channel");
+  // The keys move the focus, and the focus moves the list: the platform must not scroll it too.
+  expect(tree.root.findByType(FlashList).props.scrollEnabled).toBe(false);
   act(() => mockKeys[mockKeys.length - 1]({ eventType: "select" }));
   expect(onNew).toHaveBeenCalledTimes(1);
   expect(onClose).not.toHaveBeenCalled();
