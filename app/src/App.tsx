@@ -1032,10 +1032,10 @@ const AppScreens = ({
     );
   };
 
-  // That fetch, and the channel edits made meanwhile (#715): `stale` holds the stored lineup and its replans, which have the old library.
-  // An edit of one of them that lands is stored (a failed one may be), so another fetch after it plans the new library with it. `fetched`
-  // is the last fetch's lineup, `edits` counts the ended ones (a fetch is shown only if none ended while it ran) and `busy` keeps fetches
-  // one at a time.
+  // That fetch, and the channel edits made meanwhile (#715): `stale` holds what a later fetch may replace: the stored lineup and its
+  // replans, which have the old library, and a lineup fetched while an edit was still planning (#796). An edit of one of them that lands
+  // is stored (a failed one may be), so another fetch after it plans the new library with it. `fetched` is the last fetch's lineup,
+  // `edits` counts the ended ones (a fetch is shown only if none ended while it ran) and `busy` keeps fetches one at a time.
   const behind = useRef<{
     readonly stale: WeakSet<LineupResult>;
     fetched: LineupResult | null;
@@ -1411,11 +1411,11 @@ const AppScreens = ({
                   newestBuild.current++;
                   const mine = ++newestReplan.current;
                   alsoChanging(replanning.catch(() => undefined));
-                  const asked = behind.current;
-                  if (asked !== null) {
-                    asked.replans++;
+                  const atStart = behind.current;
+                  if (atStart !== null) {
+                    atStart.replans++;
                     const over = () => {
-                      asked.replans--;
+                      atStart.replans--;
                     };
                     replanning.then(over, over);
                   }
