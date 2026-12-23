@@ -44,7 +44,7 @@ import { CurationTables } from "./curationTables";
 // read fault, is a miss: the caller builds as usual, and `report` is told why.
 //
 // What is kept is the result of the day build, not its input: per channel, the day pool, the film-to-collection map, why the
-// day is empty and the weights of a curated day. The channel, its name, settings, epoch and ceiling come from the lineup,
+// day is empty, the weights of a curated day and the titles at home on the channel. The channel, its name, settings, epoch and ceiling come from the lineup,
 // which the key pins; a restored day equals the built one (`dayRestorer`). A file holds item IDs, runtimes, dates, years and
 // episode numbers, the account's IDs and the chosen library IDs: no title, name, token or URL.
 //
@@ -58,7 +58,7 @@ import { CurationTables } from "./curationTables";
 //   made; the holds' versions are in the key too.
 // - The key's `inputs` and `curation` are a CRC-32 and a length of their text (the reference's are SHA-256): the platform has
 //   neither, and a key that collides only shows a day of the same lineup until the refresh behind the screen replaces it.
-// - A day keeps no home set and no repair record: this app's `ChannelDay` has neither.
+// - A day keeps no repair record: this app's `ChannelDay` has none.
 // - A file's name is `<earliest>_<latest>_<number of cut-offs>`, no hash; the store lists its names in an index.
 
 /** The format of the file this code writes and the only one it reads. */
@@ -396,7 +396,7 @@ export function* encodeDaysSteps(
   ) {
     throw new Error("The days are in the key's order");
   }
-  // The series, the collections and the titles of the weights and keeps, each in the order they are first met.
+  // The series, the collections and the titles of the weights, keeps and homes, each in the order they are first met.
   const seriesRows = new Map<CanonicalId, number>();
   const collectionRows = new Map<CanonicalId, number>();
   const titleRows = new Map<CanonicalId, number>();

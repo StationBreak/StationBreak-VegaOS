@@ -802,6 +802,21 @@ describe("PersistedDays", () => {
 
     expect([...read(restored(new Set([home]))).homed]).toEqual([home]);
     expect(() => read(restored(new Set([idOf(0xfff)])))).toThrow();
+
+    // A home list the writer never makes, under a checksum that is right.
+    const days = sortedById(restored(new Set([home])));
+    const file = runSync(encodeDaysSteps(keyOf(persisted()), days));
+    const row = /"homes":\[(\d+)\]/.exec(file)![1];
+    for (const homes of [`[${row},${row}]`, "[999999]", "1"]) {
+      const forged = withChecksum(
+        file.replace(`"homes":[${row}]`, `"homes":${homes}`),
+      );
+      const header = runSync(readHeaderSteps(forged));
+      if (header.kind !== "read") throw new Error("header");
+      expect(() =>
+        runSync(readBodySteps(forged, header, days.length)),
+      ).toThrow();
+    }
   });
 
   it("aRestoredDayEqualsTheBuiltOneAndLaysItOutTheSame", () => {
