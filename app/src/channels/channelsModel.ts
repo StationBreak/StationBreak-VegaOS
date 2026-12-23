@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { channelId, isOptIn, LineupIds } from "@stationbreak/core";
+import { channelId, isOptIn, isViewerCustom } from "@stationbreak/core";
 import { PRO_ENTITLED, proLockedIds } from "../kids/proGate";
 import {
   channelNumber,
@@ -1035,11 +1035,7 @@ function applyEdit(
 function swapOffered(screen: ChannelsScreen, holder: string): boolean {
   if (rowById(screen.rows, holder) === null) return false;
   const channel = channelOf(screen.lineup, holder);
-  // Fire `isViewerCustom`: both, so neither a retired built-in kept as custom nor an unreadable custom one counts.
-  return (
-    PRO_ENTITLED ||
-    (channel?.source.kind === "custom" && LineupIds.isCustom(channel.id))
-  );
+  return PRO_ENTITLED || (channel !== null && isViewerCustom(channel));
 }
 
 /**
