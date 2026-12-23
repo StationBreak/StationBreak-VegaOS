@@ -254,6 +254,30 @@ describe("copySummary", () => {
     expect(copySummary(draft)).toBe("From Western. Rotation, Tots channel");
     expect(copySummary({ ...draft, tier: null, sources: [] })).toBe("Rotation");
   });
+
+  it("names a collection from the library, and never shows an ID", () => {
+    const named = "1".repeat(32);
+    const unnamed = "2".repeat(32);
+    const draft = {
+      ...copied.draft,
+      tier: null,
+      order: null,
+      sources: [named, unnamed].map((key) => ({
+        kind: "collection" as const,
+        key,
+        label: key,
+      })),
+    };
+    const library = {
+      snapshot: { items: [], series: new Map() },
+      collectionNames: {
+        ids: [],
+        get: (id: string) => (id === named ? "Space films" : null),
+      },
+    } as unknown as ChannelLibrary;
+    expect(copySummary(draft, library)).toBe("From Space films. Shuffle");
+    expect(copySummary(draft)).toBe("Shuffle");
+  });
 });
 
 describe("ChannelsRoute copying", () => {
