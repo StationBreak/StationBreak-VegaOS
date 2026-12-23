@@ -44,7 +44,6 @@ function draft(
     tier: null,
     number: 600,
     numberChosen: false,
-    origin: null,
     seed: 1n,
     adult: false,
     ...change,
@@ -80,6 +79,32 @@ describe("draftProblem", () => {
     expect(of({ yearFrom: 0, yearTo: 2000 })).toBe("yearsOutOfRange");
     expect(of({ maxMinutes: 1441 })).toBe("minutesOutOfRange");
     expect(of({ genres: Array(257).fill("G") })).toBe("tooManyGenres");
+  });
+
+  it("trims a name as Fire does", () => {
+    expect(draftProblem(draft({ name: "\u001C" }))).toBe("nameEmpty");
+    expect(draftProblem(draft({ name: "\uFEFF" }))).toBeNull();
+  });
+
+  it("limits what is left out, kept studios included", () => {
+    const many = Array.from({ length: 256 }, (_, i) => ({
+      kind: "tag" as const,
+      key: `${i}`,
+      label: "",
+    }));
+    const studio: KeptItem[] = [{ kind: "studioExclusion", name: "A" }];
+    expect(draftProblem(draft({ leaveOut: many }))).toBeNull();
+    expect(draftProblem(draft({ leaveOut: many, kept: studio }))).toBe(
+      "tooManyLeftOut",
+    );
+  });
+
+  it("leaves a number the builder found, and a ceiling the tier allows", () => {
+    expect(draftProblem(draft({ tier: "teens", number: 5 }))).toBeNull();
+    for (const rating of ["PG", "PG-13", "TV-14", "G", "TV-Y7-FV"]) {
+      const kept = withTier(draft({}, { maxRating: rating }), "teens", 70);
+      expect(kept.filters.maxRating).toBe(rating);
+    }
   });
 
   it("counts a kept year range as a source", () => {

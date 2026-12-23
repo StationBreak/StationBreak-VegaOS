@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import { trimWhitespace } from "../model/kotlinText";
 import { codePoints, RULES_LIMITS } from "../rules/vocabulary";
 import {
   keepsOrder,
@@ -104,7 +105,7 @@ export function draftProblems(draft: ChannelDraft): readonly DraftProblem[] {
 }
 
 function nameProblem(draft: ChannelDraft): DraftProblem | null {
-  const points = codePoints(draft.name.trim());
+  const points = codePoints(trimWhitespace(draft.name));
   if (points === 0) return "nameEmpty";
   return points > RULES_LIMITS.MAX_NAME_CODE_POINTS ? "nameTooLong" : null;
 }

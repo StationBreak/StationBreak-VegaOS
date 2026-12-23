@@ -11,7 +11,7 @@ import {
 import { draftProblem } from "../draftProblems";
 import { draftToRules, type RulesTarget } from "../draftRules";
 
-// The cases of the reference's `DraftRulesTest.kt` and `DraftRulesV5Test.kt` (Fire v1.0.0).
+// Cases ported from the reference's `DraftRulesTest.kt` and `DraftRulesV5Test.kt` (Fire v1.0.0).
 
 const ID = "0123456789abcdef0123456789abcdef";
 const comedy: DraftSource = { kind: "genre", key: "Comedy", label: "Comedy" };
@@ -37,7 +37,6 @@ function draft(change: Partial<ChannelDraft> = {}): ChannelDraft {
     tier: null,
     number: null,
     numberChosen: false,
-    origin: null,
     seed: 42n,
     adult: false,
     ...change,
@@ -173,5 +172,96 @@ describe("draftToRules", () => {
     const rules = draftToRules(full, 60, NEW);
     const again = readRulesText(text(rules));
     expect(again.kind).toBe("ok");
+  });
+
+  const western = [{ type: "genre", name: "Western" }];
+
+  it("keeps an uncapped shuffle until caps are chosen", () => {
+    const plain = read({ formatVersion: 1 });
+    expect(text(draftToRules(from(plain), 60, edit(plain)))).toEqual(
+      text(plain),
+    );
+    const capped = { ...from(plain), seriesCap: 3, filmCap: 1 };
+    const rules = draftToRules(capped, 60, edit(plain));
+    expect(rules.formatVersion).toBe(2);
+    expect(rules.ordering?.caps).toMatchObject({ series: 3, film: 1 });
+  });
+
+  it("keeps a day under 24 hours until caps are written", () => {
+    const short = read({
+      formatVersion: 1,
+      timing: {
+        epochHours: 12,
+        broadcastDay: { utcOffsetMinutes: 60, start: "06:00" },
+      },
+    });
+    const same = from(short);
+    expect(draftToRules(same, 60, edit(short)).timing.epochHours).toBe(12);
+    const capped = { ...same, seriesCap: 3, filmCap: 1 };
+    expect(draftToRules(capped, 60, edit(short)).timing.epochHours).toBe(24);
+  });
+
+  it("makes room for real filters over a stale extra", () => {
+    const old = read({ formatVersion: 1, filters: {} });
+    expect(text(draftToRules(from(old), 60, edit(old)))).toEqual(text(old));
+    const years = { ...from(old).filters, yearFrom: 1990, yearTo: 1999 };
+    const rules = draftToRules({ ...from(old), filters: years }, 60, edit(old));
+    expect(rules.formatVersion).toBe(2);
+    expect(rules.filters?.yearFrom).toBe(1990);
+    expect(rules.extras.has("filters")).toBe(false);
+  });
+
+  it("gives duplicate sources their own extras back", () => {
+    const old = read({
+      formatVersion: 2,
+      sources: [
+        { type: "genre", name: "Drama", future: 1 },
+        { type: "tag", name: "x" },
+        { type: "genre", name: "Drama", future: 2 },
+      ],
+      exclusions: [
+        { type: "tag", name: "Skip", future: 3 },
+        { type: "tag", name: "Skip", future: 4 },
+      ],
+    });
+    const rules = draftToRules(from(old), 60, edit(old));
+    expect(rules.sources).toEqual(old.sources);
+    expect(rules.exclusions).toEqual(old.exclusions);
+  });
+
+  const studio = (formatVersion: number) =>
+    read({
+      formatVersion,
+      sources: [{ type: "studio", name: "Studio A" }, ...western],
+    });
+
+  it("keeps the version of an edited studio or version 5 channel", () => {
+    for (const version of [4, 5]) {
+      const stored = studio(version);
+      for (const gate of [false, true]) {
+        const rules = draftToRules(from(stored), 60, edit(stored), gate);
+        expect(text(rules)).toEqual(text(stored));
+      }
+    }
+    const three = studio(3);
+    expect(
+      draftToRules(from(three), 60, edit(three), false).formatVersion,
+    ).toBe(3);
+    expect(draftToRules(from(three), 60, edit(three), true).formatVersion).toBe(
+      4,
+    );
+  });
+
+  it("copies a studio channel at version 7 with its studio in place", () => {
+    const stored = studio(4);
+    const rules = draftToRules(from(stored), 60, {
+      kind: "new",
+      carry: stored,
+    });
+    expect(rules.formatVersion).toBe(7);
+    expect(rules.sources[0]).toMatchObject({
+      kind: "studio",
+      name: "Studio A",
+    });
   });
 });

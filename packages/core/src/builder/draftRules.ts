@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { LineupDefaults } from "../engine/lineup/lineupDefaults";
+import { trimWhitespace } from "../model/kotlinText";
 import { canonicalId } from "../model/types";
 import { isAdultMarked, withAdultMark } from "../rules/adultMark";
 import type { JsonObject } from "../rules/strictJson";
@@ -107,7 +108,7 @@ function assemble(
   const sources = draft.sources.map(consuming(carry?.sources ?? null));
   const leftOut = draft.leaveOut.map(consuming(carry?.exclusions ?? null));
   const exclusions = withHidden(leftOut, carry?.exclusions ?? null);
-  const name = draft.name.trim();
+  const name = trimWhitespace(draft.name);
   return {
     formatVersion: version,
     name: name === "" ? null : name,

@@ -87,8 +87,6 @@ export interface ChannelDraft {
   readonly number: number | null;
   /** True only when the viewer picked `number`; otherwise creating works it out. */
   readonly numberChosen: boolean;
-  /** The ID of the channel the draft was opened from (a copy's or an edit's), whose rules the kept settings are. */
-  readonly origin: string | null;
   readonly seed: bigint;
   readonly adult: boolean;
 }
@@ -206,7 +204,6 @@ export function draftFromRules(
     tier: tierOfNumber(number),
     number,
     numberChosen: false,
-    origin: null,
     seed: rules.seed,
     adult: isAdultMarked(rules),
   };
