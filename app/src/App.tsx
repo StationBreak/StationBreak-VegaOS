@@ -762,8 +762,8 @@ const AppScreens = ({
   };
   // The background build that is wanted: an older one is stopped before it stores anything, and its result is not used.
   const newestBuild = useRef(0);
-  // The newest channel edit's replan: an older one's lineup is not shown over a fetched one. A library change that fails is no newer
-  // edit, so it does not count here (#785).
+  // The newest channel edit's replan: an older one's lineup is not shown over a fetched one. Only edits count: a library change that
+  // fails leaves the replan wanted (#785), and one that is saved puts up its own lineup, or holds it in `rebuilt`.
   const newestReplan = useRef(0);
   // The last of those library changes (one runs at a time). None rejects.
   const changingLibraries = useRef<Promise<unknown> | null>(null);
@@ -1406,7 +1406,8 @@ const AppScreens = ({
                       setScreen((now) =>
                         now.kind === "channels" &&
                         (now.run === run ||
-                          (newestReplan.current === mine &&
+                          (rebuilt.current === null &&
+                            newestReplan.current === mine &&
                             stale &&
                             state.fetched === now.run))
                           ? {

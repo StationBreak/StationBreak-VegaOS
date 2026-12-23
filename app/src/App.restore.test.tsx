@@ -3334,6 +3334,33 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    it("an edit that lands after a saved library change does not replace its lineup (#785)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await act(async () => mockLive.props?.onChannels?.());
+      let land!: (run: unknown) => void;
+      await act(async () =>
+        mockChannels.props?.onReplanning?.(
+          new Promise<unknown>((resolve) => (land = resolve)),
+        ),
+      );
+      const { run: opened, onDone } = mockChannels.props!;
+      await act(async () => onDone?.(opened, null));
+      await act(async () => mockLive.props?.onLibraries?.());
+      await behind();
+      // Swapped in under the panel, with the edit still planning.
+      await fetchSettles(0, FRESH_RUN);
+      await changeLibraries();
+      await act(async () => mockLoads[1].settle({ kind: "ok", value: BOTH }));
+      await act(async () => land(EDITED));
+      expect(mockLive.props?.run).toBe(FRESH_RUN);
+      await act(async () => mockPanel.props.onDone());
+      expect(mockLive.props?.run).toBe(BOTH);
+      act(() => tree.unmount());
+    });
+
     it.each([
       ["a failed library change is followed by it", fails, 2],
       [
