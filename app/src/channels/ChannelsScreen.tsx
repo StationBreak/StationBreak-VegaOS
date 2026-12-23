@@ -901,6 +901,8 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
           // draw distance keeps that pool small: fast scrolling on a 1 GB stick ran the graphics driver out of buffers
           // when a long list kept over a hundred rows drawn (#124).
           drawDistance={s(ITEM_HEIGHT) * LIST_DRAW_ROWS}
+          // Only `scrollToIndex` moves the list: left to the platform, Up and Down scrolled it behind an open sheet.
+          scrollEnabled={false}
           showsVerticalScrollIndicator={false}
           style={styles.list}
           // Fire's `spacedBy(2.dp)`.
