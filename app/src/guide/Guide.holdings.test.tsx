@@ -3,6 +3,7 @@ import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { Guide } from "./Guide";
+import { PanelBody } from "./PanelBody";
 import { holdingsOfDay } from "./holdings";
 
 // The channel box's holdings lines (Fire `followHoldings`, `ChannelHoldingsLines`). Synthetic channels and titles.
@@ -163,6 +164,18 @@ describe("Guide channel box holdings", () => {
           .props.accessibilityElementsHidden === false,
     );
     expect(shown).toEqual(kept);
+  });
+
+  it("gives its lines up in Fire's order: the list first, then up to the tags", async () => {
+    onColumn();
+    await rest(200);
+    expect(tree.root.findByType(PanelBody).props.order).toEqual([
+      "identity",
+      "tags",
+      "onNow",
+      "hours",
+      "list",
+    ]);
   });
 
   it("says nothing of a channel whose holdings could not be read", async () => {

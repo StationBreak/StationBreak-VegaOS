@@ -358,7 +358,6 @@ function ChannelBox(props: {
       // TagRow brings 8 of the 12 (Fire's 6 dp between lines) itself.
       lead: s(4),
       node: (
-        // TagRow brings 8 of the 12 (Fire's 6 dp between lines) itself.
         <View>
           <TagRow
             tags={tags.map((text) => ({ kind: "plain", text }))}
