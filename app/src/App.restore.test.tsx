@@ -3314,6 +3314,109 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    // An edit still planning, back on live TV, where the fetch behind the launch then swaps its lineup in.
+    const editThenSwap = async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await act(async () => mockLive.props?.onChannels?.());
+      let reject!: (error: Error) => void;
+      await act(async () =>
+        mockChannels.props?.onReplanning?.(
+          new Promise<unknown>((_resolve, fail) => (reject = fail)),
+        ),
+      );
+      const { run: opened, onDone } = mockChannels.props!;
+      await act(async () => onDone?.(opened, null));
+      await behind();
+      await fetchSettles(0, FRESH_RUN);
+      const fail = () => act(async () => reject(new Error("synthetic")));
+      return { tree, fail };
+    };
+
+    it("a replan rejected after the fetch swapped in: the next fetch replaces it (#796)", async () => {
+      const { tree, fail } = await editThenSwap();
+      expect(mockLive.props?.run).toBe(FRESH_RUN);
+      await fail();
+      await behind();
+      await fetchSettles(1, BOTH);
+      expect(mockLive.props?.run).toBe(BOTH);
+      expect(mockLive.mounts).toBe(1);
+      act(() => tree.unmount());
+    });
+
+    it("an edit made from that fetched lineup is not lost to the next fetch (#796)", async () => {
+      const { tree, fail } = await editThenSwap();
+      await fail();
+      await behind();
+      const land = await editMade();
+      await fetchSettles(1, BOTH);
+      await land(EDITED);
+      expect(mockLive.props?.run).toBe(EDITED);
+      expect(mockLoads).toHaveLength(3);
+      act(() => tree.unmount());
+    });
+
+    it("an edit of a fetched lineup with none planning at its swap asks for no fetch (#796)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await behind();
+      await fetchSettles(0, FRESH_RUN);
+      const land = await editMade();
+      await land(EDITED);
+      await behind();
+      expect(mockLoads).toHaveLength(1);
+      expect(mockLive.props?.run).toBe(EDITED);
+      act(() => tree.unmount());
+    });
+
+    it("an edit that ended before the swap no longer counts as planning (#796)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      const land = await editMade();
+      await land(EDITED);
+      await behind();
+      await fetchSettles(0, BOTH);
+      const landNext = await editMade();
+      await landNext({ ...BOTH, nowMs: 5n });
+      await behind();
+      expect(mockLoads).toHaveLength(1);
+      act(() => tree.unmount());
+    });
+
+    it("one of two edits ending still leaves the other counted as planning (#796)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await act(async () => mockLive.props?.onChannels?.());
+      const fails: ((error: Error) => void)[] = [];
+      const edit = () =>
+        act(async () =>
+          mockChannels.props?.onReplanning?.(
+            new Promise<unknown>((_resolve, fail) => fails.push(fail)),
+          ),
+        );
+      await edit();
+      await edit();
+      const { run: opened, onDone } = mockChannels.props!;
+      await act(async () => onDone?.(opened, null));
+      // The first is superseded by the second, which is still out at the swap.
+      await act(async () => fails[0](new StepsCancelled()));
+      await behind();
+      await fetchSettles(0, FRESH_RUN);
+      await act(async () => fails[1](new Error("synthetic")));
+      await behind();
+      await fetchSettles(1, BOTH);
+      expect(mockLive.props?.run).toBe(BOTH);
+      act(() => tree.unmount());
+    });
+
     const changeLibraries = async () => {
       await act(async () => {
         mockLive.props?.onLibraries?.();

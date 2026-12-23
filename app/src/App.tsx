@@ -1032,14 +1032,16 @@ const AppScreens = ({
     );
   };
 
-  // That fetch, and the channel edits made meanwhile (#715): `stale` holds the stored lineup and its replans, which have the old library.
-  // An edit of one of them that lands is stored (a failed one may be), so another fetch after it plans the new library with it. `fetched`
-  // is the last fetch's lineup, `edits` counts the ended ones (a fetch is shown only if none ended while it ran) and `busy` keeps fetches
-  // one at a time.
+  // That fetch, and the channel edits made meanwhile (#715): `stale` holds what a later fetch may replace: the stored lineup and its
+  // replans, which have the old library, and a lineup fetched while an edit was still planning (#796). An edit of one of them that lands
+  // is stored (a failed one may be), so another fetch after it plans the new library with it. `fetched` is the last fetch's lineup,
+  // `edits` counts the ended ones (a fetch is shown only if none ended while it ran) and `busy` keeps fetches one at a time.
   const behind = useRef<{
     readonly stale: WeakSet<LineupResult>;
     fetched: LineupResult | null;
     edits: number;
+    // Edits' replans still out.
+    replans: number;
     busy: boolean;
     librariesChanged: boolean;
     readonly fetch: () => Promise<void>;
@@ -1107,6 +1109,9 @@ const AppScreens = ({
           (now.view !== "manage" || edits > 0) &&
           state.stale.has(now.run)
         ) {
+          // An edit still planning from the old lineup may fail with its change saved: this one is then fetched over too
+          // (#796), and so is an edit made from it.
+          if (state.replans > 0) state.stale.add(fresh);
           setScreen({
             ...now,
             run: fresh,
@@ -1131,6 +1136,7 @@ const AppScreens = ({
       stale: new WeakSet([shown]),
       fetched: null,
       edits: 0,
+      replans: 0,
       busy: true,
       librariesChanged: false,
       fetch,
@@ -1405,6 +1411,14 @@ const AppScreens = ({
                   newestBuild.current++;
                   const mine = ++newestReplan.current;
                   alsoChanging(replanning.catch(() => undefined));
+                  const atStart = behind.current;
+                  if (atStart !== null) {
+                    atStart.replans++;
+                    const over = () => {
+                      atStart.replans--;
+                    };
+                    replanning.then(over, over);
+                  }
                   replanning.then(
                     (fresh) => {
                       const state = behind.current;
