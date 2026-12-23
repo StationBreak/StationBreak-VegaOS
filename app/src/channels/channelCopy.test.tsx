@@ -395,7 +395,8 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
     await act(async () => mockList!.onEdit(id));
     const nameOf = () =>
       rowsOf(stored, { ...CTX, lineup: stored }).find((r) => r.id === id)?.name;
-    return { id, edit, nameOf };
+    const channel = () => stored.channels.find((c) => c.id.value === id);
+    return { id, edit, nameOf, channel };
   }
 
   it("is offered for a channel of the viewer's own only", () => {
@@ -415,13 +416,35 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
     ).not.toContain("edit");
   });
 
+  it("asks to edit from the actions panel", () => {
+    const { id, lineup } = made();
+    const ctx = { ...CTX, lineup };
+    let screen = openChannels(ctx, [], false, null, id);
+    screen = channelsKey(screen, "OK", ctx).screen;
+    for (let i = panelChoices(screen).indexOf("edit"); i > 0; i--) {
+      screen = channelsKey(screen, "down", ctx).screen;
+    }
+    expect(channelsKey(screen, "OK", ctx).effects).toEqual([
+      { kind: "edit", channelId: id },
+    ]);
+  });
+
   it("saves a new name and goes back to the list", async () => {
-    const { edit, nameOf } = await openEdit();
+    const { edit, nameOf, channel } = await openEdit();
+    const before = channel()!;
     expect(mockNaming!.name).toBe("Mine");
     mockList = null;
     await act(async () => mockNaming!.onSave("Ours"));
     expect(edit).toHaveBeenCalledTimes(1);
     expect(nameOf()).toBe("Ours");
+    // Nothing else of the channel moves: its seed, sources, filters, order, timing and number.
+    const rules = (c: typeof before) => {
+      if (c.source.kind !== "custom") throw new Error(c.source.kind);
+      return c.source.rules;
+    };
+    const after = channel()!;
+    expect(rules(after)).toEqual({ ...rules(before), name: "Ours" });
+    expect({ ...after, source: before.source }).toEqual(before);
     expect(mockList).not.toBeNull();
   });
 

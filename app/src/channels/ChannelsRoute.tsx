@@ -412,11 +412,14 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       stored.then(
         (outcome) => {
           if (outcome.kind !== "saved") {
+            const why =
+              outcome.kind === "refused" ? outcome.refusal.kind : null;
             failed(
-              outcome.kind === "refused" &&
-                outcome.refusal.kind === "noFreeNumber"
+              why === "noFreeNumber"
                 ? noNumberLine(tier)
-                : "Couldn't save the channel. Try again.",
+                : why === "lastOn"
+                  ? "Keep at least one channel on."
+                  : "Couldn't save the channel. Try again.",
             );
             return;
           }

@@ -19,7 +19,7 @@ import { findPbkdfPort } from "../kids/pbkdfPort";
 /** Why a copy of a built-in cannot be offered, in Fire's words (`strings_pro.xml`); null when it can. */
 export function copyRefusalText(lineup: Lineup, optIn: boolean): string | null {
   if (!canAddCustom(lineup, PRO_ENTITLED)) {
-    return `Free includes ${FREE_CUSTOM_CHANNELS} custom channels. More is part of StationBreak Pro.`;
+    return `Free includes ${FREE_CUSTOM_CHANNELS} custom channels. Delete some of yours to make room. More is part of StationBreak Pro.`;
   }
   return optIn && !PRO_ENTITLED
     ? "Adult content. Copying it is part of StationBreak Pro."
