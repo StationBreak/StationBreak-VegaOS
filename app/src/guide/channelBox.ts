@@ -11,8 +11,8 @@ import { STATION_BREAK, type GuideCell } from "./guideModel";
 // The words of the guide's channel box under the name (reference feature/guide/.../ui/ChannelBoxText.kt, #777): its tag
 // line, its tags, and what is on now and next. Pure functions; the box itself is drawn by Guide.tsx.
 //
-// Not ported yet: a custom channel's tag line from the first row of the properties sheet's "What it plays" (the port
-// has no custom channel builder, and its sheet no such block), and the hours / "Home to:" / "Mostly:" lines (no holdings).
+// Not ported yet: a custom channel's tag line from the first row of the properties sheet's "What it plays" (that sheet
+// has no such block here), and the hours / "Home to:" / "Mostly:" lines (no holdings).
 
 export type ChannelKind = "starter" | "custom" | "leftovers";
 
