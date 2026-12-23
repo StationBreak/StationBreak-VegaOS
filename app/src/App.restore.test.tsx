@@ -3102,6 +3102,40 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    it("a fetch that settles under the Libraries panel is up when it closes unchanged (#721)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await act(async () => {
+        mockLive.props?.onLibraries?.();
+      });
+      await behind();
+      await fetchSettles(0, FRESH_RUN);
+      await act(async () => mockPanel.props.onDone());
+      expect(mockLive.props?.run).toBe(FRESH_RUN);
+      expect(mockLive.mounts).toBe(1);
+      act(() => tree.unmount());
+    });
+
+    it("Watch on the pre-fetch lineup keeps the fetched one swapped in under the screen (#721)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await act(async () => mockLive.props?.onChannels?.());
+      // As ChannelsRoute after a failed replan: the callback and the lineup it held when Watch was pressed.
+      const { run: opened, onDone } = mockChannels.props!;
+      await act(async () =>
+        mockChannels.props?.onReplanning?.(Promise.resolve(EDITED)),
+      );
+      await behind();
+      await fetchSettles(0, BOTH);
+      await act(async () => onDone?.(opened, 1));
+      expect(mockLive.props?.run).toBe(BOTH);
+      act(() => tree.unmount());
+    });
+
     const changeLibraries = async () => {
       await act(async () => {
         mockLive.props?.onLibraries?.();
