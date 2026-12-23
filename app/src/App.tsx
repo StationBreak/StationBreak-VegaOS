@@ -614,6 +614,7 @@ const AppScreens = ({
       deviceSnapshots() ?? undefined,
       deviceDays() ?? undefined,
       collections,
+      (server, user) => CHOICES_STORE.forget(server, user),
     );
   // The Settings sheet's Libraries and Update library rows: read the stored choice, once at a time, and go on with it only if the live screen of
   // `run` is still the screen (signed out, or somewhere else, or another lineup, while it was read: nothing to do).
