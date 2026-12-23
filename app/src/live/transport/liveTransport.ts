@@ -54,6 +54,10 @@ export class LiveTransport {
 
   // The strip while playing behind goes this long after Play or a step (Fire `bannerLinger`, `BehindPlay.show`).
   private shownUntilMs = 0;
+  // The tune broke while paused: nothing is tuned until Play, so a step that reaches live stays a paused place.
+  private broken = false;
+  // A retune for a track switch: no strip until its picture (`show`) or a key.
+  private off = false;
 
   // When the first of the pending steps was pressed: their words hold the offset as of then (Fire `scrubAtMs`).
   private steppedAtMs = 0;
@@ -97,6 +101,12 @@ export class LiveTransport {
 
   /** Play/Pause: pause holds the picture (the viewer is now behind); play carries on from the paused place. */
   toggle(nowMs: number, playerMs: number | null): TransportAction[] {
+    this.off = false;
+    // Play on a broken picture lands where the steps left it, settled or not.
+    if (this.broken) {
+      this.fold(nowMs);
+      this.broken = false;
+    }
     const media = this.mediaAt(nowMs, playerMs);
     this.at(media, nowMs);
     if (this.pausedNow) {
@@ -123,6 +133,8 @@ export class LiveTransport {
   goLive(): TransportAction[] {
     if (this.mode === "live" && !this.pausedNow) return [];
     this.settle.take();
+    this.broken = false;
+    this.off = false;
     const wasPaused = this.pausedNow;
     this.mode = "live";
     this.pausedNow = false;
@@ -142,6 +154,7 @@ export class LiveTransport {
       return [];
     }
     this.clockMs = nowMs;
+    this.off = false;
     if (!this.settle.key(repeat, nowMs)) return [];
     const pending = this.settle.target;
     if (pending === null) this.steppedAtMs = nowMs;
@@ -189,18 +202,30 @@ export class LiveTransport {
 
   /** Shows the strip's words again for their linger (Fire `BehindPlay.show`): Play, a step's seek, or a track switch's retune. */
   show(nowMs: number): void {
+    this.off = false;
     this.shownUntilMs = nowMs + BANNER_MS;
   }
 
-  /** Takes down words still lingering; a pause or a pending step keeps the strip (Fire hides it for a track switch's retune). */
+  /** Takes the strip down until the next picture or key, paused or not (Fire hides it for a track switch's retune). */
   hide(): void {
     this.shownUntilMs = 0;
+    this.off = true;
+  }
+
+  /** The paused picture's player failed (Fire `heldBroken`): a step still pending is folded into the place. */
+  hold(nowMs: number): void {
+    this.broken = true;
+    this.off = false;
+    this.fold(nowMs);
   }
 
   /** Whether the strip is up at all (Fire `TransportView.visible`): paused, a step pending, or the linger after `show` not run out. */
   visible(nowMs: number): boolean {
     return (
-      this.pausedNow || this.settle.target !== null || nowMs < this.shownUntilMs
+      !this.off &&
+      (this.pausedNow ||
+        this.settle.target !== null ||
+        nowMs < this.shownUntilMs)
     );
   }
 
@@ -210,6 +235,7 @@ export class LiveTransport {
    */
   line(nowMs: number, playerMs: number | null): string {
     const pending = this.settle.target;
+    if (this.off) return "";
     if (pending === null) {
       if (this.mode !== "behind") return "";
       if (!this.visible(nowMs)) return "";
@@ -239,6 +265,18 @@ export class LiveTransport {
     this.show(nowMs);
     this.at(target.toMs, nowMs);
     return [{ kind: "seek", toMs: target.toMs }];
+  }
+
+  /** Whether `mediaMs` is at or past the block's cut: nothing of the item is left to play there. */
+  atCut(mediaMs: number): boolean {
+    return mediaMs >= TransportMath.cutMs(this.block);
+  }
+
+  private fold(nowMs: number): void {
+    const target = this.settle.take();
+    if (target === null) return;
+    this.mode = "behind";
+    this.at(target.toMs, nowMs);
   }
 
   private at(mediaMs: number, nowMs: number): void {
