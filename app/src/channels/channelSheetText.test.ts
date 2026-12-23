@@ -49,7 +49,7 @@ describe("the sheet's words", () => {
     expect(runs[runs.length - 1]?.[1]).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}$/);
   });
 
-  it("leaves off a source it cannot name, and a row with none left", async () => {
+  it("counts a source it cannot name, and never shows its ID", async () => {
     const words = sheetWords(day, describeItem);
     const asked = [
       { kind: "collection", key: "c1" },
@@ -63,8 +63,12 @@ describe("the sheet's words", () => {
     ]);
     const properties = {
       description: {
-        sources: [{ kind: "collection", key: "c1", label: "" }],
-        leaveOut: [],
+        sources: [
+          { kind: "collection", key: "c1", label: "" },
+          { kind: "show", key: "s1", label: "Named\u202e Show" },
+          { kind: "show", key: "s2", label: "" },
+        ],
+        leaveOut: [{ kind: "show", key: "s3", label: "" }],
         kept: [],
         narrowing: {
           genres: ["Drama"],
@@ -90,7 +94,9 @@ describe("the sheet's words", () => {
       personality: null,
     } as ChannelProperties;
     expect(playRows(properties)).toEqual([
-      ["Never", "Anything rated above PG"],
+      ["Collections", "1 not named here"],
+      ["Shows", "Named Show + 1 more"],
+      ["Never", "Anything rated above PG + 1 more"],
       [
         "Only includes",
         "Films only, In Drama, From 1990 to 1999, up to 40 min",

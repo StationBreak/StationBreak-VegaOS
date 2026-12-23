@@ -9,6 +9,7 @@ import {
   type PlaysKind,
   type RulesDescription,
 } from "@stationbreak/core";
+import { displayText } from "../data/titles";
 import type { Describe } from "../guide/holdings";
 
 // The words of the properties sheet's "What it plays" and "How it runs" (Fire `ChannelPropertiesRows.kt`).
@@ -19,7 +20,7 @@ export type PropertyRow = readonly [label: string, value: string];
 /**
  * The library's names for the sources of a channel, as far as its day tells them: genres and tags are their own names,
  * a title by the library, a show by the day's programmes. A collection, a library or a show not on today has no name
- * here and comes back empty, so it is left off the sheet rather than shown as an ID (docs/parity.md).
+ * here and comes back empty: the sheet counts it, and never shows an ID (docs/parity.md).
  */
 export function sheetWords(
   day: ChannelDay | undefined,
@@ -93,6 +94,16 @@ function narrowed(description: RulesDescription | null): string[] {
   ].filter((part): part is string => part !== null);
 }
 
+// The names of a row, cleaned as every server name is; those with none are counted, so no list looks whole that is not.
+function listed(texts: readonly string[]): string {
+  const named = texts.flatMap((t) => displayText(t) ?? []);
+  const unnamed = texts.length - named.length;
+  if (unnamed === 0) return named.join(", ");
+  return named.length === 0
+    ? `${unnamed} not named here`
+    : `${named.join(", ")} + ${unnamed} more`;
+}
+
 /** "What it plays": core's rows, then what narrows the rest. */
 export function playRows(properties: ChannelProperties): PropertyRow[] {
   const rows = playsRowsOf(
@@ -100,10 +111,7 @@ export function playRows(properties: ChannelProperties): PropertyRow[] {
     properties.anchors,
     properties.leftoversCeiling,
   ).flatMap((row): PropertyRow[] => {
-    const value = row.items.map(itemText).filter((t) => t !== "");
-    return value.length === 0
-      ? []
-      : [[PLAYS_LABEL[row.kind], value.join(", ")]];
+    return [[PLAYS_LABEL[row.kind], listed(row.items.map(itemText))]];
   });
   const only = narrowed(properties.description);
   return only.length === 0

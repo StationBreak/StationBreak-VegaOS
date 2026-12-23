@@ -31,6 +31,15 @@ const RUN = runEngine({
   offsetMinutes: 0,
   clock: () => 0,
 });
+const describeAny = () => ({
+  title: "A synthetic title",
+  seriesName: "A synthetic title",
+  kind: "Movie" as const,
+  seasonNumber: null,
+  episodeNumber: null,
+  productionYear: null,
+  runtimeMs: null,
+});
 const NOW_MS = BigInt(Date.UTC(2026, 10, 12, 20, 0, 0));
 const CTX = {
   lineup: RUN.lineup,
@@ -215,6 +224,7 @@ describe("the sheet opened from the guide", () => {
     onWatch: () => void,
     about = openChannels(CTX, []).rows[0].id,
     fit: "edge" | null = null,
+    live = false,
   ) {
     let tree!: ReturnType<typeof create>;
     await act(async () => {
@@ -224,6 +234,8 @@ describe("the sheet opened from the guide", () => {
             ctx={CTX}
             choices={[]}
             about={about}
+            days={live ? () => RUN.days : undefined}
+            describe={live ? describeAny : undefined}
             onSave={jest.fn()}
             onReset={jest.fn()}
             onHousehold={jest.fn()}
@@ -394,6 +406,19 @@ describe("the sheet opened from the guide", () => {
       .map((n) => [n.props.children].flat(Infinity).join(""));
     expect(texts).toContain("Can't be read");
     expect(texts.join()).not.toContain("Plays what has no channel");
+    act(() => tree.unmount());
+  });
+
+  it("is handed the days and names for What it holds", async () => {
+    const id = RUN.days.find((d) => d.hidden === null && d.pool.length > 0)!
+      .channel.id.value;
+    const tree = await open(jest.fn(), jest.fn(), id, null, true);
+    await act(async () => undefined);
+    const texts = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    expect(texts).toContain("WHAT IT HOLDS");
+    expect(texts.join()).toContain("A synthetic title");
     act(() => tree.unmount());
   });
 });
