@@ -3290,12 +3290,14 @@ export function LiveScreen(props: LiveScreenProps) {
           row={rowViewOf(transport.current?.behind === true, drawnBanner.row)}
         />
       )}
-      {!guideOpen && (
+      {/* Fire hides the strip whole, arc and all, when its time is up, and no card has one. */}
+      {!guideOpen && status.kind !== "card" && (
         <TransportStrip
           line={transportLine}
           seeking={
             pendingSeek.current !== null &&
-            switchToken.current !== tuneToken.current
+            switchToken.current !== tuneToken.current &&
+            transport.current?.visible(vnow()) === true
           }
         />
       )}

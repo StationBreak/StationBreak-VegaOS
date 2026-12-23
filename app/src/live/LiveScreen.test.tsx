@@ -3243,16 +3243,27 @@ describe("LiveScreen", () => {
       return { pending };
     };
 
-    it("a seek turns the strip's arc until its picture is up", async () => {
+    it("a seek turns the strip's arc, which goes with the words when their time is up (Fire `visible`)", async () => {
       const { pending } = await playing();
       expect(shown()).not.toContain("Seeking");
       press("rewind");
-      settle();
+      act(() => {
+        jest.advanceTimersByTime(1500);
+      });
       expect(shown()).toContain("Seeking");
-      await act(async () => pending[1].answer(TARGET));
-      act(() => controller().deps.onPlaying());
       settle();
       expect(shown()).not.toContain("Seeking");
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(shown()).not.toContain("Seeking");
+    });
+
+    it("a player that fails for good takes the strip with it: no Paused over the card", async () => {
+      await playing();
+      press("playpause");
+      act(() => controller().deps.onError("timeout"));
+      expect(shown()).toContain("TECHNICAL DIFFICULTIES");
+      expect(shown()).not.toContain("Paused");
     });
 
     it("OK plays a paused picture, and shows no banner of its own", async () => {
