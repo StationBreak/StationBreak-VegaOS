@@ -252,7 +252,7 @@ describe("the first-sync screen", () => {
       back.restore();
     });
 
-    it("while it syncs a key does nothing and Back is the platform's", () => {
+    it("while it syncs a key does nothing and Back stays, as on Fire", () => {
       const back = captureBack();
       const onCheered = jest.fn();
       const tree = mount(
@@ -260,6 +260,30 @@ describe("the first-sync screen", () => {
       );
       act(() => mockKey({ eventKeyAction: 0 }));
       expect(onCheered).not.toHaveBeenCalled();
+      expect(back.pressBack()).toBe(true);
+      act(() => tree.unmount());
+      expect(back.pressBack()).toBe(false);
+      back.restore();
+    });
+
+    it("Back stays while the channels build and is the platform's on a failure", () => {
+      const back = captureBack();
+      const tree = mount(<FirstSyncScreen progress={null} />);
+      act(() =>
+        tree.update(
+          <FirstSyncScreen progress={progress({ phase: "planning" })} />,
+        ),
+      );
+      expect(drawn(tree)).toContain("Building your channels…");
+      expect(back.pressBack()).toBe(true);
+      act(() =>
+        tree.update(
+          <FirstSyncScreen
+            progress={null}
+            failure={{ message: "No.", onRetry: () => {}, signIn: false }}
+          />,
+        ),
+      );
       expect(back.pressBack()).toBe(false);
       act(() => tree.unmount());
       back.restore();
