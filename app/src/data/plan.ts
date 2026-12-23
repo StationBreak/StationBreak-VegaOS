@@ -18,11 +18,7 @@ import {
   // Aliased: a name starting with `use` reads as a hook to the hooks lint rule.
   useMyCollectionsEdit as householdEdit,
 } from "@stationbreak/core";
-import {
-  applyChoices,
-  isTheViewers,
-  type ViewerChoices,
-} from "../channels/viewerChoices";
+import { applyChoices, type ViewerChoices } from "../channels/viewerChoices";
 import { rolled } from "@stationbreak/core";
 import {
   givenUpMatters,
@@ -285,7 +281,7 @@ function basisOf(args: PlanArgs) {
       ? (args.keptOnReset ?? [])
       : current.finalised
         ? []
-        : current.channels.filter(isTheViewers);
+        : current.channels.filter(isViewerMade);
   return { current, boundaryMs, kept };
 }
 

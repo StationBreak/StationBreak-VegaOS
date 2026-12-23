@@ -30,6 +30,7 @@ import {
   SHELF_REASONS,
   starterMapRules,
   starterSource,
+  kindOf,
   type ChannelSource,
   type ChannelState,
   type CurationBasis,
@@ -294,12 +295,6 @@ function parseJson(text: string): JsonValue | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** The "kind" a stored channel's raw JSON names, or null when it names none. */
-function kindOf(rawJson: string): string | null {
-  const root = parseJson(rawJson);
-  return isObject(root) ? stringOrNull(root.get("kind")) : null;
 }
 
 // `edited` as the starter source reads it: a JSON boolean, else null.

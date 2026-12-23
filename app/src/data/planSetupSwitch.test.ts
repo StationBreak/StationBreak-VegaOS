@@ -3,7 +3,12 @@ import {
   CollectionNames,
 } from "@stationbreak/core/src/model/types";
 import { SyntheticLibrary } from "@stationbreak/core/src/synthetic/syntheticLibrary";
-import { createLineup } from "@stationbreak/core/src/engine/lineup/lineup";
+import {
+  createLineup,
+  createLineupChannel,
+  customSource,
+} from "@stationbreak/core/src/engine/lineup/lineup";
+import { channelId } from "@stationbreak/core/src/model/channelId";
 import { householdFor } from "@stationbreak/core/src/engine/lineup/lineupRoll";
 import { snapshotOf } from "../runEngine";
 import { planAndBuild, type PlanArgs } from "./plan";
@@ -57,6 +62,35 @@ describe("the setup switch in the plan", () => {
     });
     expect(planned.lineup.useMyCollections).toBe(false);
     expect(householdFor(planned.lineup, NOW)).toBe(false);
+  });
+
+  it("a lineup that is not finalised keeps a channel the viewer built, on the shelf too", () => {
+    const first = planAndBuild(snapshot, names, ARGS);
+    const source = first.lineup.channels.find(
+      (c) => c.source.kind === "starter",
+    )!.source;
+    if (source.kind !== "starter") throw new Error("setup");
+    const mine = createLineupChannel({
+      id: channelId("custom:mine"),
+      defaultNumber: 900,
+      numberOverride: null,
+      nameOverride: "Mine",
+      state: "shelf",
+      source: customSource(source.rules),
+      onSinceMs: 5n,
+    });
+    const unfinalised = createLineup({
+      ...first.lineup,
+      finalised: false,
+      channels: [mine],
+    });
+    const planned = planAndBuild(snapshot, names, {
+      ...ARGS,
+      stored: { lineup: unfinalised, meta: first.meta },
+    });
+    expect(planned.lineup.channels.map((c) => c.id.value)).toContain(
+      "custom:mine",
+    );
   });
 
   it("setupOnAFinalisedLineupWaitsForTomorrow: today keeps the flag, the next boundary takes the change", () => {
