@@ -446,3 +446,22 @@ describe("the description of what narrows and caps", () => {
     },
   );
 });
+
+describe("a viewer's own channel", () => {
+  it("gets no hidden cap in a young band", async () => {
+    const uncapped = read({});
+    const props = await propertiesOf(customSource(uncapped), 55);
+
+    expect(props.description!.ceiling).toBeNull();
+  });
+
+  it("spells a studio it leaves out as the library does", async () => {
+    const rules = read({ exclusions: [{ type: "studio", name: "acme" }] });
+    const { description } = await propertiesOf(customSource(rules));
+
+    expect(description!.kept).toContainEqual({
+      kind: "studioExclusion",
+      name: "Studio ACME",
+    });
+  });
+});
