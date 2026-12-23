@@ -188,9 +188,9 @@ describe("the edit sheet", () => {
     expect(
       tree!.root
         .findAllByType(SetupButton)
-        .find((b) => b.props.label === "Sources: ")!.props.logAs,
+        .find((b) => b.props.label === "Sources: Nothing")!.props.logAs,
     ).toBe("sources");
-    press("Sources: ");
+    press("Sources: Nothing");
     const page = tree!.root.findByType(SourcesScreen);
     act(() => page.props.onChange([UNCAPPED.sources[0]]));
     // Back leaves the page, not the channel.
@@ -202,6 +202,25 @@ describe("the edit sheet", () => {
     expect(calls.onSave.mock.calls[0][0].sources).toEqual([
       UNCAPPED.sources[0],
     ]);
+  });
+
+  it("is headed New channel and ends in Save and watch for one not made yet", () => {
+    const onSave = jest.fn();
+    act(() => {
+      tree = create(
+        <EditChannelScreen
+          draft={DRAFT}
+          message={null}
+          onSave={onSave}
+          onBack={jest.fn()}
+        />,
+      );
+    });
+    expect(JSON.stringify(tree!.toJSON())).toContain("New channel");
+    expect(labels()).not.toContain("Reshuffle");
+    expect(labels()).not.toContain("Delete channel");
+    press("Save and watch");
+    expect(onSave).toHaveBeenCalledWith(DRAFT);
   });
 
   it("asks before Delete; Cancel and Back keep the channel", () => {

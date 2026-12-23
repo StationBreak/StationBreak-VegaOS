@@ -37,6 +37,8 @@ import {
 import {
   actionsOf,
   channelsKey,
+  HOUSEHOLD_FOCUS,
+  NEW_FOCUS,
   openChannels,
   panelChoices,
   rowsOf,
@@ -53,6 +55,7 @@ jest.mock("../kids/pbkdfPort", () => ({
 let mockList: {
   onCopy: (id: string) => void;
   onEdit: (id: string) => void;
+  onNew: () => void;
   onClose: () => void;
   onHousehold: (on: boolean) => void;
   onWatch: (id: string) => void;
@@ -425,6 +428,80 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
     const channel = () => stored.channels.find((c) => c.id.value === id);
     return { id, edit, nameOf, channel };
   }
+
+  it("makes a new channel between the switch and the rows, and watches it", async () => {
+    let screen = openChannels(CTX, []);
+    screen = channelsKey(screen, "up", CTX).screen;
+    expect(screen.focus).toBe(NEW_FOCUS);
+    expect(channelsKey(screen, "OK", CTX).effects).toEqual([{ kind: "new" }]);
+    screen = channelsKey(screen, "up", CTX).screen;
+    expect(screen.focus).toBe(HOUSEHOLD_FOCUS);
+    const bare = openChannels({ ...CTX, canCopy: false }, []);
+    expect(channelsKey(bare, "up", CTX).screen.focus).toBe(HOUSEHOLD_FOCUS);
+
+    let stored = LINEUP;
+    const edit = jest.fn((e: LineupEdit) => {
+      stored = apply(e);
+      return Promise.resolve({ kind: "saved", lineup: stored });
+    });
+    const onDone = jest.fn();
+    await act(async () => {
+      tree = create(
+        <ChannelsRoute
+          run={
+            {
+              lineup: LINEUP,
+              days: [],
+              boundaryMs: 2n,
+              edit,
+            } as unknown as LineupResult
+          }
+          store={null}
+          mustStore={true}
+          onDone={onDone}
+        />,
+      );
+    });
+    await act(async () => mockList!.onNew());
+    const draft = mockSheet!.draft;
+    expect(draft).toMatchObject({ name: "", sources: [] });
+    // An untouched sheet is asked for a source, not for a name.
+    await act(async () => mockSheet!.onSave(draft));
+    expect(mockSheet!.message).toBe("Choose at least one source.");
+    await act(async () =>
+      mockSheet!.onSave({
+        ...draft,
+        name: "",
+        sources: [{ kind: "genre", key: "Western", label: "Western" }],
+      }),
+    );
+    await act(async () => undefined);
+    expect(rowsOf(stored, { ...CTX, lineup: stored })).toContainEqual(
+      expect.objectContaining({ name: "Western", custom: true }),
+    );
+    expect(onDone).toHaveBeenCalledWith("planned", 700);
+  });
+
+  it("comes back to New channel, and refuses one past the free five", async () => {
+    expect(openChannels(CTX, [], false, null, NEW_FOCUS).focus).toBe(NEW_FOCUS);
+    let lineup = LINEUP;
+    for (let i = 0; i < 5; i++) {
+      const plan = copyPlan(
+        lineup,
+        draftCopy(lineup, ID, { newId: String(i).repeat(32), seed: 5n })!,
+        `Mine ${i}`,
+      );
+      if (plan.kind !== "edit") throw new Error(plan.reason.kind);
+      const out = LineupEdits.apply(lineup, plan.edit, 1n, 2n);
+      if (out.kind !== "applied") throw new Error(out.kind);
+      lineup = out.lineup;
+    }
+    const ctx = { ...CTX, lineup };
+    const full = openChannels(ctx, [], false, null, NEW_FOCUS);
+    const out = channelsKey(full, "OK", ctx);
+    expect(out.effects).toEqual([]);
+    expect(out.screen.message).toContain("5 custom channels");
+  });
 
   it("is offered for a channel of the viewer's own only", () => {
     const { id, lineup } = made();

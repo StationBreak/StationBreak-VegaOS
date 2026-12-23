@@ -53,6 +53,7 @@ export type { QuickConnectState } from "./ports/quickConnectState";
 export { canonicalIdOrNull } from "./model/types";
 export type { CanonicalId, Library, LibraryKind } from "./model/types";
 export { cleanStudioName, foldNameAscii } from "./model/nameFold";
+export { RULES_LIMITS } from "./rules/vocabulary";
 export type { ItemKind, MediaItem } from "./model/types";
 export { MAX_PAGE_SIZE } from "./ports/mediaServer";
 export type { Instant } from "./ports/mediaServer";

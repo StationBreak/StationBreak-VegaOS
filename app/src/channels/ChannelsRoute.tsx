@@ -3,7 +3,9 @@
 import { EditChannelScreen } from "./EditChannelScreen";
 import {
   SAVING,
+  createPlan,
   deletePlan,
+  newDraft,
   draftEdit,
   reshufflePlan,
   savePlan,
@@ -47,6 +49,7 @@ import {
   failedText,
   noNumberText,
   type ChannelsContext,
+  NEW_FOCUS,
 } from "./channelsModel";
 import { numberOfChannel, replanned } from "./replanned";
 import type { ViewerChoices } from "./viewerChoices";
@@ -169,10 +172,12 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   // The copy being named, over the list; then the row it was asked from.
   const [copying, setCopying] = useState<ChannelCopy | null>(null);
-  const [editing, setEditing] = useState<{
-    readonly id: ChannelId;
-    readonly draft: ChannelDraft;
-  } | null>(null);
+  // The channel on the edit sheet: a stored one by its ID, or one being made by the ID it will take.
+  const [editing, setEditing] = useState<
+    | { readonly id: ChannelId; readonly draft: ChannelDraft }
+    | { readonly newId: string; readonly draft: ChannelDraft }
+    | null
+  >(null);
   const [copyProblem, setCopyProblem] = useState<string | null>(null);
   const copiedFrom = useRef<string | null>(null);
 
@@ -502,9 +507,46 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     [editing, store],
   );
 
+  const onNew = useCallback(() => {
+    clearFailed();
+    // Back returns to New channel (Fire).
+    copiedFrom.current = NEW_FOCUS;
+    const wanted = wantedCopy.current;
+    // Not before every change is in, so the free number is free.
+    Promise.all([copyRandom(), edits])
+      .then(([random]) => {
+        if (wanted !== wantedCopy.current) return;
+        const lineup = saved.get(run) ?? run.lineup;
+        setCopyProblem(null);
+        setEditing({
+          newId: random.newId,
+          draft: newDraft(lineup, random.seed),
+        });
+      })
+      .catch(() => {
+        if (wanted === wantedCopy.current) setFailed("save");
+      });
+  }, [run, clearFailed]);
+
+  // Save and watch, as a copy is.
+  const storeNew = useCallback(
+    (plan: BuildPlan) => {
+      if (editing === null || saving.current) return;
+      if (plan.kind === "refused") {
+        setCopyProblem(refusalLine(plan.reason));
+        return;
+      }
+      store(plan.edit, editing.draft.tier, () => {
+        watchId.current = plan.id.value;
+        onClose();
+      });
+    },
+    [editing, store, onClose],
+  );
+
   // The new seed is stored at once, and the sheet stays (Fire).
   const onReshuffle = useCallback(() => {
-    if (editing === null || saving.current) return;
+    if (editing === null || !("id" in editing) || saving.current) return;
     // From here: a second press must not start over this one.
     saving.current = true;
     setCopyProblem(SAVING);
@@ -573,9 +615,17 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
           draft={editing.draft}
           library={run.library}
           message={copyProblem}
-          onSave={(draft) => storeEdit(savePlan(lineup(), editing.id, draft))}
-          onReshuffle={onReshuffle}
-          onDelete={() => storeEdit(deletePlan(lineup(), editing.id))}
+          {...("id" in editing
+            ? {
+                onSave: (draft: ChannelDraft) =>
+                  storeEdit(savePlan(lineup(), editing.id, draft)),
+                onReshuffle,
+                onDelete: () => storeEdit(deletePlan(lineup(), editing.id)),
+              }
+            : {
+                onSave: (draft: ChannelDraft) =>
+                  storeNew(createPlan(lineup(), draft, editing.newId)),
+              })}
           onBack={onLeaveCopy}
         />
       </View>
@@ -625,6 +675,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         onSelectRow={clearFailed}
         onCopy={onCopy}
         onEdit={onEdit}
+        onNew={onNew}
         focus={copiedFrom.current}
         about={props.about}
       />
