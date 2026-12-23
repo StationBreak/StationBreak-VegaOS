@@ -33,13 +33,8 @@ import {
 } from "../libraries/librarySelection";
 import { mapBounded } from "./mapBounded";
 import { backgroundYield } from "./yieldNow";
-import {
-  planAndBuildAsync,
-  planFromStoredDays,
-  warmLayouts,
-  type PlanArgs,
-} from "./plan";
-import { builtChannelsOf } from "./builtChannels";
+import { planAndBuildAsync, planFromStoredDays, warmLayouts } from "./plan";
+import { builderOf } from "./builder";
 import {
   loadDays,
   saveDays,
@@ -79,6 +74,7 @@ export interface StoredLineups {
     meta: RefreshMeta,
     pause?: YieldNow,
     since?: number,
+    build?: boolean,
   ): Promise<boolean | "changed">;
   changedSince(server: string, user: string, revision: number): boolean;
 }
@@ -558,8 +554,6 @@ export class ServerLineupSource implements LineupSource {
       this.pendingDays = [];
       // The stored lineup carries the viewer's marks (owner decision #232). A start that fails is no stored lineup and no write.
       let start: LineupStart | null = null;
-      // Read before the stored lineup is, so a build saved after it is seen as missed.
-      const builtSeen = this.builder(serverId, userId)?.built.version;
       if (this.lineups !== undefined) {
         try {
           start = await this.lineups.start(serverId, userId, idle);
@@ -625,7 +619,6 @@ export class ServerLineupSource implements LineupSource {
                   this.store(serverId, userId, lineup, meta, idle)
               : undefined,
             builder: canSave ? this.builder(serverId, userId) : undefined,
-            builtSeen,
             onDays:
               dayContext === null
                 ? undefined
@@ -777,7 +770,6 @@ export class ServerLineupSource implements LineupSource {
     const userId = plannerId(session.userId.value);
     if (serverId === null || userId === null) return null;
     // The lineup first: a first run has none, and then the library file is not read at all.
-    const builtSeen = this.builder(serverId, userId)?.built.version;
     const start = await lineups.start(serverId, userId);
     if (start.lineup === null || !live()) return null;
     const kept = await this.storedSnapshot(live);
@@ -811,7 +803,6 @@ export class ServerLineupSource implements LineupSource {
             this.store(serverId, userId, lineup, meta)
         : undefined,
       builder: start.writable ? this.builder(serverId, userId) : undefined,
-      builtSeen,
     };
     const pacing = { ...this.pacing, isLive: live };
     // The days kept for this lineup and this snapshot (Fire's `PersistedDays`): shown as they are, with no planner run and no pool pass.
@@ -878,14 +869,8 @@ export class ServerLineupSource implements LineupSource {
     }
   }
 
-  // How a run over this account saves the builder's changes (`PlanArgs.builder`).
-  private builder(server: string, user: string): PlanArgs["builder"] {
-    if (this.lineups === undefined) return undefined;
-    return {
-      built: builtChannelsOf(this.lineups, server, user),
-      store: async (lineup, meta) =>
-        (await this.store(server, user, lineup, meta)) === true,
-    };
+  private builder(server: string, user: string) {
+    return this.lineups && builderOf(this.lineups, server, user);
   }
 
   // Stores what was planned; a refusal or a fault is a lineup not stored (the one in use is the one planned), never a failed load.
@@ -899,18 +884,7 @@ export class ServerLineupSource implements LineupSource {
     since?: number,
   ): Promise<boolean | "changed" | undefined> {
     try {
-      const saved = await this.lineups?.save(
-        server,
-        user,
-        lineup,
-        meta,
-        pause,
-        since,
-      );
-      if (saved === true && this.lineups !== undefined) {
-        builtChannelsOf(this.lineups, server, user).stored(lineup);
-      }
-      return saved;
+      return await this.lineups?.save(server, user, lineup, meta, pause, since);
     } catch {
       // Nothing to do: the next start plans again.
       return false;

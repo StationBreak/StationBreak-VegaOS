@@ -5,7 +5,11 @@ import {
   encodeLineupSteps,
   type DecodedLineup,
 } from "@stationbreak/core";
-import { canHoldAddedMark, type Lineup } from "@stationbreak/core";
+import {
+  canHoldAddedMark,
+  isViewerMade,
+  type Lineup,
+} from "@stationbreak/core";
 import { refreshMeta, type RefreshMeta } from "@stationbreak/core";
 import { LineupLimits } from "@stationbreak/core";
 import { runAsync, type StepOptions, type YieldNow } from "@stationbreak/core";
@@ -14,6 +18,7 @@ import { LOAD_BUDGET_MS, stepOptionsOf } from "../data/plan";
 import { trace, traceFields } from "../debugTrace";
 import { LineupFileStore, lineupFileKey } from "./lineupFileStore";
 import { rulesFormats } from "./rulesFormats";
+import { withViewerMadeOf } from "./viewerMade";
 
 // The stored lineup of each account, loaded and saved as the Fire app's `LineupService` does (core/domain/lineup/LineupService.kt:
 // `startOf`, `saveVerified`, `keepUpgradeCopy`, `setAside`, `forget`). Stored data is never destroyed:
@@ -130,7 +135,8 @@ export class LineupKeeper {
   /**
    * Saves `lineup` and `meta` when the last start allowed it and the bytes read back as this account's lineup with the same
    * marks; false otherwise (the file as it was). With `since` (a start's `revision`), "changed" and nothing written when the
-   * account was saved or forgotten after that start. Never throws.
+   * account was saved or forgotten after that start. Never throws. The viewer's own channels are written as the file has
+   * them (`withViewerMadeOf`), except by the channel builder's own save (`build`), which is the one that changes them.
    */
   save(
     server: string,
@@ -139,6 +145,7 @@ export class LineupKeeper {
     meta: RefreshMeta,
     pause?: YieldNow,
     since?: number,
+    build?: boolean,
   ): Promise<boolean | "changed"> {
     return this.locked<boolean | "changed">(
       server,
@@ -149,6 +156,11 @@ export class LineupKeeper {
           return "changed";
         }
         if (!entry.writable) return false;
+        if (!(await this.diskKnown(server, user, entry, pause))) return false;
+        const onDisk = entry.decoded?.result;
+        if (!build && onDisk?.kind === "loaded") {
+          lineup = withViewerMadeOf(lineup, onDisk.lineup);
+        }
         const bytes = await runAsync(
           encodeLineupSteps(lineup, meta),
           this.options(pause),
@@ -170,12 +182,7 @@ export class LineupKeeper {
           decodeUtf8StrictSteps(bytes),
           this.options(pause),
         );
-        if (
-          text === null ||
-          !(await this.diskKnown(server, user, entry, pause))
-        ) {
-          return false;
-        }
+        if (text === null) return false;
         const disk = entry.disk;
         if (disk.kind === "version" && back.fileVersion > disk.value) {
           await this.store.keepCopy(
@@ -215,12 +222,18 @@ export class LineupKeeper {
     return (this.entries.get(`${server}.${user}`)?.revision ?? 0) !== revision;
   }
 
-  /** Deletes the account's lineup, its upgrade copies and its aside copies. True when none remains. Never throws. */
+  /**
+   * Deletes the account's lineup, its upgrade copies and its aside copies (Reset channels). True when none remains. A lineup
+   * with channels the viewer made is left for the reset's save to replace, as Fire's reset does: they are stored nowhere
+   * else. Never throws.
+   */
   forget(server: string, user: string): Promise<boolean> {
     return this.locked(
       server,
       user,
       async (entry) => {
+        const held = (await this.startOf(server, user, entry)).lineup;
+        if (held?.channels.some(isViewerMade)) return true;
         entry.revision += 1;
         const gone = await this.store.forget(server, user);
         entry.disk = gone ? { kind: "noFile" } : { kind: "unknown" };

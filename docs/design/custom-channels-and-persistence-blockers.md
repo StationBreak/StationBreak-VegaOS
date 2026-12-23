@@ -5,9 +5,7 @@ outside `guide/channelBox.ts`, `addCustom`/`replaceCustom`/`customSource`, a new
 the app stores the planned lineup on the device as the Fire app does (owner decision #232: the v5 file with the viewer's marks;
 `app/src/lineup/`), and the guard allows that one file, `lineup/lineupFileStore.ts`, under the one key family
 `stationbreak.lineup.v1.`. CatalogRenumbering is ported (`packages/core/src/engine/lineup/catalogRenumbering.ts`, run by the
-planner's refresh), but these findings from its reviews are **not resolved**. A stored lineup makes them reachable without #90: the
-planner's refresh turns a starter whose recipe left the catalog into a custom channel, and that channel is now kept in the file.
-Each had to be settled before the PR that lifts the custom-channel part of the guard.
+planner's refresh), and these findings from its reviews had to be settled before the PR that lifts the custom-channel part of the guard.
 
 **Closed (#748, 2026-12-23).** None of the three can happen to a lineup this app made. For (a) and (b) that is argued from the
 app's history, not from a test:
