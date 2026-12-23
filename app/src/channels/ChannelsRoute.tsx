@@ -38,6 +38,9 @@ export type { ChoicesKeeper };
 let edits: Promise<unknown> = Promise.resolve();
 // The stored lineup as last saved from a screen over `run`, which stays behind it until the replan lands.
 const saved = new WeakMap<LineupResult, Lineup>();
+// The "Use my collections" switch turned on a screen over `run`. Only a replan keeps it, and a later screen's replan
+// supersedes the one that carries it, so that one must carry it too.
+const switched = new WeakMap<LineupResult, boolean>();
 
 // The Channels screen over a loaded lineup (issue #89): stores each change as it is made, and on close hands back the
 // lineup planned again with them (and the channel to watch, if the viewer chose Watch). A run with `edit` saves each change
@@ -63,6 +66,12 @@ export interface ChannelsRouteProps {
 
 const NO_CHOICES: ViewerChoices = [];
 
+// `lineup` showing the switch as last turned over `run`, when the stored lineup is what a screen edits.
+function withSwitch(lineup: Lineup, run: LineupResult): Lineup {
+  const on = run.edit === undefined ? undefined : switched.get(run);
+  return on === undefined ? lineup : { ...lineup, useMyCollections: on };
+}
+
 export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // The loading line and the could-not-be-saved note keep to the safe area of the viewer's screen fit (S3b).
   const insets = useSafeInsets();
@@ -74,7 +83,9 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const latest = useRef<ViewerChoices>([]);
   const changed = useRef(false);
   // The "Use my collections" switch once the viewer has turned it on this screen; undefined while they have not.
-  const household = useRef<boolean | undefined>(undefined);
+  const household = useRef<boolean | undefined>(
+    run.edit === undefined ? undefined : switched.get(run),
+  );
   // A change was stored (the switch alone is not: only a replan keeps it).
   const savedChange = useRef(false);
   const watchId = useRef<string | null>(null);
@@ -152,7 +163,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const ctx: ChannelsContext = useMemo(
     () => ({
       // Read once `opened` says every change before this screen is in.
-      lineup: (opened && saved.get(run)) || run.lineup,
+      lineup: withSwitch((opened && saved.get(run)) || run.lineup, run),
       hidden: hiddenReasons(run.days),
       nowMs: BigInt(Date.now()),
       boundaryMs: run.boundaryMs,
@@ -241,10 +252,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const onHousehold = useCallback(
     (on: boolean) => {
       household.current = on;
+      switched.set(run, on);
       changed.current = true;
       clearFailed();
     },
-    [clearFailed],
+    [run, clearFailed],
   );
 
   const onWatch = useCallback((channelId: string) => {

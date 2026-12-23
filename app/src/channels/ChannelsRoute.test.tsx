@@ -653,4 +653,38 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     await settle();
     expect(onDone).toHaveBeenCalledWith(run, null);
   });
+
+  it("carries a turned collections switch into a later screen's replan, which supersedes the first", async () => {
+    mockReplanned.mockImplementation(() => new Promise(() => undefined));
+    const { store, run } = await openStored(jest.fn());
+    await act(async () => {
+      screen()?.onHousehold(false);
+      screen()?.onClose();
+    });
+    act(() => tree?.unmount());
+    mockScreen = null;
+    open(store, { run });
+    await settle();
+    expect(screen()?.ctx?.lineup).toMatchObject({ useMyCollections: false });
+    mockReplanned.mockClear();
+    await act(async () => screen()?.onClose());
+    await settle();
+    // Nothing changed on this one, so the first replan stands.
+    expect(mockReplanned).not.toHaveBeenCalled();
+    act(() => tree?.unmount());
+    open(store, { run });
+    await settle();
+    await act(async () => {
+      screen()?.onSave(ON, change);
+      screen()?.onClose();
+    });
+    await settle();
+    expect(mockReplanned).toHaveBeenCalledWith(
+      run,
+      null,
+      expect.any(BigInt),
+      false,
+      false,
+    );
+  });
 });
