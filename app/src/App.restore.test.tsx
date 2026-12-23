@@ -3161,6 +3161,8 @@ describe("App launch", () => {
       await fetchSettles(0, fetched);
       await act(async () => onDone?.(opened, 1));
       expect(mockLive.props?.run).toBe(fetched);
+      // The picked channel is not in that lineup: nothing is retuned.
+      expect(mockLive.props?.startChannel ?? null).toBeNull();
       act(() => tree.unmount());
     });
 

@@ -448,6 +448,7 @@ describe("previewSteps against what create and save then air", () => {
   // What is previewed starts with all the channel then airs today (up to the preview's length).
   function expectAired(shown: readonly string[], aired: readonly string[]) {
     expect(aired.length).toBeGreaterThan(1);
+    expect(shown.length).toBeGreaterThan(1);
     expect(shown.slice(0, aired.length)).toEqual(aired.slice(0, shown.length));
   }
 
