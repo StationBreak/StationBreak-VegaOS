@@ -102,6 +102,7 @@ async function loadResult(
     nowMs?: bigint;
     useMyCollections?: boolean;
     onSource?: (source: ServerLineupSource) => void;
+    forget?: () => Promise<unknown>;
   } = {},
 ) {
   const fake = new FakeJellyfin();
@@ -131,6 +132,7 @@ async function loadResult(
     undefined,
     undefined,
     options.useMyCollections,
+    options.forget,
   );
   options.onSource?.(source);
   return source.load({
@@ -666,6 +668,32 @@ describe("edits of the stored lineup", () => {
     saves = 0;
     await expect(replan(run)).rejects.toThrow("stored");
     expect(saves).toBe(3);
+  });
+
+  it("forgets the old v1 choices at a stored reset, and at no other replan", async () => {
+    const { keeper } = world();
+    const forget = jest.fn(() => Promise.resolve(true));
+    let refuse = false;
+    const lineups: StoredLineups = {
+      start: (s, u) => keeper.start(s, u),
+      save: (s, u, lineup, meta, pause, since) =>
+        refuse
+          ? Promise.resolve(false)
+          : keeper.save(s, u, lineup, meta, pause, since),
+      changedSince: (s, u, revision) => keeper.changedSince(s, u, revision),
+      edit: (s, u, apply) => keeper.edit(s, u, apply),
+    };
+    const run = await load(lineups, { forget });
+    const reset = () => run.replanAsync(null, NOW_MS, undefined, true);
+
+    await replan(run);
+    refuse = true;
+    await expect(reset()).rejects.toThrow("stored");
+    expect(forget).not.toHaveBeenCalled();
+
+    refuse = false;
+    await reset();
+    expect(forget.mock.calls).toEqual([[server, user]]);
   });
 
   it("plans again when an edit lands while it plans", async () => {
