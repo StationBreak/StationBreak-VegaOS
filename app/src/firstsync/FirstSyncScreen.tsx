@@ -122,6 +122,14 @@ export const FirstSyncScreen = ({
   );
 
   const failed = cheering ? undefined : failure;
+  // Fire holds Back while the first sync runs (#1083): a stray press does not leave the app. Not while the channels are built,
+  // nor on a failure, where Back leaves as the platform does; Home always does.
+  const holdsBack = !cheering && !failed && phase.kind !== "Building";
+  useEffect(() => {
+    if (!holdsBack) return;
+    const sub = addBackListener(() => true);
+    return () => sub.remove();
+  }, [holdsBack]);
   const cue = firstSyncCue(failed ? "Failed" : phase.kind);
   return (
     <SetupScaffold cue={cue} scrollable={failed !== undefined}>

@@ -30,6 +30,7 @@ shows the real numbers.
 - **Number format:** Fire formats with the TV's locale; Hermes has no locale data to ask, so English grouping ("12,345") is written out.
 - **Keys:** during the cheer any key press (`useTVEventHandler`, press not release) and Back skip it, as on Fire. Fire passes volume keys
   through; Vega's handler is not given them as far as is known (not measured on a stick).
+- **Back while it syncs:** held, as on Fire (#1083), until the channels are building or the load has failed. Home leaves.
 - **Cheer still:** Fire keeps the cheer's last frame drawn over live TV until it has a picture (`FirstSyncCheerStill`). Not built: Vega's
   live screen has no stand-by card to cover (open for the device check).
 - **Dozing:** the screen never dozes (Stan is busy), as on Fire; Stan's dozing is not built (#467).
