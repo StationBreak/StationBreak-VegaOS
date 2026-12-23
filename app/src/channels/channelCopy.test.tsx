@@ -280,6 +280,12 @@ describe("ChannelsRoute copying", () => {
     await settle();
   }
 
+  it("leaves the picture showing under a builder page from Channels", async () => {
+    await openRoute(jest.fn());
+    expect(mockNaming).not.toBeNull();
+    expect(coverOf(tree!)).toBe(false);
+  });
+
   it("saves the copy once on Save and watch, however often pressed, and watches it", async () => {
     const edit = jest.fn((e: LineupEdit) =>
       Promise.resolve({ kind: "saved", lineup: apply(e) }),
