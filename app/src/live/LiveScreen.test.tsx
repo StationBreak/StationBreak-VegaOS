@@ -50,6 +50,7 @@ import type { KidsLockState } from "@stationbreak/core/src/kids/kidsLockState";
 import type { PinPadHost } from "../kids/useFamilyMode";
 import type { PadAnswer } from "../kids/pinPad";
 import { kidsLockStateOf } from "@stationbreak/core/src/kids/lock/pinKidsLock";
+import { LiveTransport } from "./transport/liveTransport";
 import { LiveReporting } from "./report/liveReporting";
 import { Visiting } from "./report/visiting";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
@@ -6632,9 +6633,12 @@ describe("LiveScreen", () => {
       const { pending } = await playing();
       controller().seek.mockReturnValue(true);
       press("rewind");
-      act(() => {
-        jest.advanceTimersByTime(5000);
-      });
+      // To the settle and no further: the arc may not wait for the strip's words to change.
+      while (controller().seek.mock.calls.length === 0) {
+        act(() => {
+          jest.advanceTimersByTime(50);
+        });
+      }
       expect(controller().seek).toHaveBeenCalledTimes(1);
       expect(pending).toHaveLength(1);
       expect(controller().dropPosition).toHaveBeenCalledTimes(1);
@@ -6651,8 +6655,33 @@ describe("LiveScreen", () => {
       expect(s.seeked).toHaveBeenCalledTimes(1);
     });
 
+    it("a seek in place draws the arc even when the strip's words do not change (#486)", async () => {
+      const words = jest
+        .spyOn(LiveTransport.prototype, "line")
+        .mockReturnValue("10 seconds behind");
+      await playing();
+      controller().seek.mockReturnValue(true);
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(1000);
+      });
+      expect(controller().seek).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(mounted?.toJSON())).toContain("Seeking");
+      words.mockRestore();
+    });
+
     it("a fallback after a seek in place starts where the viewer now is (#486)", async () => {
-      const { pending } = await playing();
+      // Only a copy has a fallback.
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () =>
+        pending[0].answer({
+          kind: "hlsMse",
+          route: "stream",
+          pin: "src00002",
+        } as unknown as PlaybackTarget),
+      );
+      act(() => controller().deps.onPlaying());
       controller().seek.mockReturnValue(true);
       press("rewind");
       act(() => {

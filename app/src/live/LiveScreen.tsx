@@ -539,7 +539,7 @@ export function LiveScreen(props: LiveScreenProps) {
   // player's `seeked`, or a new player's picture (#87).
   const pendingSeek = useRef<number | null>(null);
   // A seek in place changes no status: this draws the strip again when it lands, so its spinner goes.
-  const [, setSeeksLanded] = useState(0);
+  const [, setSeekTick] = useState(0);
   // The tune of a track switch's describe: it seeks to the place the viewer is at, which is not the viewer's seek (Fire retunes there).
   const switchToken = useRef(0);
   // The token of the tune that started the player now playing: a player's failure is the current tune's only while it still
@@ -783,7 +783,7 @@ export function LiveScreen(props: LiveScreenProps) {
         if (seek === null || playerToken.current !== tuneToken.current) return;
         pendingSeek.current = null;
         reporting.current?.seeked(seek);
-        setSeeksLanded((n) => n + 1);
+        setSeekTick((n) => n + 1);
       },
       onPlaying: () => {
         // One-way: a picture did play, whichever player it was (unlike the status below, which is the current tune's).
@@ -1663,12 +1663,14 @@ export function LiveScreen(props: LiveScreenProps) {
             ) {
               reporting.current?.seeking(fromMs, action.toMs);
               pendingSeek.current = action.toMs;
-              // A fallback of this stream starts where the viewer now is.
+              // A fallback of this stream starts at this seek's target.
               attempt.current = { ...was, offsetMs: action.toMs };
               driftTraced.current = was.token;
               bannerAtPlay.current = null;
               // No switch is on its way: the strip says "Seeking" for this one.
               switchToken.current = 0;
+              // Refs alone changed: draw the arc now.
+              setSeekTick((n) => n + 1);
               break;
             }
             const token = ++tuneToken.current;
