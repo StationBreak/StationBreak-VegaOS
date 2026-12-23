@@ -80,7 +80,7 @@ const withAdded = (): Lineup => {
 };
 
 describe("LineupKeeper", () => {
-  it("refuses a save from before a later save or forget, and writes nothing", async () => {
+  it("refuses a save from before a later save, and writes nothing", async () => {
     const { store, keeper } = setup();
     const { revision } = await keeper.start(server, user);
     expect(await keeper.save(server, user, withAdded(), refreshMeta())).toBe(
@@ -98,20 +98,6 @@ describe("LineupKeeper", () => {
       ),
     ).toBe("changed");
     expect(await store.load(server, user)).toEqual(newer);
-
-    const read = await keeper.start(server, user);
-    expect(await keeper.forget(server, user)).toBe(true);
-    expect(
-      await keeper.save(
-        server,
-        user,
-        lineup(),
-        refreshMeta(),
-        undefined,
-        read.revision,
-      ),
-    ).toBe("changed");
-    expect(await store.load(server, user)).toEqual({ kind: "absent" });
   });
 
   it("counts a save that failed to write: the file may have changed", async () => {
@@ -306,24 +292,12 @@ describe("LineupKeeper", () => {
     );
   });
 
-  it("forget removes the file and its copies; the keeper then starts the account new", async () => {
-    const { store, keeper } = setup();
-    await keeper.start(server, user);
-    await keeper.save(server, user, lineup(), refreshMeta());
-    await keeper.save(server, user, withAdded(), refreshMeta());
-    expect(await keeper.forget(server, user)).toBe(true);
-    expect(await store.load(server, user)).toEqual({ kind: "absent" });
-    expect(await store.copy(server, user, "v3-to5")).toBeNull();
-    expect(await keeper.start(server, user)).toMatchObject({ reason: "new" });
-  });
-
   it("an id that is not a planner id has no file", async () => {
     const { keeper } = setup();
     expect(await keeper.start("Server", user)).toMatchObject({
       lineup: null,
       writable: false,
     });
-    expect(await keeper.forget("Server", user)).toBe(false);
   });
 });
 
@@ -378,17 +352,6 @@ describe("LineupKeeper decodes only what it has not decoded", () => {
     expect(spy).toHaveBeenCalledTimes(1);
     expect(next.lineup?.channels.map((c) => c.id.value)).toEqual(["starter:a"]);
   });
-
-  it("forgetting the account forgets what was decoded", async () => {
-    const { keeper } = setup();
-    await keeper.start(server, user);
-    await keeper.save(server, user, lineup(), refreshMeta());
-    expect(await keeper.forget(server, user)).toBe(true);
-    expect(await keeper.start(server, user)).toMatchObject({
-      lineup: null,
-      reason: "new",
-    });
-  });
 });
 
 describe("the move marker and rules format 7 (Fire's FileLineupStore.moveMarker, keepRules7Copy)", () => {
@@ -410,12 +373,11 @@ describe("the move marker and rules format 7 (Fire's FileLineupStore.moveMarker,
     expect(await markerAt(files, at - 7 * 86_400_000)).toBe(BigInt(at));
   });
 
-  it("records nothing while the clock is before the build, and a reset keeps it", async () => {
+  it("records nothing while the clock is before the build", async () => {
     const files = new FakeFiles();
     expect(await markerAt(files, MOVE_MARKER_FLOOR_MS - 1)).toBeNull();
     expect(files.files.size).toBe(0);
     expect(await markerAt(files, at)).toBe(BigInt(at));
-    await keeperAt(files, at).forget(server, user);
     expect(await markerAt(files, at + 1)).toBe(BigInt(at));
   });
 

@@ -2,7 +2,6 @@
 
 import type { KeyValuePort } from "@stationbreak/core";
 import { LineupLimits } from "@stationbreak/core";
-import { LINEUP_FILE_VERSION as VERSION } from "@stationbreak/core";
 import { plannerKey } from "../storage/plannerKey";
 
 // The stored lineup's text, one value per server and user: the Fire app's `FileLineupStore` / `LineupFiles` (data:settings), over
@@ -59,7 +58,7 @@ export class LineupFileStore {
 
   /**
    * The account's move marker (Fire's `FileLineupStore.moveMarker`, ADR-0035), kept beside the lineup and not in it: the first
-   * call records `nowMs` and every later one gives it back; `forget` (Reset channels here) leaves it, as Fire's reset does. A stored value that is not a number or is before the floor is
+   * call records `nowMs` and every later one gives it back; a reset leaves it, as Fire's does. A stored value that is not a number or is before the floor is
    * replaced; a future one is kept. Null (nothing moves) while the clock is before the floor, for an ID with no file, and
    * when it cannot be read or written.
    */
@@ -140,24 +139,6 @@ export class LineupFileStore {
     const key = lineupFileKey(server, user);
     if (key === null || !TAG.test(tag)) return null;
     return this.kv.getItem(`${key}.${tag}`);
-  }
-
-  /** Deletes the account's file, its aside copies and its upgrade copies, and nothing of any other account. */
-  async forget(server: string, user: string): Promise<boolean> {
-    const key = lineupFileKey(server, user);
-    if (key === null) return false;
-    return this.attempt(async () => {
-      await this.kv.removeItem(key);
-      for (let n = 0; n < ASIDE_SLOTS; n++) {
-        await this.kv.removeItem(`${key}.unreadable.${n}`);
-      }
-      for (let from = 1; from <= VERSION; from++) {
-        await this.kv.removeItem(`${key}.v${from}-rules7`);
-        for (let to = from + 1; to <= VERSION; to++) {
-          await this.kv.removeItem(`${key}.v${from}-to${to}`);
-        }
-      }
-    });
   }
 
   // Faults never throw: a failed call is a false.
