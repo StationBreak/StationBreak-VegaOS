@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { addBackListener } from "../stan/openingGate";
-import { isStepsCancelled } from "@stationbreak/core";
+import {
+  isStepsCancelled,
+  type ChannelEdit,
+  type Lineup,
+} from "@stationbreak/core";
 import React, {
   useCallback,
   useEffect,
@@ -29,10 +33,19 @@ import {
 
 export type { ChoicesKeeper };
 
-// The Channels screen over a loaded lineup (issue #89): opens over the viewer's stored choices, stores each change as
-// it is made, and on close hands back the lineup planned again with them (and the channel to watch, if the viewer chose
-// Watch). Where the choices are kept is the caller's: `store` is null for demo data, whose choices last as long as the
-// screen does.
+// Every `run.edit` and reset handed in so far, over all openings of the screen: each edit starts after what is before it,
+// and a replan or a newly opened screen after all of them.
+let edits: Promise<unknown> = Promise.resolve();
+// The stored lineup as last saved from a screen over `run`, which stays behind it until the replan lands.
+const saved = new WeakMap<LineupResult, Lineup>();
+// The "Use my collections" switch turned on a screen over `run`. Only a replan keeps it, and a later screen's replan
+// supersedes the one that carries it, so that one must carry it too.
+const switched = new WeakMap<LineupResult, boolean>();
+
+// The Channels screen over a loaded lineup (issue #89): stores each change as it is made, and on close hands back the
+// lineup planned again with them (and the channel to watch, if the viewer chose Watch). A run with `edit` saves each change
+// to the one stored lineup, as Fire does, and plans from it. Without it the changes are the viewer's choices, kept where the
+// caller says: `store` is null for demo data, whose choices last as long as the screen does.
 
 export interface ChannelsRouteProps {
   readonly run: LineupResult;
@@ -51,16 +64,28 @@ export interface ChannelsRouteProps {
   readonly about?: string;
 }
 
+const NO_CHOICES: ViewerChoices = [];
+
+// `lineup` showing the switch as last turned over `run`, when the stored lineup is what a screen edits.
+function withSwitch(lineup: Lineup, run: LineupResult): Lineup {
+  const on = run.edit === undefined ? undefined : switched.get(run);
+  return on === undefined ? lineup : { ...lineup, useMyCollections: on };
+}
+
 export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // The loading line and the could-not-be-saved note keep to the safe area of the viewer's screen fit (S3b).
   const insets = useSafeInsets();
   const styles = useThemedStyles(stylesFor);
   const { run, onDone, onReplanning, mustStore } = props;
+  // Changes go to the stored lineup, so the viewer's choices are neither read nor written.
+  const stored = run.edit !== undefined;
   const [opened, setOpened] = useState<ViewerChoices | null>(null);
   const latest = useRef<ViewerChoices>([]);
   const changed = useRef(false);
   // The "Use my collections" switch once the viewer has turned it on this screen; undefined while they have not.
-  const household = useRef<boolean | undefined>(undefined);
+  const household = useRef<boolean | undefined>(
+    run.edit === undefined ? undefined : switched.get(run),
+  );
   // A change was stored (the switch alone is not: only a replan keeps it).
   const savedChange = useRef(false);
   const watchId = useRef<string | null>(null);
@@ -92,8 +117,18 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     setFailed((was) => (was === "save" || was === "replan" ? null : was));
   }, []);
 
+  const fromStored = useRef(stored);
   useEffect(() => {
     let live = true;
+    if (fromStored.current) {
+      // Not before every change is in, so the screen never opens behind one.
+      edits.then(() => {
+        if (live) setOpened(NO_CHOICES);
+      });
+      return () => {
+        live = false;
+      };
+    }
     const keeper = opening.current;
     // After every change an earlier opening of the screen handed in, so this one never reads an older list.
     let slow = false;
@@ -127,44 +162,74 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   const ctx: ChannelsContext = useMemo(
     () => ({
-      lineup: run.lineup,
+      // Read once `opened` says every change before this screen is in.
+      lineup: withSwitch((opened && saved.get(run)) || run.lineup, run),
       hidden: hiddenReasons(run.days),
       nowMs: BigInt(Date.now()),
       boundaryMs: run.boundaryMs,
     }),
-    [run],
+    [run, opened],
   );
 
   const onSave = useCallback(
-    (choices: ViewerChoices) => {
+    (choices: ViewerChoices, change: ChannelEdit) => {
       latest.current = choices;
       changed.current = true;
-      savedChange.current = true;
       clearFailed();
-      writer.current?.save(choices);
+      const save = run.edit;
+      if (save === undefined) {
+        savedChange.current = true;
+        writer.current?.save(choices);
+        return;
+      }
+      edits = edits
+        .then(() => save(change, BigInt(Date.now())))
+        .then((outcome) => {
+          if (outcome.kind !== "saved")
+            throw new Error("The edit was not saved");
+          saved.set(run, outcome.lineup);
+          savedChange.current = true;
+        })
+        .catch(() => setFailed("save"));
     },
-    [clearFailed],
+    [run, clearFailed],
+  );
+
+  // The lineup planned again for this screen's changes: from the stored lineup once every edit is in, else with the choices.
+  const planAgain = useCallback(
+    (reset: boolean) => {
+      const plan = (choices: ViewerChoices | null) =>
+        replanned(run, choices, BigInt(Date.now()), household.current, reset);
+      if (run.edit === undefined) return plan(reset ? [] : latest.current);
+      const planned = edits.then(() => plan(null));
+      // A reset writes the stored lineup itself, so it takes its place among the changes.
+      if (reset) {
+        edits = planned.then(
+          (p) => saved.set(run, p.lineup),
+          () => undefined,
+        );
+      }
+      return planned;
+    },
+    [run],
   );
 
   const onReset = useCallback(() => {
     // Fire's reset clears the message.
     clearFailed();
-    const next = replanned(
-      run,
-      [],
-      BigInt(Date.now()),
-      household.current,
-      true,
-    );
-    // Nothing is forgotten until the plan is accepted, also when this screen has closed by then.
-    const made =
-      writer.current?.reset(next.then((planned) => () => planned.keep?.())) ??
-      Promise.resolve(false);
-    // As Fire's, the reset is over once it is stored: one that could not be leaves the lineup as it was.
-    const done = next.then(async (planned) => {
-      if (!(await made)) throw new Error("The reset was not saved");
-      return planned;
-    });
+    const next = planAgain(true);
+    let done: Promise<LineupResult> = next;
+    if (run.edit === undefined) {
+      // Nothing is forgotten until the plan is accepted, also when this screen has closed by then.
+      const made =
+        writer.current?.reset(next.then((planned) => () => planned.keep?.())) ??
+        Promise.resolve(false);
+      // As Fire's, the reset is over once it is stored: one that could not be leaves the lineup as it was.
+      done = next.then(async (planned) => {
+        if (!(await made)) throw new Error("The reset was not saved");
+        return planned;
+      });
+    }
     resetting.current = done;
     setChoosing(true);
     onReplanning?.(done);
@@ -178,19 +243,20 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         if (resetting.current !== done || isStepsCancelled(error)) return;
         resetting.current = null;
         setChoosing(false);
-        // A failed save has already put its own line up.
-        setFailed((was) => was ?? "replan");
+        // A failed save has already put its own line up. A reset of the stored lineup rejects when it cannot be stored.
+        setFailed((was) => was ?? (run.edit === undefined ? "replan" : "save"));
       },
     );
-  }, [run, onDone, onReplanning, clearFailed]);
+  }, [run, onDone, onReplanning, clearFailed, planAgain]);
 
   const onHousehold = useCallback(
     (on: boolean) => {
       household.current = on;
+      switched.set(run, on);
       changed.current = true;
       clearFailed();
     },
-    [clearFailed],
+    [run, clearFailed],
   );
 
   const onWatch = useCallback((channelId: string) => {
@@ -214,13 +280,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       onDone(run, id === null ? null : numberOfChannel(run, id));
       return;
     }
-    const next = replanned(
-      run,
-      latest.current,
-      BigInt(Date.now()),
-      household.current,
-      false,
-    );
+    const next = planAgain(false);
     onReplanning?.(next);
     if (id === null) {
       onDone(run, null);
@@ -242,13 +302,14 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
           return;
         }
         // Only the switch, which was not kept.
+        switched.delete(run);
         household.current = undefined;
         changed.current = false;
         watchId.current = null;
         setFailed("replan");
       },
     );
-  }, [run, onDone, onReplanning, failed]);
+  }, [run, onDone, onReplanning, failed, planAgain]);
 
   // Back while the stored choices are read closes the screen with nothing changed (the screen itself is not up yet).
   useEffect(() => {

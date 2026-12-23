@@ -2,6 +2,7 @@
 
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import { addBackListener, unlessOpening } from "../stan/openingGate";
+import type { ChannelEdit } from "@stationbreak/core";
 import React, {
   useCallback,
   useEffect,
@@ -72,7 +73,7 @@ import type { ViewerChoices } from "./viewerChoices";
 export interface ChannelsScreenProps {
   readonly ctx: ChannelsContext;
   readonly choices: ViewerChoices;
-  readonly onSave: (choices: ViewerChoices) => void;
+  readonly onSave: (choices: ViewerChoices, edit: ChannelEdit) => void;
   readonly onReset: () => void;
   /** The "Use my collections" switch was turned (Fire `HouseholdLine`). */
   readonly onHousehold: (on: boolean) => void;
@@ -602,7 +603,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
       latest.current = out.screen;
       setScreen(out.screen);
       for (const effect of out.effects) {
-        if (effect.kind === "save") onSave(effect.choices);
+        if (effect.kind === "save") onSave(effect.choices, effect.edit);
         else if (effect.kind === "reset") onReset();
         else if (effect.kind === "household") onHousehold(effect.on);
         else if (effect.kind === "watch") onWatch(effect.channelId);

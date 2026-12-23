@@ -95,7 +95,12 @@ export type Panel =
 
 /** What a key press asks the caller to do; nothing here does it. */
 export type Effect =
-  | { readonly kind: "save"; readonly choices: ViewerChoices }
+  | {
+      readonly kind: "save";
+      readonly choices: ViewerChoices;
+      /** The change itself, for a lineup that stores it (`run.edit`). */
+      readonly edit: ChannelEdit;
+    }
   | { readonly kind: "watch"; readonly channelId: string }
   | { readonly kind: "close" }
   | { readonly kind: "reset" }
@@ -1024,7 +1029,7 @@ function applyEdit(
     picker: null,
     changed: true,
   };
-  return { screen: next, effects: [{ kind: "save", choices }] };
+  return { screen: next, effects: [{ kind: "save", choices, edit }] };
 }
 
 /**

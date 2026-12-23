@@ -10,7 +10,7 @@ import type { ViewerChoices } from "./viewerChoices";
 
 let mockScreen: {
   choices: ViewerChoices;
-  onSave: (choices: ViewerChoices) => void;
+  onSave: (choices: ViewerChoices, edit?: unknown) => void;
   onSelectRow: () => void;
   onWatch: (channelId: string) => void;
   onClose: () => void;
@@ -20,6 +20,7 @@ let mockScreen: {
   notice?: string | null;
   readOnly?: string | null;
   about?: string | null;
+  ctx?: { lineup: unknown };
 } | null = null;
 jest.mock("./ChannelsScreen", () => ({
   ChannelsScreen: (props: typeof mockScreen) => {
@@ -34,7 +35,7 @@ const mockReplanned = jest.fn(
 );
 jest.mock("./replanned", () => ({
   numberOfChannel: () => mockNumber(),
-  replanned: () => mockReplanned(),
+  replanned: (...args: unknown[]) => mockReplanned(...(args as [])),
 }));
 
 const RUN = {
@@ -533,5 +534,177 @@ describe("ChannelsRoute reset", () => {
     tree = null;
     await act(async () => reset.land());
     expect(reset.onDone).not.toHaveBeenCalled();
+  });
+});
+
+describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
+  const change = { kind: "switchOff", id: { value: "starter:example-one" } };
+  async function openStored(edit: jest.Mock) {
+    const store = {
+      read: jest.fn(() => Promise.resolve(ON)),
+      write: jest.fn(() => Promise.resolve(true)),
+      forget: jest.fn(() => Promise.resolve(true)),
+    };
+    const run = { ...RUN, edit } as unknown as LineupResult;
+    open(store, { run });
+    await settle();
+    return { store, run };
+  }
+  const settle = () =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+
+  beforeEach(() => mockReplanned.mockClear());
+
+  it("saves each change with edit, leaves the choices alone, and plans from the stored lineup on close", async () => {
+    const edit = jest.fn(() => Promise.resolve({ kind: "saved" }));
+    const { store, run } = await openStored(edit);
+    await act(async () => {
+      screen()?.onSave(ON, change);
+      screen()?.onClose();
+    });
+    await settle();
+    expect(edit).toHaveBeenCalledWith(change, expect.any(BigInt));
+    expect(mockReplanned).toHaveBeenCalledWith(
+      run,
+      null,
+      expect.any(BigInt),
+      undefined,
+      false,
+    );
+    expect(store.read).not.toHaveBeenCalled();
+    expect(store.write).not.toHaveBeenCalled();
+  });
+
+  it("says a change that was not saved", async () => {
+    await openStored(jest.fn(() => Promise.resolve({ kind: "failed" })));
+    await act(async () => screen()?.onSave(ON, change));
+    await settle();
+    expect(screen()?.notice).toBe("Couldn't save that change. Try again.");
+  });
+
+  it("resets the stored lineup with no forget, and says one that cannot be stored", async () => {
+    mockReplanned.mockImplementationOnce(() =>
+      Promise.reject(new Error("synthetic")),
+    );
+    const { store, run } = await openStored(jest.fn());
+    await act(async () => screen()?.onReset());
+    await settle();
+    expect(mockReplanned).toHaveBeenCalledWith(
+      run,
+      null,
+      expect.any(BigInt),
+      undefined,
+      true,
+    );
+    expect(store.forget).not.toHaveBeenCalled();
+    expect(screen()?.notice).toBe("Couldn't save that change. Try again.");
+  });
+
+  it("holds the next edit, the replan and a newly opened screen until the edit before is in, then opens on what was saved", async () => {
+    const lineup = { channels: [] };
+    let land = () => {};
+    const edit = jest
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            land = () => resolve({ kind: "saved", lineup });
+          }),
+      )
+      .mockImplementation(() => Promise.resolve({ kind: "saved", lineup }));
+    const { store, run } = await openStored(edit);
+    await act(async () => {
+      screen()?.onSave(ON, change);
+      screen()?.onSave(ON, change);
+      screen()?.onClose();
+    });
+    act(() => tree?.unmount());
+    mockScreen = null;
+    open(store, { run });
+    await settle();
+    expect(edit).toHaveBeenCalledTimes(1);
+    expect(mockReplanned).not.toHaveBeenCalled();
+    expect(screen()).toBeNull();
+    await act(async () => land());
+    await settle();
+    expect(edit).toHaveBeenCalledTimes(2);
+    expect(mockReplanned).toHaveBeenCalledTimes(1);
+    expect(screen()?.ctx?.lineup).toBe(lineup);
+  });
+
+  it("closes once a reset of the stored lineup is made", async () => {
+    mockReplanned.mockImplementationOnce(() =>
+      Promise.resolve({ lineup: { channels: [] } }),
+    );
+    const onDone = jest.fn();
+    const run = { ...RUN, edit: jest.fn() } as unknown as LineupResult;
+    open(
+      {
+        read: () => Promise.resolve(ON),
+        write: () => Promise.resolve(true),
+        forget: () => Promise.resolve(true),
+      },
+      { run, onDone },
+    );
+    await settle();
+    await act(async () => screen()?.onReset());
+    await settle();
+    expect(onDone).toHaveBeenCalledWith(run, null);
+  });
+
+  it("carries a turned collections switch into a later screen's replan, which supersedes the first", async () => {
+    mockReplanned.mockImplementation(() => new Promise(() => undefined));
+    const { store, run } = await openStored(jest.fn());
+    await act(async () => {
+      screen()?.onHousehold(false);
+      screen()?.onClose();
+    });
+    act(() => tree?.unmount());
+    mockScreen = null;
+    open(store, { run });
+    await settle();
+    expect(screen()?.ctx?.lineup).toMatchObject({ useMyCollections: false });
+    mockReplanned.mockClear();
+    await act(async () => screen()?.onClose());
+    await settle();
+    // Nothing changed on this one, so the first replan stands.
+    expect(mockReplanned).not.toHaveBeenCalled();
+    act(() => tree?.unmount());
+    open(store, { run });
+    await settle();
+    await act(async () => {
+      screen()?.onSave(ON, change);
+      screen()?.onClose();
+    });
+    await settle();
+    expect(mockReplanned).toHaveBeenCalledWith(
+      run,
+      null,
+      expect.any(BigInt),
+      false,
+      false,
+    );
+  });
+
+  it("forgets a switch whose replan was rejected with the screen up", async () => {
+    mockReplanned.mockImplementationOnce(() =>
+      Promise.reject(new Error("synthetic")),
+    );
+    const { store, run } = await openStored(jest.fn());
+    await act(async () => {
+      screen()?.onHousehold(false);
+      screen()?.onWatch("starter:example-one");
+      screen()?.onClose();
+    });
+    await settle();
+    act(() => tree?.unmount());
+    mockScreen = null;
+    open(store, { run });
+    await settle();
+    expect(screen()?.ctx?.lineup).not.toMatchObject({
+      useMyCollections: false,
+    });
   });
 });

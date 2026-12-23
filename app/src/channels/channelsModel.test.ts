@@ -953,6 +953,7 @@ describe("channelsKey switching a channel off", () => {
     expect(outcome.effects).toEqual([
       {
         kind: "save",
+        edit: { kind: "switchOff", id: channelId("leftovers:one") },
         choices: [
           {
             id: "leftovers:one",
@@ -988,6 +989,11 @@ describe("channelsKey switching a channel on", () => {
     expect(outcome.effects).toEqual([
       {
         kind: "save",
+        edit: {
+          kind: "switchOn",
+          id: channelId("leftovers:shelf"),
+          confirmedOptIn: false,
+        },
         choices: [
           {
             id: "leftovers:shelf",
@@ -1032,6 +1038,11 @@ describe("channelsKey switching a channel on", () => {
     expect(confirmed.effects).toEqual([
       {
         kind: "save",
+        edit: {
+          kind: "switchOn",
+          id: channelId(id),
+          confirmedOptIn: true,
+        },
         choices: [
           {
             id,
@@ -1085,6 +1096,12 @@ describe("channelsKey changing a number", () => {
     expect(asked.effects).toEqual([
       {
         kind: "save",
+        edit: {
+          kind: "setNumber",
+          id: channelId("leftovers:one"),
+          number: 640,
+          swapWith: null,
+        },
         choices: [
           {
             id: "leftovers:one",
