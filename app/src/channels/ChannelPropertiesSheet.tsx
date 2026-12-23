@@ -20,6 +20,7 @@ import {
 import {
   channelIdentityOf,
   channelTagsOf,
+  PLAYS_LEFTOVERS,
   tagLineOf,
 } from "../guide/channelBox";
 import { holdingsOfDay, type Describe } from "../guide/holdings";
@@ -318,7 +319,7 @@ export function ChannelPropertiesSheet(props: {
             <>
               <Section title="What it plays" s={s} small={small}>
                 {read.properties.description === null && (
-                  <Text style={body}>Plays what has no channel of its own</Text>
+                  <Text style={body}>{PLAYS_LEFTOVERS}</Text>
                 )}
                 {playRows(read.properties).map(([label, value]) => (
                   <Pair key={label} label={label} value={value} s={s} />

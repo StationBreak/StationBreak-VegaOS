@@ -14,7 +14,7 @@ import { wordsOf } from "./guideDetails";
 import { buildGuideModel } from "./guideModel";
 import { BREAK_SPEC, dayOf, inputOf, MIN, T0 } from "./testFixtures";
 
-// Ported from the reference's ChannelBoxTextTest.kt (the parts the port has: no custom channel's plays row).
+// Ported from the reference's ChannelBoxTextTest.kt (`playsLine` is in channelSheetText.test.ts).
 
 const starter = (over: Partial<ChannelIdentity> = {}): ChannelIdentity => ({
   kind: "starter",
@@ -42,6 +42,13 @@ describe("tagLineOf", () => {
         personality: null,
       }),
     ).toEqual({ text: PLAYS_LEFTOVERS, personality: false });
+  });
+
+  it("is what the channel plays for one with no personality", () => {
+    expect(
+      tagLineOf(starter({ personality: null }), "Genres: Western"),
+    ).toEqual({ text: "Genres: Western", personality: false });
+    expect(tagLineOf(starter(), "Genres: Western")?.personality).toBe(true);
   });
 
   it("is null when there is nothing to say", () => {

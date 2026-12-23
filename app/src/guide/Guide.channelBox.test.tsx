@@ -12,6 +12,7 @@ import { KeyHintRow } from "../layout/KeyHintRow";
 import { hintRank } from "../layout/keyHints";
 import { hintLine } from "../layout/testing";
 import { BandFlag } from "../layout/BandFlag";
+import { runEngine } from "../runEngine";
 import { Guide } from "./Guide";
 import { TagRow } from "./TagRow";
 
@@ -32,6 +33,10 @@ jest.mock("../debugTrace", () => ({
   trace: jest.fn(),
   errorClass: () => "error",
 }));
+
+// Unmounted after each test: a guide left mounted can take the keys back when it next renders.
+const mounted: ReactTestRenderer[] = [];
+afterEach(() => act(() => mounted.splice(0).forEach((t) => t.unmount())));
 
 /** The guide with the focus on the channel column. */
 function onChannel(
@@ -60,6 +65,7 @@ function onChannel(
     );
   });
   press("left");
+  mounted.push(tree);
   return tree;
 }
 
@@ -272,5 +278,44 @@ describe("Guide first cell's Left hint", () => {
     const tree = onChannel(undefined, FAMILY_MODE);
     press("right");
     expect(hintLine(tree)).toBe("OK Watch   Back Open the menu");
+  });
+});
+
+describe("a custom channel's line under its name", () => {
+  const starterRules = runEngine({
+    librarySize: 400,
+    nowMs: BigInt(Date.UTC(2026, 10, 12, 20, 0, 0)),
+    offsetMinutes: 0,
+    clock: () => 0,
+  }).lineup.channels.flatMap((c) =>
+    c.source.kind === "starter" ? [c.source.rules] : [],
+  );
+  const custom = (i: number) => ({ kind: "custom", rules: starterRules[i] });
+  const lines = (tree: ReactTestRenderer) =>
+    tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""))
+      .filter((t) => /^(Genres|Tags|Shows|Titles|Never|Years): /.test(t));
+
+  it("says the first thing it plays, never the last channel's", async () => {
+    const onDay = (number: number, source: unknown) => {
+      const day = dayOf(number, [[0, 60, "a", 0]]);
+      return { ...day, channel: { ...day.channel, source } };
+    };
+    const tree = onChannel(undefined, {
+      days: [
+        onDay(40, custom(0)),
+        onDay(41, custom(1)),
+      ] as unknown as React.ComponentProps<typeof Guide>["days"],
+    });
+    await act(async () => {});
+    const first = lines(tree);
+    expect(first).toEqual(["Genres: Preschool, Pre-school"]);
+    // Before the second channel's own names are read, the first one's line is already gone.
+    press("down");
+    expect(lines(tree)).toEqual([]);
+    await act(async () => {});
+    expect(lines(tree)).toHaveLength(1);
+    expect(lines(tree)).not.toEqual(first);
   });
 });
