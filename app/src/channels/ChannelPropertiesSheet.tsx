@@ -27,7 +27,7 @@ import {
 } from "./channelsModel";
 
 // The properties sheet of one channel (Fire `ChannelPropertiesSheet`, #631): who it is, whether it is on the air, and
-// the row's actions, on a right sheet over the dimmed list. Fire's "What it plays", "How it runs" and "What it holds"
+// the row's actions, on a right sheet over the dimmed list or the guide. Fire's "What it plays", "How it runs" and "What it holds"
 // blocks are not ported (docs/parity.md).
 
 // "Dec 22, 2026" in the device's zone (Fire's medium date), from the engine's own "Tue Dec 22 2026".

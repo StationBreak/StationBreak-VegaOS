@@ -621,6 +621,12 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     ],
   );
 
+  // The guide asked about a channel that is no longer there: end the screen (Fire `ChannelsDestination`), never the list.
+  const gone = props.about != null && !screen.toGuide;
+  useEffect(() => {
+    if (gone) onClose();
+  }, [gone, onClose]);
+
   // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1), and a held OK only once:
   // from the guide, the press that opened the sheet may still be down.
   const okRepeat = useOkRepeat(props.about != null);
@@ -728,6 +734,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
       )}
     </>
   );
+  if (gone) return <View />;
   if (screen.toGuide) {
     return (
       <View style={styles.fill} accessible={false} pointerEvents="box-none">

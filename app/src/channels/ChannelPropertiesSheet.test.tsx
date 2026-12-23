@@ -3,7 +3,8 @@
 import React from "react";
 import { act, create } from "react-test-renderer";
 import * as quietGate from "../input/quietGate";
-import { withTheme } from "../layout/testing";
+import { marginsAt, TEST_WINDOW, withFit, withTheme } from "../layout/testing";
+import { scaleFor } from "../layout/designScale";
 import { runEngine } from "../runEngine";
 import { ChannelPropertiesSheet, statusLine } from "./ChannelPropertiesSheet";
 import { ChannelsScreen } from "./ChannelsScreen";
@@ -202,22 +203,27 @@ describe("the Channels screen", () => {
 });
 
 describe("the sheet opened from the guide", () => {
-  async function open(onClose: () => void, onWatch: () => void) {
+  async function open(
+    onClose: () => void,
+    onWatch: () => void,
+    about = openChannels(CTX, []).rows[0].id,
+    fit: "edge" | null = null,
+  ) {
     let tree!: ReturnType<typeof create>;
     await act(async () => {
       tree = create(
-        withTheme(
+        withFit(
           <ChannelsScreen
             ctx={CTX}
             choices={[]}
-            about={openChannels(CTX, []).rows[0].id}
+            about={about}
             onSave={jest.fn()}
             onReset={jest.fn()}
             onHousehold={jest.fn()}
             onWatch={onWatch}
             onClose={onClose}
           />,
-          null,
+          fit,
         ),
       );
     });
@@ -246,6 +252,40 @@ describe("the sheet opened from the guide", () => {
     send("select", 1);
     send("select");
     expect(onWatch).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it("ends the screen when the channel is no longer there", async () => {
+    const onClose = jest.fn();
+    const tree = await open(onClose, jest.fn(), "no:such");
+    expect(onClose).toHaveBeenCalled();
+    expect(tree.root.findAll((n) => (n.type as unknown) === "Text")).toEqual(
+      [],
+    );
+    act(() => tree.unmount());
+  });
+
+  // Fire `sheetGround`: the safe inset, never under the 16 dp gutter, on a sheet of 364 dp outside it, with its edge line.
+  it.each([
+    [null, 0.05],
+    ["edge", 0.015],
+  ] as const)("keeps Fire's width under the %s fit", async (fit, share) => {
+    const s = scaleFor(TEST_WINDOW.width);
+    const outer = Math.max(marginsAt(share)[0], s(32));
+    const tree = await open(jest.fn(), jest.fn(), undefined, fit);
+    const root = tree.root.find(
+      (n) =>
+        (n.type as unknown) === "View" &&
+        n.props.testID === "channel-properties",
+    );
+    const sheet = Object.assign(
+      {},
+      ...[(root.children[0] as typeof root).props.style].flat(2),
+    );
+    expect(sheet.width).toBe(s(728) + outer);
+    expect(sheet.paddingRight).toBe(outer);
+    expect(sheet.paddingLeft).toBe(s(32));
+    expect(sheet.borderLeftWidth).toBe(s(2));
     act(() => tree.unmount());
   });
 });
