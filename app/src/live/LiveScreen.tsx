@@ -834,6 +834,7 @@ export function LiveScreen(props: LiveScreenProps) {
         const seek = pendingSeek.current;
         if (seek !== null && playerToken.current === tuneToken.current) {
           pendingSeek.current = null;
+          seekingInPlace.current = false;
           // A switch's picture, or a held one's, is back: a viewer behind gets the strip's words again (Fire `BehindPlay.shown`).
           if (switchToken.current === tuneToken.current) {
             transport.current?.show(vnow());

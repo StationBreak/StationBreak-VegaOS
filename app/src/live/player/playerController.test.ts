@@ -1931,8 +1931,7 @@ describe("the first tune of the process waits longer for its first picture (Fire
     expect(t.plays()).toBe(pictures);
     await tick(20_100);
     expect(t.errors).toEqual(["timeout"]);
-    // The landing that does come is still taken (the element is done seeking by then).
-    Object.assign(t.players[0], { seeking: false });
+    // The landing that does come is still taken.
     t.players[0].emit("seeked");
     expect(t.seeks()).toBe(1);
     await t.controller.stop();
@@ -1950,6 +1949,22 @@ describe("the first tune of the process waits longer for its first picture (Fire
     expect(t.seeks()).toBe(0);
     await tick(20_100);
     expect(t.errors).toEqual(["timeout"]);
+    await t.controller.stop();
+  });
+
+  it("the newer seek lands once the older one's queued seeked has passed (#732)", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.players[0].emit("playing");
+    t.controller.seek(30_000);
+    t.controller.seek(40_000);
+    Object.assign(t.players[0], { seeking: true });
+    t.players[0].emit("seeked");
+    t.players[0].emit("seeked");
+    expect(t.seeks()).toBe(1);
+    await tick(30_000);
+    expect(t.errors).toEqual([]);
     await t.controller.stop();
   });
 

@@ -38,7 +38,8 @@ live screen. The chips, the overlay, the keys and the look are the UI's. This no
 
 ## The re-describe is a seek (checked)
 
-A choice plays by the same action a seek key does (`applyTransport` with a `seek` at the current position), except that it always describes the stream anew where a seek key moves the same player, so: the screen
+A choice plays by the same action a seek key does (`applyTransport` with a `seek` at the current position).
+Unlike a seek key, which moves the same player, it always describes the stream anew. So the screen
 goes to its loading state (`startAt`); playback reporting is told the seek began (`seeking`) and landed when the new picture
 plays (`seeked`, with the place it was described from), so the watched time does not count the gap; a choice made while
 paused stays paused on the new describe (tests in `LiveScreen.test.tsx`). One difference,
