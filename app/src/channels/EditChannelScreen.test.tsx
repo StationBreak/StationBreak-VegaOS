@@ -184,6 +184,12 @@ describe("the edit sheet", () => {
         />,
       );
     });
+    // The row's label names library content, so the log gets a fixed word.
+    expect(
+      tree!.root
+        .findAllByType(SetupButton)
+        .find((b) => b.props.label === "Sources: ")!.props.logAs,
+    ).toBe("sources");
     press("Sources: ");
     const page = tree!.root.findByType(SourcesScreen);
     act(() => page.props.onChange([UNCAPPED.sources[0]]));

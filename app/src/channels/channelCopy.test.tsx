@@ -74,6 +74,7 @@ let mockNaming: {
 } | null = null;
 let mockSheet: {
   draft: ChannelDraft;
+  library?: unknown;
   message: string | null;
   onSave: (draft: ChannelDraft) => void;
   onReshuffle: () => void;
@@ -384,6 +385,11 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
     return { id: plan.id.value, lineup: apply(plan.edit) };
   };
 
+  const LIBRARY = {
+    snapshot: { items: [], series: new Map() },
+    collectionNames: { ids: [], get: () => null },
+  };
+
   async function openEdit() {
     const { id, lineup } = made();
     let stored = lineup;
@@ -403,6 +409,7 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
               days: [],
               boundaryMs: 2n,
               edit,
+              library: LIBRARY,
             } as unknown as LineupResult
           }
           store={null}
@@ -412,6 +419,7 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
       );
     });
     await act(async () => mockList!.onEdit(id));
+    expect(mockSheet!.library).toBe(LIBRARY);
     const nameOf = () =>
       rowsOf(stored, { ...CTX, lineup: stored }).find((r) => r.id === id)?.name;
     const channel = () => stored.channels.find((c) => c.id.value === id);

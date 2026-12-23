@@ -110,6 +110,7 @@ function refusalLine(reason: BuildRefusal): string {
     if (reason.problem === "nameEmpty") return "Give the channel a name.";
     if (reason.problem === "nameTooLong") return "That name is too long.";
     if (reason.problem === "noSources") return "Choose at least one source.";
+    if (reason.problem === "tooManySources") return "Too many sources.";
   }
   return "Couldn't save the channel. Try again.";
 }
