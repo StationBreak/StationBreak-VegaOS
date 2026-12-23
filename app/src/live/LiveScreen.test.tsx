@@ -5002,6 +5002,47 @@ describe("LiveScreen", () => {
       expect(pending[2].id).not.toBe("a");
     });
 
+    it("on a sitting ahead of the clock, a block that ends after a new lineup asks the new one (#781)", async () => {
+      jest.setSystemTime(DAY_START + 40 * MIN);
+      const full: readonly Spec[] = [[0, 24 * 60, "c", 0]];
+      const runOf = (
+        days: ReturnType<typeof dayOf>[],
+        fresh: ReturnType<typeof dayOf>[],
+      ) =>
+        ({
+          days,
+          daysAt: () => fresh,
+          describe: named,
+          lineup: { catalogVersion: 12, channels: [] },
+        }) as unknown as LineupResult;
+      const short = (second: string): readonly Spec[] => [
+        [0, 60, "a", 0],
+        [60, 80, second, 0],
+      ];
+      const old = [dayOf(1, short("b")), dayOf(2, full)];
+      const { source, pending } = fakePlayback();
+      const props = { playback: source, onExit: jest.fn(), kidsLock: null };
+      mount(source, { ...props, run: runOf(old, old) });
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      // The second channel's day ends between the minute's clock tick (which rebuilds stale days) and the block timer, 3 s
+      // past the minute, so the block timer is the one to build the days again.
+      const next = [dayOf(1, short("b")), dayOf(2, [[0, 60.025, "c", 0]])];
+      const rebuilt = [
+        dayOf(1, [
+          [0, 50, "a", 0],
+          [50, 80, "fresh", 0],
+        ]),
+        dayOf(2, full),
+      ];
+      await act(async () =>
+        mounted?.update(<LiveScreen {...props} run={runOf(next, rebuilt)} />),
+      );
+      await wait(20 * MIN);
+      expect(pending.map((p) => p.id)).toEqual(["a", "b", "fresh"]);
+    });
+
     it("a failed stand-in goes into the exclude set; two failures hold the ident until the block ends", async () => {
       const { pending } = open(10);
       await kill(pending);

@@ -962,13 +962,18 @@ export class PlayerController<P extends PlayerLike> {
     // Fire's seek timer: the element's seek after the first picture (the viewer's `seek` included) shows a picture within the play
     // timeout, or the play fails. Its end, "seeked" or "playing", stops it (not a "playing" while still seeking).
     onAny("seeking", () => armStall(true));
+    // A `seeked` while the element is still seeking is an older seek's, queued: it lands nothing and the newer one stays timed.
+    const olderSeeked = () =>
+      (player as { seeking?: unknown }).seeking === true;
     onAny("seeked", () => {
-      if (!this.seeking || stale()) return;
+      if (!this.seeking || stale() || olderSeeked()) return;
       this.seeking = false;
       this.deps.onSeeked?.();
     });
-    for (const type of ["pause", "seeked", "ended"])
-      onAny(type, stopStallTimer);
+    for (const type of ["pause", "ended"]) onAny(type, stopStallTimer);
+    onAny("seeked", () => {
+      if (!olderSeeked()) stopStallTimer();
+    });
     onAny("ended", () => {
       trace("play:ended");
       if (stale()) return;
