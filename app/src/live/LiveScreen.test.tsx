@@ -7032,11 +7032,14 @@ describe("LiveScreen", () => {
       await playing();
       controller().seek.mockReturnValue(true);
       press("playpause");
-      press("fastforward");
+      settle();
+      // Ten seconds behind by now: one step ahead reaches live.
       press("fastforward");
       settle();
+      expect(controller().seek).toHaveBeenCalledTimes(1);
       expect(controller().resume).not.toHaveBeenCalled();
       expect(s.unpaused).not.toHaveBeenCalled();
+      expect(JSON.stringify(mounted?.toJSON())).toContain("Paused");
     });
 
     it("the copy fallback's new player is held paused for a paused viewer, with no seek pending (#731)", async () => {
@@ -8436,11 +8439,18 @@ describe("LiveScreen", () => {
       controller().seek.mockClear();
       controller().seek.mockReturnValue(true);
       const before = pending.length;
+      const behind = pending[before - 1];
+      const askedAt = Date.now();
       press("select");
       press("select");
       expect(controller().seek).toHaveBeenCalledTimes(1);
       expect(pending).toHaveLength(before);
       expect(unpaused).not.toHaveBeenCalled();
+      // The schedule's live place: ahead of where the step back landed by at least the time gone by since.
+      const [toMs] = controller().seek.mock.calls[0];
+      expect(toMs).toBeGreaterThanOrEqual(
+        (behind.offsetMs ?? 0) + Date.now() - askedAt + 10_000,
+      );
     });
 
     it("Select on Live on a paused picture seeks it and plays (#735)", async () => {

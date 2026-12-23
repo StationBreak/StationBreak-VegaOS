@@ -27,6 +27,36 @@ describe("LiveTransport", () => {
     expect(kinds(t.goLive())).toEqual([]);
   });
 
+  it("a paused picture stepped to live is sought there and stays paused (Fire `settle`)", () => {
+    const t = new LiveTransport(block());
+    t.pause(now, 20 * MIN);
+    // A minute on, two steps ahead reach live.
+    for (const at of [
+      MIN,
+      MIN + 100,
+      MIN + 200,
+      MIN + 300,
+      MIN + 400,
+      MIN + 500,
+      MIN + 600,
+    ]) {
+      t.stepKey("ahead", now + at, 20 * MIN);
+    }
+    const settled = [
+      ...t.stepReleased(now + MIN + 700),
+      ...t.tick(now + MIN + 10_000, 20 * MIN),
+    ];
+    expect(kinds(settled)).toEqual(["seek"]);
+    expect(t.paused).toBe(true);
+  });
+
+  it("goLive from a paused picture says it was paused, and takes the strip down", () => {
+    const t = new LiveTransport(block());
+    t.pause(now, 20 * MIN);
+    expect(t.goLive()).toEqual([{ kind: "goLive", wasPaused: true }]);
+    expect(t.visible(now)).toBe(false);
+  });
+
   // The Fire's BehindPlay.act: Toggle flips, Play only resumes a paused picture, Pause only pauses a playing one.
   it("play resumes only a paused picture, and pause pauses only a playing one", () => {
     const t = new LiveTransport(block());
