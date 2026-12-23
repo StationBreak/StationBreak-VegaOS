@@ -922,6 +922,17 @@ describe("the properties sheet (Fire `ChannelPropertiesSheet`)", () => {
     expect(channelsKey(screen, "OK", ctx).effects).toEqual([{ kind: "close" }]);
   });
 
+  it("scrolls what is above the actions when Up or Down runs out of them", () => {
+    const screen = openChannels(ctx, [], false, "leftovers:shelf");
+    expect(channelsKey(screen, "up", ctx).effects).toEqual([
+      { kind: "scrollSheet", down: false },
+    ]);
+    const last = { ...screen, choice: panelChoices(screen).length - 1 };
+    expect(channelsKey(last, "down", ctx).effects).toEqual([
+      { kind: "scrollSheet", down: true },
+    ]);
+  });
+
   it("watches and closes from the sheet", () => {
     const out = channelsKey(about("leftovers:one"), "OK", ctx);
     expect(out.effects).toEqual([

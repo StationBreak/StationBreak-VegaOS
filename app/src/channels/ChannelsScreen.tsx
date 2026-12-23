@@ -2,6 +2,7 @@
 
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import { addBackListener, unlessOpening } from "../stan/openingGate";
+import type { ChannelDay } from "@stationbreak/core";
 import React, {
   useCallback,
   useEffect,
@@ -43,6 +44,7 @@ import {
 } from "./channelsModel";
 import { ChannelPropertiesSheet } from "./ChannelPropertiesSheet";
 import { formatClock } from "../guide/guideDetails";
+import type { Describe } from "../guide/holdings";
 import { useOkRepeat } from "../guide/okRepeat";
 import { dpUnit } from "../layout/designScale";
 import { useGuideColors } from "../layout/GuideThemeContext";
@@ -88,6 +90,9 @@ export interface ChannelsScreenProps {
   readonly onSelectRow?: () => void;
   /** Open on this channel's properties sheet alone, over what is behind (the guide's About). */
   readonly about?: string | null;
+  /** Today's days and the programmes' names, for the sheet's "What it holds" and the names of its sources. */
+  readonly days?: readonly ChannelDay[];
+  readonly describe?: Describe;
 }
 
 const DESIGN_WIDTH = 1920;
@@ -593,6 +598,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const latest = useRef(screen);
   latest.current = screen;
 
+  const sheetScroll = useRef<((down: boolean) => void) | null>(null);
   const press = useCallback(
     (key: ChannelKey) => {
       if (choosing && key !== "back") return;
@@ -606,7 +612,9 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         else if (effect.kind === "reset") onReset();
         else if (effect.kind === "household") onHousehold(effect.on);
         else if (effect.kind === "watch") onWatch(effect.channelId);
-        else onClose();
+        else if (effect.kind === "scrollSheet") {
+          sheetScroll.current?.(effect.down);
+        } else onClose();
       }
     },
     [
@@ -719,6 +727,9 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         <ChannelPropertiesSheet
           screen={screen}
           planned={ctx.lineup}
+          day={props.days?.find((d) => d.channel.id.value === screen.about)}
+          describe={props.describe}
+          scroll={sheetScroll}
           notes={[readOnly, props.notice, screen.message]}
           s={s}
           choiceStyle={(focused) => focusStyle(palette, s, focused, 6)}

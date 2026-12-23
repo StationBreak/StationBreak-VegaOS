@@ -117,6 +117,9 @@ describe("ChannelPropertiesSheet", () => {
             notes={["A synthetic refusal"]}
             s={(px) => px}
             choiceStyle={() => ({})}
+            day={undefined}
+            describe={undefined}
+            scroll={{ current: null }}
           />,
           null,
         ),
@@ -155,6 +158,9 @@ describe("a channel switched on since the screen opened", () => {
             notes={[]}
             s={(px) => px}
             choiceStyle={() => ({})}
+            day={undefined}
+            describe={undefined}
+            scroll={{ current: null }}
           />,
           null,
         ),
@@ -317,6 +323,21 @@ describe("the sheet opened from the guide", () => {
     // The row's panel is up, its first choice (Watch) not taken.
     expect(texts).toContain("Watch");
     expect(onWatch).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it("shows the blocks once read, and Up and Down past the actions scroll them", async () => {
+    const starter = openChannels(CTX, []).rows.find((r) =>
+      r.id.startsWith("starter:"),
+    )!;
+    const tree = await open(jest.fn(), jest.fn(), starter.id);
+    await act(async () => undefined);
+    const texts = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    expect(texts).toContain("WHAT IT PLAYS");
+    expect(texts).toContain("HOW IT RUNS");
+    expect(texts).toContain("Matching code");
     act(() => tree.unmount());
   });
 });

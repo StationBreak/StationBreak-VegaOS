@@ -97,6 +97,8 @@ export type Panel =
 export type Effect =
   | { readonly kind: "save"; readonly choices: ViewerChoices }
   | { readonly kind: "watch"; readonly channelId: string }
+  /** Up or Down past the sheet's actions scrolls what is above them (Fire `scrollSheet`). */
+  | { readonly kind: "scrollSheet"; readonly down: boolean }
   | { readonly kind: "close" }
   | { readonly kind: "reset" }
   /** The "Use my collections" switch was turned to `on` (Fire `HouseholdLine`): the caller stores it and plans with it. */
@@ -798,6 +800,13 @@ function sheetKey(
   ctx: ChannelsContext,
 ): KeyOutcome {
   if (key === "back") return leaveSheet(screen);
+  const last = panelChoices(screen).length - 1;
+  if (
+    (key === "up" && screen.choice === 0) ||
+    (key === "down" && screen.choice === last)
+  ) {
+    return unchanged(screen, [{ kind: "scrollSheet", down: key === "down" }]);
+  }
   return choicesKey(screen, key, ctx);
 }
 

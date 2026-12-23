@@ -280,6 +280,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     <View style={styles.screen}>
       <ChannelsScreen
         ctx={ctx}
+        days={run.days}
+        describe={run.describe}
         choices={opened}
         choosing={choosing}
         onSave={onSave}
