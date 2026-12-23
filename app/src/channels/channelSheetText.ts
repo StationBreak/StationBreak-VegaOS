@@ -140,7 +140,7 @@ export function playRows(properties: ChannelProperties): PropertyRow[] {
     : [...rows, ["Only includes", only.join(", ")]];
 }
 
-const ORDER = {
+export const ORDER_NAMES = {
   shuffle: "Shuffle",
   rotation: "Rotation",
   inOrder: "In order",
@@ -154,7 +154,8 @@ export function runRows(properties: ChannelProperties): PropertyRow[] {
   const { timing, description } = properties;
   if (timing === null) return [];
   const order = description?.order;
-  const name = order && ORDER[order.kind === "play" ? order.order : order.mode];
+  const name =
+    order && ORDER_NAMES[order.kind === "play" ? order.order : order.mode];
   const rows: PropertyRow[] = [
     [
       "Order",
