@@ -10,7 +10,7 @@ import type { ViewerChoices } from "./viewerChoices";
 
 let mockScreen: {
   choices: ViewerChoices;
-  onSave: (choices: ViewerChoices) => void;
+  onSave: (choices: ViewerChoices, edit?: unknown) => void;
   onSelectRow: () => void;
   onWatch: (channelId: string) => void;
   onClose: () => void;
@@ -34,7 +34,7 @@ const mockReplanned = jest.fn(
 );
 jest.mock("./replanned", () => ({
   numberOfChannel: () => mockNumber(),
-  replanned: () => mockReplanned(),
+  replanned: (...args: unknown[]) => mockReplanned(...(args as [])),
 }));
 
 const RUN = {
@@ -533,5 +533,70 @@ describe("ChannelsRoute reset", () => {
     tree = null;
     await act(async () => reset.land());
     expect(reset.onDone).not.toHaveBeenCalled();
+  });
+});
+
+describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
+  const change = { kind: "switchOff", id: { value: "starter:example-one" } };
+  function openStored(edit: jest.Mock) {
+    const store = {
+      read: jest.fn(() => Promise.resolve(ON)),
+      write: jest.fn(() => Promise.resolve(true)),
+      forget: jest.fn(() => Promise.resolve(true)),
+    };
+    const run = { ...RUN, edit } as unknown as LineupResult;
+    open(store, { run });
+    return { store, run };
+  }
+  const settle = () =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+
+  beforeEach(() => mockReplanned.mockClear());
+
+  it("saves each change with edit, leaves the choices alone, and plans from the stored lineup on close", async () => {
+    const edit = jest.fn(() => Promise.resolve({ kind: "saved" }));
+    const { store, run } = openStored(edit);
+    await act(async () => {
+      screen()?.onSave(ON, change);
+      screen()?.onClose();
+    });
+    await settle();
+    expect(edit).toHaveBeenCalledWith(change, expect.any(BigInt));
+    expect(mockReplanned).toHaveBeenCalledWith(
+      run,
+      null,
+      expect.any(BigInt),
+      undefined,
+      false,
+    );
+    expect(store.read).not.toHaveBeenCalled();
+    expect(store.write).not.toHaveBeenCalled();
+  });
+
+  it("says a change that was not saved", async () => {
+    openStored(jest.fn(() => Promise.resolve({ kind: "failed" })));
+    await act(async () => screen()?.onSave(ON, change));
+    await settle();
+    expect(screen()?.notice).toBe("Couldn't save that change. Try again.");
+  });
+
+  it("resets the stored lineup with no forget, and says one that cannot be stored", async () => {
+    mockReplanned.mockImplementationOnce(() =>
+      Promise.reject(new Error("synthetic")),
+    );
+    const { store, run } = openStored(jest.fn());
+    await act(async () => screen()?.onReset());
+    await settle();
+    expect(mockReplanned).toHaveBeenCalledWith(
+      run,
+      null,
+      expect.any(BigInt),
+      undefined,
+      true,
+    );
+    expect(store.forget).not.toHaveBeenCalled();
+    expect(screen()?.notice).toBe("Couldn't save that change. Try again.");
   });
 });
