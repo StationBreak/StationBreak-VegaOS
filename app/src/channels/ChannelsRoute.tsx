@@ -151,12 +151,12 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   const ctx: ChannelsContext = useMemo(
     () => ({
-      lineup: saved.get(run) ?? run.lineup,
+      // Read once `opened` says every change before this screen is in.
+      lineup: (opened && saved.get(run)) || run.lineup,
       hidden: hiddenReasons(run.days),
       nowMs: BigInt(Date.now()),
       boundaryMs: run.boundaryMs,
     }),
-    // `opened`: the screen is made once the changes before it are in.
     [run, opened],
   );
 
