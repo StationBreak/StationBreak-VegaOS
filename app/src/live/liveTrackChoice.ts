@@ -28,7 +28,7 @@ export interface TrackChooser {
   playing(): PlayingTracks | null;
   /**
    * Chooses a picker row for the programme on air: it plays from the current position at once (the stream is described
-   * again there, as for a seek), and is kept on the device for the next programme (never written to the server).
+   * again there), and is kept on the device for the next programme (never written to the server).
    */
   choose(choice: TrackPickerChoice): ChooseOutcome;
 }

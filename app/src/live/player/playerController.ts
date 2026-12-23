@@ -268,8 +268,8 @@ export class PlayerController<P extends PlayerLike> {
   private armResumeStall: (() => void) | null = null;
   // The current tune's seek timer, for `seek` to arm; null until the tune has played, and between tunes.
   private armSeekStall: (() => void) | null = null;
-  // Whether a `seek` is out: its `seeked` is the one to report (the engine's own seek at the load is not).
-  private seeking = false;
+  // How many `seek`s are out: the last one's `seeked` is the one to report (the engine's own seek at the load is not).
+  private seeksOut = 0;
   // Debug builds only: the alive trace's timer, while a tune is loaded.
   private aliveTimer: ReturnType<typeof setInterval> | null = null;
   // Debug builds only: the first-frame poll and its repeated reports, while a tune is loaded.
@@ -377,7 +377,7 @@ export class PlayerController<P extends PlayerLike> {
   private interrupt(): void {
     // A stop or a new tune is asked for: the player is on its way out, though not released yet, and is not to be seeked.
     this.armSeekStall = null;
-    this.seeking = false;
+    this.seeksOut = 0;
     const engine = this.loading;
     if (engine === null) return;
     engine.destroy().catch(() => {
@@ -476,13 +476,13 @@ export class PlayerController<P extends PlayerLike> {
     const from = this.startMs;
     // Before the move: a position below the start is hidden (`readPosition`), and a step back goes below it.
     this.startMs = toMs;
-    this.seeking = true;
+    this.seeksOut += 1;
     try {
       player.currentTime = toMs / 1000;
     } catch (e) {
       trace("play:seekthrew", errorClass(e));
       this.startMs = from;
-      this.seeking = false;
+      this.seeksOut -= 1;
       return false;
     }
     trace("play:seek", undefined, Math.round(toMs));
@@ -657,7 +657,7 @@ export class PlayerController<P extends PlayerLike> {
     this.playTimeout = null;
     this.armResumeStall = null;
     this.armSeekStall = null;
-    this.seeking = false;
+    this.seeksOut = 0;
     if (this.aliveTimer !== null) clearInterval(this.aliveTimer);
     this.aliveTimer = null;
     this.clearFrameTimers();
@@ -949,12 +949,13 @@ export class PlayerController<P extends PlayerLike> {
       this.playTimeout = setTimeout(() => {
         this.playTimeout = null;
         // A viewer's seek that is only slow says nothing against the stream or the player: "timeout" is not remembered.
-        if (!stale()) this.deps.onError(this.seeking ? "timeout" : "player");
+        if (!stale())
+          this.deps.onError(this.seeksOut > 0 ? "timeout" : "player");
       }, stallMs);
     };
     // Fire's resume timer: a stall that began while paused sends no new `waiting` when play() is called again, so `resume` arms it.
     // A seek still out when Play comes is timed again (the pause stopped its timer).
-    this.armResumeStall = () => armStall(this.seeking);
+    this.armResumeStall = () => armStall(this.seeksOut > 0);
     onAny("waiting", () => {
       trace("play:waiting");
       armStall();
@@ -963,12 +964,19 @@ export class PlayerController<P extends PlayerLike> {
     // timeout, or the play fails. Its end, "seeked" or "playing", stops it (not a "playing" while still seeking).
     onAny("seeking", () => armStall(true));
     onAny("seeked", () => {
-      if (!this.seeking || stale()) return;
-      this.seeking = false;
+      // With two seeks out, a `seeked` while the element is still seeking is the older one's, queued: it lands nothing and the
+      // newer one stays timed. A lone seek's lands whatever the element says.
+      const element = player as { seeking?: unknown };
+      if (this.seeksOut > 1 && element.seeking === true && !stale()) {
+        this.seeksOut -= 1;
+        return;
+      }
+      stopStallTimer();
+      if (this.seeksOut === 0 || stale()) return;
+      this.seeksOut = 0;
       this.deps.onSeeked?.();
     });
-    for (const type of ["pause", "seeked", "ended"])
-      onAny(type, stopStallTimer);
+    for (const type of ["pause", "ended"]) onAny(type, stopStallTimer);
     onAny("ended", () => {
       trace("play:ended");
       if (stale()) return;
@@ -1047,7 +1055,7 @@ export class PlayerController<P extends PlayerLike> {
     const onPlaying = (): void => {
       // A `playing` while the viewer's seek is still out is not its picture: "seeked" lands it, and the seek stays timed.
       const element = player as { seeking?: unknown };
-      if (this.seeking && element.seeking === true && !stale()) return;
+      if (this.seeksOut > 0 && element.seeking === true && !stale()) return;
       playing = true;
       if (!stale()) {
         this.armSeekStall = () => {

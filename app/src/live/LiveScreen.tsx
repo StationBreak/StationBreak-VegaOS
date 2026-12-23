@@ -813,6 +813,7 @@ export function LiveScreen(props: LiveScreenProps) {
         const seek = pendingSeek.current;
         if (seek === null || playerToken.current !== tuneToken.current) return;
         pendingSeek.current = null;
+        seekingInPlace.current = false;
         reporting.current?.seeked(seek);
         setSeekTick((n) => n + 1);
       },
@@ -833,6 +834,7 @@ export function LiveScreen(props: LiveScreenProps) {
         const seek = pendingSeek.current;
         if (seek !== null && playerToken.current === tuneToken.current) {
           pendingSeek.current = null;
+          seekingInPlace.current = false;
           // A switch's picture, or a held one's, is back: a viewer behind gets the strip's words again (Fire `BehindPlay.shown`).
           if (switchToken.current === tuneToken.current) {
             transport.current?.show(vnow());
@@ -1870,7 +1872,7 @@ export function LiveScreen(props: LiveScreenProps) {
   );
 
   // A picker row chosen (#88): the source applies it to the programme on air and the stream is described again at the
-  // current position, as for a seek, at once; the device keeps it in the background (`kept`). Nothing is done in a state the
+  // current position, at once; the device keeps it in the background (`kept`). Nothing is done in a state the
   // keys would not act in.
   const chooseTrack = useCallback(
     (choice: TrackPickerChoice): ChooseOutcome => {
@@ -2202,14 +2204,14 @@ export function LiveScreen(props: LiveScreenProps) {
     return true;
   };
 
-  // A switch's new choice did not play (the describe failed or found nothing, the player failed or timed out, even after the tune's one
-  // fallback): the choice is undone and the previous one is tuned again at the same place (Fire `Switching.kt` `retuneTo`). If that does not
-  // play either the play is lost, as any failed tune is: nothing is left waiting, and the screen's own failure path runs.
   seekAnewRef.current = (toMs) =>
     applyTransport(
       [goingLive.current ? { kind: "goLive" } : { kind: "seek", toMs }],
       true,
     );
+  // A switch's new choice did not play (the describe failed or found nothing, the player failed or timed out, even after the tune's one
+  // fallback): the choice is undone and the previous one is tuned again at the same place (Fire `Switching.kt` `retuneTo`). If that does not
+  // play either the play is lost, as any failed tune is: nothing is left waiting, and the screen's own failure path runs.
   retreatRef.current = (token) => {
     const sw = switching.current;
     if (sw === null || sw.token !== token) return false;

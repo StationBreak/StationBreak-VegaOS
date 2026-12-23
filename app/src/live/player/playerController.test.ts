@@ -1937,6 +1937,63 @@ describe("the first tune of the process waits longer for its first picture (Fire
     await t.controller.stop();
   });
 
+  it("an older seek's queued seeked neither lands the newer seek nor ends its timer (#732)", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.players[0].emit("playing");
+    t.controller.seek(30_000);
+    t.controller.seek(40_000);
+    Object.assign(t.players[0], { seeking: true });
+    t.players[0].emit("seeked");
+    expect(t.seeks()).toBe(0);
+    await tick(20_100);
+    expect(t.errors).toEqual(["timeout"]);
+    await t.controller.stop();
+  });
+
+  it("the newer seek lands once the older one's queued seeked has passed (#732)", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.players[0].emit("playing");
+    t.controller.seek(30_000);
+    t.controller.seek(40_000);
+    Object.assign(t.players[0], { seeking: true });
+    t.players[0].emit("seeked");
+    t.players[0].emit("seeked");
+    expect(t.seeks()).toBe(1);
+    await tick(30_000);
+    expect(t.errors).toEqual([]);
+    await t.controller.stop();
+  });
+
+  // The element drops an older seek's own events when a newer one aborts it: one `seeked`, and it is the newer one's.
+  it("one seeked for two seeks, the element done seeking, lands the newer one (#732)", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.players[0].emit("playing");
+    t.controller.seek(30_000);
+    t.controller.seek(40_000);
+    Object.assign(t.players[0], { seeking: false });
+    t.players[0].emit("seeked");
+    expect(t.seeks()).toBe(1);
+    await tick(30_000);
+    expect(t.errors).toEqual([]);
+    await t.controller.stop();
+  });
+
+  it("refuses to seek a player whose position was dropped (#733)", async () => {
+    const t = setup();
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.players[0].emit("playing");
+    t.controller.dropPosition();
+    expect(t.controller.seek(30_000)).toBe(false);
+    await t.controller.stop();
+  });
+
   it("a seek in place that never lands fails as a timeout after 20 s", async () => {
     const t = setup({ playTimeoutMs: 20_000 });
     t.controller.start(t.target());
