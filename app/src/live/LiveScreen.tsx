@@ -1205,7 +1205,7 @@ export function LiveScreen(props: LiveScreenProps) {
       // How far in the viewer joined, on a tune and on a stand-in's banner (Fire `joined`, Sitting.kt:466, DeadItems.kt:67); not a cut at the start.
       // A switch's retune joins at the media position it was made at (Fire `retuneAt`: `mediaMs`), whatever the clock says.
       const joinedMs =
-        shown?.kind !== "program"
+        shown?.kind !== "program" || upNext !== null
           ? null
           : (joinedAt ??
             (tuning || deadBlock !== null
@@ -1508,8 +1508,9 @@ export function LiveScreen(props: LiveScreenProps) {
       remember(number);
       setTransportLine("");
       snowFrom.current = channelChange ? nowTune : null;
-      if (!quiet)
-        showBanner(air, channelChange && air.kind === "program", true);
+      // A card carries its own banner (`cardFor`), so only a programme has a tune banner.
+      if (!quiet && air.kind === "program")
+        showBanner(air, channelChange, true);
 
       if (air.kind === "offAir" || air.kind === "slate") {
         // Not `dropTune()`: that also cancels a pending flip, and a block that ends on its own must not cancel the
@@ -1518,7 +1519,9 @@ export function LiveScreen(props: LiveScreenProps) {
         // Nothing plays here, so the source frees what it holds elsewhere (the last stream's transcode) and overtakes a
         // describe in flight.
         latest.current.playback.release?.();
-        clearBannerOf(air.channel);
+        // A quiet tune keeps another channel's banner (a flip in hand); any other takes down what was up.
+        if (quiet) clearBannerOf(air.channel);
+        else clearBanner();
         setStatus(cardFor(identOf(air), air));
       } else {
         airing.current = { channel: number, blockStartMs: air.blockStartMs };
@@ -1592,6 +1595,7 @@ export function LiveScreen(props: LiveScreenProps) {
       showBanner,
       identOf,
       cardFor,
+      clearBanner,
       clearBannerOf,
       refreshDays,
       startAt,

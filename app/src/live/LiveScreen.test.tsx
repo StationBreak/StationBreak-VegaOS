@@ -4410,6 +4410,7 @@ describe("LiveScreen", () => {
         slotOf(DAY_START + 90 * MIN, DAY_START + 24 * 60 * MIN),
       );
       expect(shown()).not.toContain("min left");
+      expect(shown()).not.toContain("Just started");
       expect(shown()).not.toContain("Up next: ");
     });
 
