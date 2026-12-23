@@ -30,9 +30,18 @@ export function SourcesScreen(props: {
   const [tab, setTab] = useState<SourceTab>("collection");
   const [search, setSearch] = useState("");
   const { library, sources } = props;
+  // A source from a whole library has no tab; listed with the collections, so it can be unticked.
+  const [libraries] = useState(() =>
+    sources.filter((s) => s.kind === "library"),
+  );
   const rows = useMemo(
-    () => sourceRows(library, tab, search),
-    [library, tab, search],
+    () => [
+      ...(tab === "collection"
+        ? libraries.map((source) => ({ source, text: source.label }))
+        : []),
+      ...sourceRows(library, tab, search),
+    ],
+    [library, tab, search, libraries],
   );
 
   return (
@@ -68,6 +77,7 @@ export function SourcesScreen(props: {
         keyExtractor={(row) => `${row.source.kind}:${row.source.key}`}
         renderItem={({ item }) => (
           <SetupButton
+            logAs="source"
             label={
               sources.some((s) => sameSource(s, item.source))
                 ? `✓ ${item.text}`
