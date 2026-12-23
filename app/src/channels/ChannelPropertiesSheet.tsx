@@ -99,9 +99,12 @@ function useSheetRead(
     Promise.all([
       channelPropertiesOf(channel, StarterCatalog, sheetWords(day, describe)),
       day && describe ? holdingsOfDay(day, describe) : null,
-    ]).then(([properties, held]) => {
-      if (live) setRead({ id: channel.id.value, properties, held });
-    });
+    ])
+      .then(([properties, held]) => {
+        if (live) setRead({ id: channel.id.value, properties, held });
+      })
+      // The readers answer for their own lookups; anything else leaves the loading line.
+      .catch(() => undefined);
     return () => {
       live = false;
     };
@@ -161,19 +164,25 @@ function Pair(props: {
 
 function Holds(props: {
   readonly held: ChannelHoldings;
+  readonly s: (px: number) => number;
   readonly small: TextStyle;
   readonly body: TextStyle;
 }) {
   const list = holdingsList(props.held);
   return (
     <>
-      <Text numberOfLines={1} style={props.small}>
+      <Text numberOfLines={1} style={[props.small, { fontSize: props.s(22) }]}>
         {holdingsLine(props.held)}
       </Text>
       {list !== null && (
         <>
-          <Text style={props.small}>{list.label}</Text>
-          <Text numberOfLines={2} style={props.body}>
+          <Text style={[props.small, { fontSize: props.s(22) }]}>
+            {list.label}
+          </Text>
+          <Text
+            numberOfLines={2}
+            style={[props.body, { fontSize: props.s(26) }]}
+          >
             {list.names}
           </Text>
         </>
@@ -205,9 +214,15 @@ export function ChannelPropertiesSheet(props: {
   const row = screen.rows[screen.rowIndex.get(screen.about ?? "") ?? -1];
   const read = useSheetRead(channel, props.day, props.describe);
   const view = useRef<ScrollView>(null);
+  // Only these presses scroll it, so where it stands is kept here, held within what there is to show.
   const offset = useRef(0);
+  const height = useRef({ view: 0, content: 0 });
   props.scroll.current = (down) => {
-    offset.current = Math.max(0, offset.current + (down ? 1 : -1) * s(96));
+    const { content, view: shown } = height.current;
+    offset.current = Math.min(
+      Math.max(0, content - shown),
+      Math.max(0, offset.current + (down ? 1 : -1) * s(96)),
+    );
     view.current?.scrollTo({ y: offset.current, animated: true });
   };
   if (channel === undefined || row === undefined) return null;
@@ -299,12 +314,17 @@ export function ChannelPropertiesSheet(props: {
           ref={view}
           style={{ flex: 1 }}
           contentContainerStyle={{ rowGap: s(20) }}
-          // Where the platform left it, so a press past either end does not add up.
-          onScroll={(e) => {
-            offset.current = e.nativeEvent.contentOffset.y;
+          onLayout={(e) => {
+            height.current.view = e.nativeEvent.layout.height;
+          }}
+          onContentSizeChange={(_, content) => {
+            height.current.content = content;
           }}
         >
-          {read === null ? (
+          {identity === null ? (
+            // A channel that cannot be read has no rules to tell (Fire `Rules`, on `row.kind.unreadable`).
+            <Text style={body}>Can&apos;t be read</Text>
+          ) : read === null ? (
             <Text accessibilityLiveRegion="polite" style={small}>
               {"Loading\u2026"}
             </Text>
@@ -320,7 +340,7 @@ export function ChannelPropertiesSheet(props: {
               </Section>
               {read.held !== null && (
                 <Section title="What it holds" s={s} small={small}>
-                  <Holds held={read.held} small={small} body={body} />
+                  <Holds held={read.held} s={s} small={small} body={body} />
                 </Section>
               )}
               {read.properties.timing !== null && (

@@ -91,7 +91,7 @@ export interface ChannelsScreenProps {
   /** Open on this channel's properties sheet alone, over what is behind (the guide's About). */
   readonly about?: string | null;
   /** Today's days and the programmes' names, for the sheet's "What it holds" and the names of its sources. */
-  readonly days?: readonly ChannelDay[];
+  readonly days?: () => readonly ChannelDay[];
   readonly describe?: Describe;
 }
 
@@ -598,6 +598,16 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const latest = useRef(screen);
   latest.current = screen;
 
+  // Found once per channel asked about: the days may have to be built.
+  const daysRef = useRef(props.days);
+  daysRef.current = props.days;
+  const sheetDay = useMemo(
+    () =>
+      screen.about === null
+        ? undefined
+        : daysRef.current?.().find((d) => d.channel.id.value === screen.about),
+    [screen.about],
+  );
   const sheetScroll = useRef<((down: boolean) => void) | null>(null);
   const press = useCallback(
     (key: ChannelKey) => {
@@ -727,7 +737,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         <ChannelPropertiesSheet
           screen={screen}
           planned={ctx.lineup}
-          day={props.days?.find((d) => d.channel.id.value === screen.about)}
+          day={sheetDay}
           describe={props.describe}
           scroll={sheetScroll}
           notes={[readOnly, props.notice, screen.message]}

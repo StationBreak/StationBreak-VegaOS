@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { ScrollView } from "react-native";
 import React from "react";
 import { act, create } from "react-test-renderer";
 import * as quietGate from "../input/quietGate";
@@ -326,7 +327,7 @@ describe("the sheet opened from the guide", () => {
     act(() => tree.unmount());
   });
 
-  it("shows the blocks once read, and Up and Down past the actions scroll them", async () => {
+  it("shows the blocks once read", async () => {
     const starter = openChannels(CTX, []).rows.find((r) =>
       r.id.startsWith("starter:"),
     )!;
@@ -338,6 +339,61 @@ describe("the sheet opened from the guide", () => {
     expect(texts).toContain("WHAT IT PLAYS");
     expect(texts).toContain("HOW IT RUNS");
     expect(texts).toContain("Matching code");
+    act(() => tree.unmount());
+  });
+
+  it("scrolls the blocks on Up and Down past the actions, within what there is", async () => {
+    const scrollTo = jest
+      .spyOn(ScrollView.prototype, "scrollTo")
+      .mockImplementation(() => undefined);
+    const tree = await open(jest.fn(), jest.fn());
+    const view = tree.root.findByType(ScrollView);
+    act(() => {
+      view.props.onLayout({ nativeEvent: { layout: { height: 100 } } });
+      view.props.onContentSizeChange(0, 130);
+    });
+    send("up");
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 0, animated: true });
+    for (let i = 0; i < 9; i++) send("down");
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 30, animated: true });
+    act(() => tree.unmount());
+    scrollTo.mockRestore();
+  });
+
+  it("says a channel that cannot be read cannot be read, not that it is the leftovers", async () => {
+    const id = openChannels(CTX, []).rows[0].id;
+    const lineup = {
+      ...CTX.lineup,
+      channels: CTX.lineup.channels.map((c) =>
+        c.id.value === id
+          ? { ...c, source: { kind: "unusable" as const, rawJson: "{}" } }
+          : c,
+      ),
+    };
+    const screen = openChannels({ ...CTX, lineup }, [], false, id);
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(
+        withTheme(
+          <ChannelPropertiesSheet
+            screen={screen}
+            planned={lineup}
+            notes={[]}
+            s={(px) => px}
+            choiceStyle={() => ({})}
+            day={undefined}
+            describe={undefined}
+            scroll={{ current: null }}
+          />,
+          null,
+        ),
+      );
+    });
+    const texts = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    expect(texts).toContain("Can't be read");
+    expect(texts.join()).not.toContain("Plays what has no channel");
     act(() => tree.unmount());
   });
 });

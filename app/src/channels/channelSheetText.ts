@@ -18,8 +18,8 @@ export type PropertyRow = readonly [label: string, value: string];
 
 /**
  * The library's names for the sources of a channel, as far as its day tells them: genres and tags are their own names,
- * shows and titles are named by the day's programmes. A collection or library has no name here and comes back empty,
- * so it is left off the sheet rather than shown as an ID (docs/parity.md).
+ * a title by the library, a show by the day's programmes. A collection, a library or a show not on today has no name
+ * here and comes back empty, so it is left off the sheet rather than shown as an ID (docs/parity.md).
  */
 export function sheetWords(
   day: ChannelDay | undefined,
@@ -28,11 +28,10 @@ export function sheetWords(
   const nameOf = (kind: string, key: string): string => {
     if (kind === "genre" || kind === "tag") return key;
     if (kind !== "show" && kind !== "pick") return "";
-    const item = day?.pool.find(
-      (i) => (kind === "show" ? i.seriesId : i.id) === key,
-    );
+    if (kind === "pick") return describe?.(key)?.title ?? "";
+    const item = day?.pool.find((i) => i.seriesId === key);
     const info = item === undefined ? null : describe?.(item.id);
-    return (kind === "show" ? info?.seriesName : info?.title) ?? "";
+    return info?.seriesName ?? "";
   };
   return {
     sourceLabels: async (sources) =>
