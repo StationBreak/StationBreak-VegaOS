@@ -21,7 +21,6 @@ import { LineupDefaults } from "../engine/lineup/lineupDefaults";
 import { BAND_NUMBERS, type StarterCatalogView } from "../engine/lineup/recipe";
 import { StarterCatalog } from "../engine/lineup/starterCatalog";
 import type { ChannelId } from "../model/channelId";
-import { isAdultMarked } from "../rules/adultMark";
 import type { ChannelRules } from "../rules/types";
 import {
   draftFromRules,
@@ -33,7 +32,7 @@ import {
   tierNormalised,
   type DraftProblem,
 } from "./draftProblems";
-import { draftToRules } from "./draftRules";
+import { draftToRules, originOf } from "./draftRules";
 import { TIER_BANDS, tierOfNumber, type FamilyTier } from "./familyTier";
 
 // Ported from the reference's `ChannelBuildManager.kt` (spec 22, Fire v1.0.0): what the builder asks of the lineup.
@@ -258,14 +257,7 @@ export function createChannel(request: CreateRequest): BuildPlan {
   const draft = tierNormalised(request.draft);
   const problem = draftProblem(draft);
   if (problem !== null) return refused({ kind: "invalid", problem });
-  const from = channelOf(lineup, origin);
-  const source = from?.source;
-  const carry =
-    source?.kind === "starter" || source?.kind === "custom"
-      ? source.rules
-      : null;
-  const adult = from !== undefined && isAfterHoursStarter(from);
-  const marked = adult || (carry !== null && isAdultMarked(carry));
+  const { carry, adult, marked } = originOf(channelOf(lineup, origin));
   // An adult draft whose origin is gone, or is another channel, would be written without its mark: refused.
   if (draft.adult && !marked) return refused({ kind: "unknownChannel" });
   if (marked && !pro) return refused({ kind: "needsPro" });

@@ -326,4 +326,34 @@ describe("the builder's plans", () => {
       holder,
     });
   });
+
+  it("asks Pro and the opt-in yes again for a copy of a marked custom channel", () => {
+    const marked = channel(
+      LineupIds.custom(id(7)),
+      610,
+      customSource(rules({ stationbreakAdult: true })),
+    );
+    const held = lineupOf(marked);
+    const request = {
+      lineup: held,
+      draft: draft(),
+      origin: marked.id,
+      newId: id(9),
+    };
+    expect(reason(createChannel({ ...request, pro: false }))).toBe("needsPro");
+    expect(reason(createChannel({ ...request, pro: true }))).toBe(
+      "optInNotConfirmed",
+    );
+  });
+
+  it("edits a retired kid starter kept as custom as a Tots channel", () => {
+    const retired = channel(
+      LineupIds.starter("saturday-morning"),
+      610,
+      customSource(rules()),
+    );
+    const opened = open(retired.id, false, false, lineupOf(retired));
+    if (opened.kind !== "opened") throw new Error(opened.kind);
+    expect(opened.draft.tier).toBe("tots");
+  });
 });
