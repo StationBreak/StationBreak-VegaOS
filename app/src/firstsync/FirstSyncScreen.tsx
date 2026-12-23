@@ -30,7 +30,7 @@ import {
 
 // The first-sync screen (the Fire app's `FirstSyncScreen`): "Getting your library ready" with a count and a bar while the library is read,
 // "Building your channels…" while the lineup is built, then "Your library is ready" with Stan cheering, then live TV. Stan works the aerial
-// the whole time. While it works nothing takes focus or keys. During the cheer any key skips it (Back too: on to live TV, never out of the
+// the whole time. While it works nothing takes focus or keys, and Back stays. During the cheer any key skips it (Back too: on to live TV, never out of the
 // app), and it ends by itself after `CHEER_MS`. The count and the bar change as the load reports; they do not animate.
 
 export interface FirstSyncScreenProps {
@@ -122,9 +122,9 @@ export const FirstSyncScreen = ({
   );
 
   const failed = cheering ? undefined : failure;
-  // Fire holds Back while the first sync runs (#1083): a stray press does not leave the app. Not while the channels are built,
-  // nor on a failure, where Back leaves as the platform does; Home always does.
-  const holdsBack = !cheering && !failed && phase.kind !== "Building";
+  // Fire holds Back while the first sync runs (its #1083): a stray press does not leave the app. Fire lets go while the channels
+  // build, having saved the library by then; this app saves it only after, so it holds until the cheer or a failure.
+  const holdsBack = !cheering && !failed;
   useEffect(() => {
     if (!holdsBack) return;
     const sub = addBackListener(() => true);

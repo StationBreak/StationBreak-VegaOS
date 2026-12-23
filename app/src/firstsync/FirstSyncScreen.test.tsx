@@ -266,13 +266,16 @@ describe("the first-sync screen", () => {
       back.restore();
     });
 
-    it("Back is the platform's while the channels build and on a failure", () => {
+    it("Back stays while the channels build and is the platform's on a failure", () => {
       const back = captureBack();
-      const tree = mount(
-        <FirstSyncScreen progress={progress({ phase: "planning" })} />,
+      const tree = mount(<FirstSyncScreen progress={null} />);
+      act(() =>
+        tree.update(
+          <FirstSyncScreen progress={progress({ phase: "planning" })} />,
+        ),
       );
       expect(drawn(tree)).toContain("Building your channels…");
-      expect(back.pressBack()).toBe(false);
+      expect(back.pressBack()).toBe(true);
       act(() =>
         tree.update(
           <FirstSyncScreen
