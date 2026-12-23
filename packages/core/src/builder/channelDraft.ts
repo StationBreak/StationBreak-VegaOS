@@ -21,6 +21,7 @@ import {
   type Source,
   type Timing,
 } from "../rules/types";
+import { tierOfNumber, type FamilyTier } from "./familyTier";
 
 // Ported from the reference's `ChannelDraft.kt` and `DraftRules.fromRules` (Fire v1.0.0): a channel's rules as the
 // builder and the properties sheet hold them. What the builder cannot show is in `kept`.
@@ -81,6 +82,13 @@ export interface ChannelDraft {
   readonly filmCap: number | null;
   /** What the rules hold that the builder cannot show; empty for none. */
   readonly kept: readonly KeptItem[];
+  /** The family cap of the channel's number band; null for a grown-up channel. */
+  readonly tier: FamilyTier | null;
+  readonly number: number | null;
+  /** True only when the viewer picked `number`; otherwise creating works it out. */
+  readonly numberChosen: boolean;
+  /** The ID of the channel the draft was opened from (a copy's or an edit's), whose rules the kept settings are. */
+  readonly origin: string | null;
   readonly seed: bigint;
   readonly adult: boolean;
 }
@@ -96,7 +104,7 @@ export function keepsOrder(draft: ChannelDraft): boolean {
 }
 
 /** True when the kept uncapped Shuffle stays: the viewer left the order and both caps alone. */
-function keepsUncapped(draft: ChannelDraft): boolean {
+export function keepsUncapped(draft: ChannelDraft): boolean {
   return (
     hasKept(draft, "noCaps") &&
     draft.seriesCap === null &&
@@ -106,7 +114,7 @@ function keepsUncapped(draft: ChannelDraft): boolean {
 }
 
 /** True when the rules written carry caps: a Shuffle or Rotation that is neither a kept order nor uncapped. */
-function writesCaps(draft: ChannelDraft): boolean {
+export function writesCaps(draft: ChannelDraft): boolean {
   const capped = (draft.order ?? "shuffle") !== "inOrder";
   return capped && !keepsOrder(draft) && !keepsUncapped(draft);
 }
@@ -149,10 +157,11 @@ export function showsCaps(draft: ChannelDraft): boolean {
   return draft.order !== "inOrder" && !keepsOrder(draft);
 }
 
-/** The draft of `rules`; each source's `label` is `labelOf` it. */
+/** The draft of `rules` at `number`; each source's `label` is `labelOf` it. */
 export function draftFromRules(
   rules: ChannelRules,
   labelOf: (source: Omit<DraftSource, "label">) => string,
+  number: number | null = null,
 ): ChannelDraft {
   const caps = effectiveCaps(rules);
   const kept = keptItemsOf(rules);
@@ -194,6 +203,10 @@ export function draftFromRules(
         ? DEFAULT_FILM_CAP
         : effectiveFilm(caps),
     kept,
+    tier: tierOfNumber(number),
+    number,
+    numberChosen: false,
+    origin: null,
     seed: rules.seed,
     adult: isAdultMarked(rules),
   };
