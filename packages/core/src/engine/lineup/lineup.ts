@@ -455,4 +455,13 @@ export const LineupIds = {
   /** `leftovers:<key>`. */
   leftovers: (recipeKey: string): ChannelId =>
     channelId(`leftovers:${recipeKey}`),
+  /** `custom:<unique>`: a channel the viewer made. */
+  custom: (unique: string): ChannelId => channelId(`custom:${unique}`),
+  /** Whether `id` is one the viewer made, whether or not this app can read the channel. */
+  isCustom: (id: ChannelId): boolean => id.value.startsWith("custom:"),
 } as const;
+
+/** How many channels the viewer made. */
+export function viewerCustomCount(lineup: Lineup): number {
+  return lineup.channels.filter((c) => LineupIds.isCustom(c.id)).length;
+}

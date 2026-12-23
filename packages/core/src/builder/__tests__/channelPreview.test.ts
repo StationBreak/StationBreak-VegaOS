@@ -342,4 +342,18 @@ describe("previewSteps", () => {
     if (result.kind !== "ready") throw new Error(result.kind);
     expect(result.next.map((i) => i.id)).toEqual(expected);
   });
+
+  it("previews no copy of a marked custom channel without Pro", () => {
+    const marked = lineupChannel(
+      "custom:adult",
+      602,
+      customSource(rulesOf({ stationbreakAdult: true })),
+    );
+    const held = createLineup({ ...lineup, channels: [marked] });
+    const origin = channelId("custom:adult");
+    expect(preview({ lineup: held, origin }).kind).toBe("unavailable");
+    expect(preview({ lineup: held, origin, adultAllowed: true }).kind).toBe(
+      "ready",
+    );
+  });
 });

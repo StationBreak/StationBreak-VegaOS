@@ -10,7 +10,6 @@ import {
   policyRules,
   ruledPoolSteps,
 } from "../engine/lineup/channelDays";
-import { isAfterHoursStarter } from "../engine/lineup/kidStatus";
 import {
   createLineupChannel,
   customSource,
@@ -29,7 +28,12 @@ import { buildDay, type Day } from "../scheduler/day";
 import { cutoff, epochNumber } from "../scheduler/epochs";
 import type { ChannelDraft, DraftSource } from "./channelDraft";
 import { tierNormalised } from "./draftProblems";
-import { bareSourceOf, draftToRules, type RulesTarget } from "./draftRules";
+import {
+  bareSourceOf,
+  draftToRules,
+  originOf,
+  type RulesTarget,
+} from "./draftRules";
 import { TIER_BANDS, tierOfNumber, type FamilyTier } from "./familyTier";
 
 // Ported from the reference's `ChannelPreviews.kt` (spec 22, Fire v1.0.0): what a channel being built would air, from
@@ -85,7 +89,7 @@ export interface PreviewRequest {
   readonly atMs: bigint;
   /** The chosen libraries as of `cutoffMs`, as `channelDays` reads them. */
   readonly readSnapshot: (cutoffMs: bigint) => RuleSnapshot;
-  /** Whether a copy of an adult built-in channel may be made (Pro), as create refuses it. */
+  /** Whether a copy of adult content (After Hours, or a marked channel) may be made (Pro), as create refuses it. */
   readonly adultAllowed: boolean;
   readonly catalog?: StarterCatalogView;
 }
@@ -208,13 +212,9 @@ function targetOf(request: PreviewRequest): RulesTarget | null {
       ? { kind: "edit", previous: source.rules }
       : null;
   }
-  const opened = channelOf(origin);
-  const held = opened?.source;
-  const carry =
-    held?.kind === "starter" || held?.kind === "custom" ? held.rules : null;
-  // A built-in whose copies are adult content (#984): After Hours. Read from the stored channel, never from a draft.
-  const adult = opened !== undefined && isAfterHoursStarter(opened);
-  if (adult && !request.adultAllowed) return null;
+  // A copy create would refuse without Pro is not previewed.
+  const { carry, adult, marked } = originOf(channelOf(origin));
+  if (marked && !request.adultAllowed) return null;
   return { kind: "new", carry, adult };
 }
 

@@ -77,8 +77,10 @@ function filesMatching(files: readonly string[], pattern: RegExp): string[] {
 
 describe("custom channels (issue #222)", () => {
   // addCustomEdit, replaceCustomEdit and the edit kinds, whatever the suffix: `\baddCustom\b` would miss the factory.
+  // `createChannel` and `saveChannel` are core's builder plans, which make the same edits.
   it("nothing in the app creates or replaces a custom channel", () => {
-    const banned = /\baddCustom\w*|\breplaceCustom\w*|\bcustomSource\b/;
+    const banned =
+      /\baddCustom\w*|\breplaceCustom\w*|\bcustomSource\b|\bcreateChannel\b|\bsaveChannel\b/;
     expect({
       offenders: filesMatching(appSources(), banned),
       why: WHY,

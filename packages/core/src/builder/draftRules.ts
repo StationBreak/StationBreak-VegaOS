@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import { isAfterHoursStarter } from "../engine/lineup/kidStatus";
+import type { LineupChannel } from "../engine/lineup/lineup";
 import { LineupDefaults } from "../engine/lineup/lineupDefaults";
 import { normaliseId } from "../primitives/canonicalId";
 import { trimWhitespace } from "../model/kotlinText";
@@ -58,6 +60,26 @@ const EPOCH_HOURS = 24;
 const FORMAT_3 = RULES_VOCABULARY.VERSION_3;
 const NEWEST = RULES_LIMITS.SUPPORTED_FORMAT_VERSION;
 const NO_EXTRAS: JsonObject = new Map();
+
+/**
+ * What a new channel takes from the channel it was opened from: its rules (a starter's or a custom channel's), whether
+ * it is an adult built-in (After Hours), and whether a copy of it is adult content at all (that, or the adult mark).
+ * Read from the stored channel, never from a draft; the one reading, for create and previews.
+ */
+export function originOf(channel: LineupChannel | undefined): {
+  readonly carry: ChannelRules | null;
+  readonly adult: boolean;
+  readonly marked: boolean;
+} {
+  const source = channel?.source;
+  const carry =
+    source?.kind === "starter" || source?.kind === "custom"
+      ? source.rules
+      : null;
+  const adult = channel !== undefined && isAfterHoursStarter(channel);
+  const marked = adult || (carry !== null && isAdultMarked(carry));
+  return { carry, adult, marked };
+}
 
 /** The rules of `draft`, under the lineup's `utcOffsetMinutes`. `gatePassed` is the format 4 gate. */
 export function draftToRules(

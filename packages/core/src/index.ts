@@ -153,3 +153,5 @@ export { pickerCollections, pickerGenres, pickerTags, searchTitles, sortedByName
 export type { PickerEntry, TitleHit } from "./builder/catalogPicker";
 export { previewSteps, PREVIEW_NEXT } from "./builder/channelPreview";
 export type { ChannelPreview, PreviewItem, PreviewRequest, SkippedPick } from "./builder/channelPreview";
+export { blankDraft, buildRefusalOf, canAddCustom, createChannel, deleteChannel, freeNumbers, lockedCustomIds, openChannel, reshuffleChannel, saveChannel, FREE_CUSTOM_CHANNELS } from "./builder/channelBuild";
+export type { BuildPlan, BuildRefusal, CreateRequest, OpenRequest, OpenResult } from "./builder/channelBuild";
