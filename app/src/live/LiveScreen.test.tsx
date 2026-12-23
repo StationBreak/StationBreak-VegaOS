@@ -6655,6 +6655,20 @@ describe("LiveScreen", () => {
       expect(s.seeked).toHaveBeenCalledTimes(1);
     });
 
+    it("a step while a new tune is being described is not made on the old player (#486)", async () => {
+      const { pending } = await playing();
+      controller().seek.mockReturnValue(false);
+      await rewind(pending);
+      controller().seek.mockClear();
+      controller().seek.mockReturnValue(true);
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(controller().seek).not.toHaveBeenCalled();
+      expect(pending).toHaveLength(3);
+    });
+
     it("a seek in place draws the arc even when the strip's words do not change (#486)", async () => {
       const words = jest
         .spyOn(LiveTransport.prototype, "line")

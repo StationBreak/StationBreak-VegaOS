@@ -1895,6 +1895,30 @@ describe("the first tune of the process waits longer for its first picture (Fire
     expect(t.controller.seek(10_000)).toBe(false);
   });
 
+  it("refuses to seek a failed player, an ended one, and one that will not take the position", async () => {
+    for (const fault of ["failed", "ended", "throws"]) {
+      const t = setup({ playTimeoutMs: 20_000 });
+      t.controller.start(t.target(60_000));
+      await tick(1_000);
+      t.players[0].emit("playing");
+      const player = t.players[0];
+      if (fault === "failed") player.emit("error");
+      if (fault === "ended")
+        Object.defineProperty(player, "ended", { get: () => true });
+      if (fault === "throws")
+        Object.defineProperty(player, "currentTime", {
+          get: () => 60,
+          set: () => {
+            throw new Error("no");
+          },
+        });
+      expect(t.controller.seek(30_000)).toBe(false);
+      // The tune's own start still stands: a position below the refused target is not the viewer's.
+      if (fault === "throws") expect(t.controller.positionMs()).toBe(60_000);
+      await t.controller.stop();
+    }
+  });
+
   it("a seek in place that never lands fails as a player error after 20 s", async () => {
     const t = setup({ playTimeoutMs: 20_000 });
     t.controller.start(t.target());

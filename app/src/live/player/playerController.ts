@@ -529,7 +529,7 @@ export class PlayerController<P extends PlayerLike> {
     const ms = Math.round(seconds * 1000);
     // Right after a load the element reports 0 until it reaches the start it was loaded at (measured on the stick: about
     // 5 s); a Rewind read then stepped back from 0 and restarted the item. Until it is there, it cannot say. A position
-    // never falls back below the start without a new load, which sets a new start.
+    // never falls back below the start without a new load or a `seek`, each of which sets a new start.
     if (ms < this.startMs - START_TOLERANCE_MS) return { kind: "hidden" };
     return { kind: "at", ms };
   }
