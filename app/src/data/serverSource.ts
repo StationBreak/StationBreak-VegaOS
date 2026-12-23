@@ -336,7 +336,7 @@ export class ServerLineupSource implements LineupSource {
      * The "Use my collections" switch the viewer changed at library setup (`PlanArgs.useMyCollections`); omitted when it was not
      * changed, and then the lineup keeps its own flag.
      */
-    private readonly useMyCollections?: boolean,
+    private useMyCollections?: boolean,
   ) {
     this.session = session;
   }
@@ -885,16 +885,26 @@ export class ServerLineupSource implements LineupSource {
         const { lineup, meta, revision } = await lineups.start(server, user);
         return lineup === null ? null : { lineup, meta, revision };
       },
-      edit: (edit, nowMs) =>
-        lineups.edit(server, user, (lineup, moveMarkerMs) => {
-          const now = rolled(lineup, nowMs, moveMarkerMs);
-          return LineupEdits.apply(
-            now,
-            edit,
-            nowMs,
-            nextBoundary(nowMs, now.utcOffsetMinutes, now.serverId),
-          );
-        }),
+      edit: async (edit, nowMs) => {
+        const done = await lineups.edit(
+          server,
+          user,
+          (lineup, moveMarkerMs) => {
+            const now = rolled(lineup, nowMs, moveMarkerMs);
+            return LineupEdits.apply(
+              now,
+              edit,
+              nowMs,
+              nextBoundary(nowMs, now.utcOffsetMinutes, now.serverId),
+            );
+          },
+        );
+        // The stored switch governs from here: a later load must not put the setup one back over it.
+        if (done.kind === "saved" && edit.kind === "useMyCollections") {
+          this.useMyCollections = undefined;
+        }
+        return done;
+      },
       save: async (lineup, meta, since) =>
         (await this.store(server, user, lineup, meta, undefined, since)) ??
         false,

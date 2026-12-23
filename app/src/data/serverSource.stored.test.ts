@@ -101,6 +101,7 @@ async function loadResult(
     selection?: LibrarySelection;
     nowMs?: bigint;
     useMyCollections?: boolean;
+    onSource?: (source: ServerLineupSource) => void;
   } = {},
 ) {
   const fake = new FakeJellyfin();
@@ -131,6 +132,7 @@ async function loadResult(
     undefined,
     options.useMyCollections,
   );
+  options.onSource?.(source);
   return source.load({
     nowMs: options.nowMs ?? NOW_MS,
     offsetMinutes: 0,
@@ -619,6 +621,51 @@ describe("edits of the stored lineup", () => {
     );
     expect(reset.lineup.useMyCollections).toBe(false);
     expect((await kept(files)).useMyCollections).toBe(false);
+  });
+
+  it("a later load of the same source does not put the setup switch back over an edit", async () => {
+    const { files, keeper } = world();
+    let source: ServerLineupSource | undefined;
+    const run = await load(keeper, {
+      useMyCollections: true,
+      onSource: (s) => (source = s),
+    });
+    await edit(run, useMyCollectionsEdit(false));
+    await source!.load({
+      nowMs: NOW_MS + 24n * 3_600_000n,
+      offsetMinutes: 0,
+      clock: ticks(),
+    });
+    expect((await kept(files)).useMyCollections).toBe(false);
+  });
+
+  it("a plan that cannot be stored: a refresh is shown, a reset is refused, a file written each time is given up", async () => {
+    const { keeper } = world();
+    let answer: false | "changed" | null = null;
+    let saves = 0;
+    const lineups: StoredLineups = {
+      start: (s, u) => keeper.start(s, u),
+      save: (s, u, lineup, meta, pause, since) => {
+        if (answer === null) {
+          return keeper.save(s, u, lineup, meta, pause, since);
+        }
+        saves += 1;
+        return Promise.resolve(answer);
+      },
+      changedSince: (s, u, revision) => keeper.changedSince(s, u, revision),
+      edit: (s, u, apply) => keeper.edit(s, u, apply),
+    };
+    const run = await load(lineups);
+
+    answer = false;
+    await expect(replan(run)).resolves.toBeDefined();
+    await expect(
+      run.replanAsync(null, NOW_MS, undefined, true),
+    ).rejects.toThrow("stored");
+    answer = "changed";
+    saves = 0;
+    await expect(replan(run)).rejects.toThrow("stored");
+    expect(saves).toBe(3);
   });
 
   it("plans again when an edit lands while it plans", async () => {
