@@ -21,6 +21,7 @@ import {
   NO_NAMES,
 } from "@stationbreak/core/src/testing/catalogFixtures";
 import {
+  parseSeed,
   channelId,
   type ChannelDraft,
   type Lineup,
@@ -241,7 +242,7 @@ describe("Copy to customise", () => {
     });
     // The top bit set is still a seed stored rules can be read with.
     const all = await copyRandom(async (n) => new Uint8Array(n).fill(0xff));
-    expect(all.seed).toBe(18446744073709551615n);
+    expect(parseSeed(all.seed.toString())).toBe(18446744073709551615n);
   });
 });
 
