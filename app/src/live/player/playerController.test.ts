@@ -1984,6 +1984,110 @@ describe("the first tune of the process waits longer for its first picture (Fire
     await t.controller.stop();
   });
 
+  // A `waiting` and then a landing with only the current frame: the seek is out until its picture.
+  it.each([
+    ["during the seek", true],
+    ["before the seek", false],
+  ])(
+    "a seek that lands short of data after a waiting %s times out as a seek (#732)",
+    async (_, during) => {
+      const t = setup({ playTimeoutMs: 20_000 });
+      t.controller.start(t.target());
+      await tick(1_000);
+      t.players[0].emit("playing");
+      if (!during) t.players[0].emit("waiting");
+      t.controller.seek(30_000);
+      Object.assign(t.players[0], { seeking: true });
+      if (during) t.players[0].emit("waiting");
+      Object.assign(t.players[0], { seeking: false, readyState: 2 });
+      t.players[0].emit("seeked");
+      expect(t.seeks()).toBe(0);
+      await tick(20_100);
+      expect(t.errors).toEqual(["timeout"]);
+      await t.controller.stop();
+    },
+  );
+
+  it.each([
+    ["with enough data to play on", { readyState: 4 }, 1],
+    ["on a paused picture", { readyState: 2, paused: true }, 1],
+    ["that gets its picture in time", { readyState: 2 }, 0],
+  ])(
+    "a seek after a waiting that lands %s is no failure (#732)",
+    async (name, state, seeks) => {
+      const t = setup({ playTimeoutMs: 20_000 });
+      t.controller.start(t.target());
+      await tick(1_000);
+      t.players[0].emit("playing");
+      t.controller.seek(30_000);
+      t.players[0].emit("waiting");
+      Object.assign(t.players[0], state);
+      t.players[0].emit("seeked");
+      expect(t.seeks()).toBe(seeks);
+      if (seeks === 0) {
+        const pictures = t.plays();
+        t.players[0].emit("playing");
+        expect(t.plays()).toBe(pictures + 1);
+      }
+      await tick(20_100);
+      expect(t.errors).toEqual([]);
+      // The seek is over, so a later stall is the player's.
+      Object.assign(t.players[0], { paused: false });
+      t.players[0].emit("waiting");
+      await tick(20_100);
+      expect(t.errors).toEqual(["player"]);
+      await t.controller.stop();
+    },
+  );
+
+  it("a seek held short of data lands when the viewer pauses (#732)", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.players[0].emit("playing");
+    t.controller.seek(30_000);
+    t.players[0].emit("waiting");
+    Object.assign(t.players[0], { readyState: 2 });
+    t.players[0].emit("seeked");
+    expect(t.seeks()).toBe(0);
+    t.controller.pause();
+    t.players[0].emit("pause");
+    expect(t.seeks()).toBe(1);
+    await tick(20_100);
+    expect(t.errors).toEqual([]);
+    await t.controller.stop();
+  });
+
+  it("a seek after a waiting that got its picture lands at once (#732)", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.players[0].emit("playing");
+    t.players[0].emit("waiting");
+    t.players[0].emit("playing");
+    t.controller.seek(30_000);
+    Object.assign(t.players[0], { readyState: 2 });
+    t.players[0].emit("seeked");
+    expect(t.seeks()).toBe(1);
+    await t.controller.stop();
+  });
+
+  it("a second seek over a held one is not landed by a pause (#732)", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.players[0].emit("playing");
+    t.controller.seek(30_000);
+    t.players[0].emit("waiting");
+    Object.assign(t.players[0], { readyState: 2 });
+    t.players[0].emit("seeked");
+    t.controller.seek(40_000);
+    t.players[0].emit("seeking");
+    t.players[0].emit("pause");
+    expect(t.seeks()).toBe(0);
+    await t.controller.stop();
+  });
+
   it("refuses to seek a player whose position was dropped (#733)", async () => {
     const t = setup();
     t.controller.start(t.target());

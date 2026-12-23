@@ -119,7 +119,7 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
     readonly claim: () => boolean;
   };
   readonly onPlaying?: () => void;
-  /** A `seek` of the current tune is done: the player's `seeked` event. Optional. */
+  /** A `seek` of the current tune is done: `seeked`, or for one short of data a pause. Not said when `playing` ends it. */
   readonly onSeeked?: () => void;
   /**
    * The first picture of a tune played, but not within the check's tolerance of where it was asked to start (Fire's SeekCheck,
@@ -956,13 +956,26 @@ export class PlayerController<P extends PlayerLike> {
     // Fire's resume timer: a stall that began while paused sends no new `waiting` when play() is called again, so `resume` arms it.
     // A seek still out when Play comes is timed again (the pause stopped its timer).
     this.armResumeStall = () => armStall(this.seeksOut > 0);
+    // A `waiting` with no picture since: during or before a seek it is not sent again when the seek lands.
+    let waited = false;
+    // A seek that has landed short of data and is still out.
+    let held = false;
     onAny("waiting", () => {
       trace("play:waiting");
+      waited = true;
       armStall();
     });
+    onAny("playing", () => {
+      if ((player as { seeking?: unknown }).seeking === true) return;
+      waited = false;
+      held = false;
+    });
     // Fire's seek timer: the element's seek after the first picture (the viewer's `seek` included) shows a picture within the play
-    // timeout, or the play fails. Its end, "seeked" or "playing", stops it (not a "playing" while still seeking).
-    onAny("seeking", () => armStall(true));
+    // timeout, or the play fails. "seeked" or "playing" stops it (not one short of data, or a "playing" while still seeking).
+    onAny("seeking", () => {
+      held = false;
+      armStall(true);
+    });
     onAny("seeked", () => {
       // With two seeks out, a `seeked` while the element is still seeking is the older one's, queued: it lands nothing and the
       // newer one stays timed. A lone seek's lands whatever the element says.
@@ -973,10 +986,31 @@ export class PlayerController<P extends PlayerLike> {
       }
       stopStallTimer();
       if (this.seeksOut === 0 || stale()) return;
+      // Short of data to play on (below HAVE_FUTURE_DATA) after a `waiting`: the seek stays out and timed until `playing` is
+      // its picture, so a stall is a seek's "timeout". A paused picture has its frame.
+      const p = player as { readyState?: unknown; paused?: unknown };
+      if (
+        waited &&
+        p.paused !== true &&
+        typeof p.readyState === "number" &&
+        p.readyState < 3
+      ) {
+        held = true;
+        armStall(true);
+        return;
+      }
       this.seeksOut = 0;
       this.deps.onSeeked?.();
     });
-    for (const type of ["pause", "ended"]) onAny(type, stopStallTimer);
+    onAny("ended", stopStallTimer);
+    onAny("pause", () => {
+      stopStallTimer();
+      // A paused element sends no `playing`: a held seek has its frame, so it lands here.
+      if (!held || this.seeksOut === 0 || stale()) return;
+      held = false;
+      this.seeksOut = 0;
+      this.deps.onSeeked?.();
+    });
     onAny("ended", () => {
       trace("play:ended");
       if (stale()) return;
@@ -1056,6 +1090,7 @@ export class PlayerController<P extends PlayerLike> {
       // A `playing` while the viewer's seek is still out is not its picture: "seeked" lands it, and the seek stays timed.
       const element = player as { seeking?: unknown };
       if (this.seeksOut > 0 && element.seeking === true && !stale()) return;
+      if (!stale()) this.seeksOut = 0;
       playing = true;
       if (!stale()) {
         this.armSeekStall = () => {
