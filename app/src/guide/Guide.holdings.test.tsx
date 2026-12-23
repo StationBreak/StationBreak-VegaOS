@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import React from "react";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
+import { Guide } from "./Guide";
+import { holdingsOfDay } from "./holdings";
+
+// The channel box's holdings lines (Fire `followHoldings`, `ChannelHoldingsLines`). Synthetic channels and titles.
+
+type KeyEvent = { eventType: string; eventKeyAction: number };
+let mockKeys: ((e: KeyEvent) => void) | null = null;
+jest.mock(
+  "@amazon-devices/react-native-kepler",
+  () => ({
+    useTVEventHandler: (h: (e: KeyEvent) => void) => {
+      mockKeys = h;
+    },
+  }),
+  { virtual: true },
+);
+jest.mock("../debugTrace", () => ({
+  trace: jest.fn(),
+  errorClass: () => "error",
+}));
+jest.mock("./holdings", () => ({
+  ...jest.requireActual("./holdings"),
+  holdingsOfDay: jest.fn(),
+}));
+
+const read = holdingsOfDay as jest.Mock;
+const HELD = {
+  hours: 3,
+  days: null,
+  titleCount: 2,
+  homeTo: true,
+  names: ["A synthetic title"],
+  more: 1,
+};
+
+let tree: ReactTestRenderer;
+beforeEach(() => {
+  jest.useFakeTimers();
+  read.mockReset().mockResolvedValue(HELD);
+});
+afterEach(() => {
+  act(() => tree.unmount());
+  jest.useRealTimers();
+});
+
+const press = (eventType: string) => {
+  act(() => mockKeys?.({ eventType, eventKeyAction: 0 }));
+  act(() => mockKeys?.({ eventType, eventKeyAction: 1 }));
+};
+const rest = (ms: number) =>
+  act(async () => {
+    await jest.advanceTimersByTimeAsync(ms);
+  });
+const words = () =>
+  tree.root
+    .findAll((n) => (n.type as unknown) === "Text")
+    .map((n) => [n.props.children].flat(Infinity).join(""));
+
+function onColumn(): void {
+  const days = [40, 41].map((number) => {
+    const base = dayOf(number, [[0, 60, "a", 0]]);
+    const source = { kind: "starter", recipeKey: "little-farm" };
+    return { ...base, channel: { ...base.channel, source } };
+  }) as unknown as React.ComponentProps<typeof Guide>["days"];
+  act(() => {
+    tree = create(
+      <Guide
+        days={days}
+        nowMs={DAY_START + 10 * MIN}
+        describe={() => null}
+        onTune={jest.fn()}
+        onClose={jest.fn()}
+        dayEndMs={DAY_START + 1440 * MIN}
+      />,
+    );
+  });
+  press("left");
+}
+
+describe("Guide channel box holdings", () => {
+  it("shows what the channel holds once the focus has rested on it", async () => {
+    onColumn();
+    await rest(199);
+    expect(read).not.toHaveBeenCalled();
+    await rest(1);
+    expect(words()).toEqual(
+      expect.arrayContaining([
+        "3 hours of programmes \u00B7 2 titles",
+        "Home to:",
+        "A synthetic title + 1 more",
+      ]),
+    );
+  });
+
+  it("drops them at once when the focus moves to another channel", async () => {
+    onColumn();
+    await rest(200);
+    read.mockReturnValue(new Promise(() => undefined));
+    press("down");
+    expect(words()).not.toContain("Home to:");
+  });
+
+  it("says nothing of a channel whose holdings could not be read", async () => {
+    read.mockRejectedValue(new Error("synthetic"));
+    onColumn();
+    await rest(200);
+    expect(words().join()).not.toContain("of programmes");
+  });
+});

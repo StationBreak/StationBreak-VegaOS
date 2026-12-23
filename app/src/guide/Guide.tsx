@@ -48,6 +48,8 @@ import {
   tagLineOf,
   type ChannelIdentity,
 } from "./channelBox";
+import { holdingsLine, holdingsList, holdingsOfDay } from "./holdings";
+import type { ChannelHoldings } from "@stationbreak/core";
 import { trace } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
 import { pictureRect } from "../layout/pictureRect";
@@ -245,11 +247,16 @@ function layoutFor(width: number, insets: Insets, fontScale: number): Layout {
   };
 }
 
+// Fire `DWELL_MS`: how long the focus rests on a channel before its holdings are read.
+const HOLDINGS_DWELL_MS = 200;
+
 // The channel box (reference GuideChannelPanel, #777): the mark beside the number, band flag, name and tag line; then the tags, and what is
-// on now and next on the row. Sizes are Fire's dp and sp at two design pixels each. The hours and "Home to:" / "Mostly:" lines are not ported yet (#504).
+// on now and next on the row, then what the channel holds (`held`, #757). Sizes are Fire's dp and sp at two design pixels each. A box too
+// short for it all clips from the bottom, so "Home to:" goes first, as Fire's.
 function ChannelBox(props: {
   row: GuideRow;
   identity: ChannelIdentity | null;
+  held: ChannelHoldings | null;
   nowMs: number;
   words: GuideWords;
   initials: string;
@@ -257,7 +264,8 @@ function ChannelBox(props: {
 }) {
   const palette = useGuidePalette();
   const colors = useGuideColors();
-  const { row, identity, nowMs, words, initials, s } = props;
+  const { row, identity, held, nowMs, words, initials, s } = props;
+  const list = held === null ? null : holdingsList(held);
   const band = numberBandOf(row.channelNumber);
   const tagLine = identity === null ? null : tagLineOf(identity);
   const tags = identity === null ? [] : channelTagsOf(identity);
@@ -352,6 +360,33 @@ function ChannelBox(props: {
             {line.minutesLeft}
             {showNext ? ` \u00B7 ${line.next}` : ""}
           </Text>
+        </View>
+      )}
+      {held !== null && (
+        <View testID="channel-holdings" style={{ marginTop: s(12) }}>
+          <Text
+            numberOfLines={1}
+            style={{ fontSize: s(22), color: palette.dim }}
+          >
+            {holdingsLine(held)}
+          </Text>
+          {list !== null && (
+            <>
+              <Text style={{ fontSize: s(22), color: palette.dim }}>
+                {list.label}
+              </Text>
+              <Text
+                numberOfLines={2}
+                style={{
+                  fontSize: s(26),
+                  lineHeight: s(30),
+                  color: palette.text,
+                }}
+              >
+                {list.names}
+              </Text>
+            </>
+          )}
         </View>
       )}
     </>
@@ -671,6 +706,12 @@ export function Guide(props: GuideProps) {
     return out;
   }, [days, catalog]);
 
+  // What the focused channel holds, read once the focus has rested on it on the channel column (Fire `followHoldings`).
+  const [shownHeld, setShownHeld] = useState<{
+    readonly day: ChannelDay;
+    readonly held: ChannelHoldings | null;
+  } | null>(null);
+
   // Initials for the channels with no mark, unique within a band over the whole guide (the reference's assignInitials).
   const initials = useMemo(
     () =>
@@ -755,6 +796,30 @@ export function Guide(props: GuideProps) {
     },
     [onTune, onClose, onMenu, onAbout, lockedMenu],
   );
+
+  const boxDay = current.state.onChannel
+    ? days.find(
+        (d) =>
+          d.channel.id.value ===
+          current.model.rows[current.state.focus?.row ?? -1]?.channelId,
+      )
+    : undefined;
+  useEffect(() => {
+    if (boxDay === undefined) return undefined;
+    let live = true;
+    const timer = setTimeout(() => {
+      // Nothing held, whatever went wrong: the box shows the channel without it.
+      holdingsOfDay(boxDay, describe)
+        .catch(() => null)
+        .then((held) => {
+          if (live) setShownHeld({ day: boxDay, held });
+        });
+    }, HOLDINGS_DWELL_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [boxDay, describe]);
 
   // The next day is wanted once the guide's window (Fire's 6 h, from now or the viewport start, whichever is later) reaches
   // today's day end, whatever the focus or keys, and asked for once (#292).
@@ -987,6 +1052,11 @@ export function Guide(props: GuideProps) {
                 <ChannelBox
                   row={focusedRow}
                   identity={identities.get(focusedRow.channelId) ?? null}
+                  held={
+                    shownHeld !== null && shownHeld.day === boxDay
+                      ? shownHeld.held
+                      : null
+                  }
                   nowMs={nowMs}
                   words={words}
                   initials={initials.get(focusedRow.channelId) ?? ""}
