@@ -3258,6 +3258,18 @@ describe("LiveScreen", () => {
       expect(shown()).not.toContain("Seeking");
     });
 
+    it("a seek's arc goes when its picture is up, inside the strip's time", async () => {
+      const { pending } = await playing();
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(1500);
+      });
+      expect(shown()).toContain("Seeking");
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(shown()).not.toContain("Seeking");
+    });
+
     it("a player that fails for good takes the strip with it: no Paused over the card", async () => {
       await playing();
       press("playpause");

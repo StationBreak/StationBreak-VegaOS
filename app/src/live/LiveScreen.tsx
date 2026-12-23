@@ -3293,7 +3293,7 @@ export function LiveScreen(props: LiveScreenProps) {
           row={rowViewOf(transport.current?.behind === true, drawnBanner.row)}
         />
       )}
-      {/* Fire hides the strip whole, arc and all, when its time is up, and no card has one. */}
+      {/* Fire hides the strip whole, arc and all, when its time is up. A trouble or message card has none. */}
       {!guideOpen && status.kind !== "card" && (
         <TransportStrip
           line={transportLine}
