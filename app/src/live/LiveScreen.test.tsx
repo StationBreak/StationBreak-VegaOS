@@ -3724,6 +3724,53 @@ describe("LiveScreen", () => {
         expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
       });
 
+      it("a paused seek in the same player that times out is held, not tuned again", async () => {
+        const { pending } = await playing();
+        controller().seek.mockReturnValue(true);
+        press("playpause");
+        press("rewind");
+        await wait(5000);
+        act(() => controller().deps.onError("timeout"));
+        expect(shown()).toContain("Paused");
+        expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+        expect(pending).toHaveLength(1);
+      });
+
+      it("a step still pending when the player fails is folded into the place", async () => {
+        const { pending } = await playing();
+        press("playpause");
+        press("rewind");
+        act(() => controller().deps.onError("stream"));
+        press("playpause");
+        expect(pending[1].offsetMs).toBeLessThan(pending[0].offsetMs as number);
+      });
+
+      it("Play on it takes the strip down until the picture, with no Seeking arc", async () => {
+        const { pending } = await broken();
+        press("rewind");
+        await wait(5000);
+        press("playpause");
+        expect(shown()).not.toContain("Seeking");
+        expect(shown()).not.toContain("behind");
+        await act(async () => pending[1].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        await wait(1000);
+        expect(shown()).toContain("behind");
+      });
+
+      it("a paused tune with no picture whose stream fails is retried at live, and plays", async () => {
+        const { source, pending } = fakePlayback();
+        mount(source);
+        await act(async () => pending[0].answer(TARGET));
+        press("playpause");
+        act(() => controller().deps.onError("stream"));
+        expect(pending).toHaveLength(2);
+        await act(async () => pending[1].answer(TARGET));
+        const pauses = controller().pause.mock.calls.length;
+        act(() => controller().deps.onPlaying());
+        expect(controller().pause.mock.calls.length).toBe(pauses);
+      });
+
       it.each(["rejects", "finds nothing"])(
         "holds too when the fallback's describe %s",
         async (how) => {
@@ -3772,7 +3819,7 @@ describe("LiveScreen", () => {
         const { pending } = await broken();
         press("rewind");
         await wait(5000);
-        for (let i = 0; i < 5; i++) press("forward");
+        for (let i = 0; i < 5; i++) press("fastforward");
         await wait(5000);
         expect(pending).toHaveLength(1);
         expect(shown()).toContain("Paused");
@@ -4882,6 +4929,77 @@ describe("LiveScreen", () => {
       await wait(SLATE_HOLD_MS);
       expect(pending[pending.length - 1].id).not.toBe(pending[1].id);
       expect(pending.slice(3).map((p) => p.id)).not.toContain("a");
+    });
+
+    it("Go to live on a stand-in seeks its picture, with nothing described (#771)", async () => {
+      const { pending } = open(10);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      controller().seek.mockReturnValue(true);
+      press("playpause");
+      await wait(MIN);
+      press("playpause");
+      press("select");
+      controller().seek.mockClear();
+      press("select");
+      expect(controller().seek).toHaveBeenCalledTimes(1);
+      expect(pending).toHaveLength(2);
+      // The piece's live place: where it was joined, and the minute gone by since.
+      expect(controller().seek.mock.calls[0][0]).toBeGreaterThanOrEqual(
+        (pending[1].offsetMs ?? 0) + MIN,
+      );
+    });
+
+    it("Play on a held place at the block's cut tunes what is on now (#776)", async () => {
+      const { pending } = open(59.9);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      press("playpause");
+      act(() => controller().deps.onError("stream"));
+      await wait(MIN);
+      press("fastforward");
+      await wait(5000);
+      press("playpause");
+      expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
+    });
+
+    it("Go to live on a stand-in that cannot be sought tunes the piece anew (#771)", async () => {
+      const { pending } = open(10, AB, pool30);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      press("playpause");
+      await wait(MIN);
+      press("playpause");
+      press("select");
+      press("select");
+      expect(pending).toHaveLength(3);
+      expect(pending[2].id).toBe(pending[1].id);
+    });
+
+    it("Go to live on a stand-in whose piece is over tunes the next pick (#771)", async () => {
+      const { pending } = open(10, AB, pool30);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      controller().seek.mockReturnValue(true);
+      press("playpause");
+      await wait(MIN);
+      press("playpause");
+      controller().seek.mockClear();
+      press("select");
+      press("playpause");
+      // The clock alone moves past the piece, so the row stays up.
+      jest.setSystemTime(Date.now() + 25 * MIN);
+      press("select");
+      expect(controller().seek).not.toHaveBeenCalled();
+      expect(pending).toHaveLength(3);
+      expect(pending[2].id).not.toBe(pending[1].id);
+      expect(pending[2].id).not.toBe("a");
     });
 
     it("a failed stand-in goes into the exclude set; two failures hold the ident until the block ends", async () => {
