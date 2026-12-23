@@ -3513,27 +3513,9 @@ describe("LiveScreen", () => {
       expect(shown()).not.toContain("Seeking");
     });
 
-    it("a paused player that fails keeps Paused with no card; a step tunes nothing and Play tunes the place (Fire heldBroken)", async () => {
-      const { pending } = await playing();
-      press("playpause");
-      act(() => controller().deps.onError("stream"));
-      expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
-      expect(shown()).toContain("Paused");
-      const described = pending.length;
-      press("rewind");
-      act(() => {
-        jest.advanceTimersByTime(1500);
-      });
-      expect(pending).toHaveLength(described);
-      expect(shown()).toContain("Paused,");
-      const resumes = controller().resume.mock.calls.length;
-      press("playpause");
-      expect(pending).toHaveLength(described + 1);
-      expect(controller().resume.mock.calls.length).toBe(resumes);
-    });
-
     it("a player that fails for good takes the strip with it: no Paused over the card", async () => {
       await playing();
+      press("playpause");
       act(() => controller().deps.onError("timeout"));
       expect(shown()).toContain("TECHNICAL DIFFICULTIES");
       expect(shown()).not.toContain("Paused");

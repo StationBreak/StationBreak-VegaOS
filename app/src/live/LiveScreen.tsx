@@ -645,8 +645,6 @@ export function LiveScreen(props: LiveScreenProps) {
   const onAirNow = useRef<ProgramAir | null>(null);
   // The block whose one retry was taken (Fire's BlockRetries: one per block, whatever came of it), as "channel:blockStart".
   const retried = useRef<string | null>(null);
-  // The tune whose player failed while paused; it holds with nothing playing until any other tune replaces it.
-  const heldBroken = useRef(-1);
   // Retunes the block that failed, once; set below where the schedule is in reach. False: no retry (taken, or the block is over).
   const retryRef = useRef<() => boolean>(() => false);
   // Describes the neighbour channels ahead of a flip (the source's look-ahead); set below, where the days are in reach.
@@ -758,19 +756,6 @@ export function LiveScreen(props: LiveScreenProps) {
           return;
         // A switch's new choice that did not play: the previous one is tuned again, not the block retried (Fire `retuneTo`).
         if (retreatRef.current(tuneToken.current)) return;
-        // A paused play that fails shows no card and is not retuned (Fire `heldBroken`): the strip keeps "Paused", a step moves the
-        // place, and Play tunes it, as the block's one retry.
-        const broken = onAirNow.current;
-        if (transport.current?.paused === true && broken !== null) {
-          heldBroken.current = tuneToken.current;
-          pendingSeek.current = null;
-          bannerAtPlay.current = null;
-          reporting.current?.failed();
-          controller.current?.stop();
-          latest.current.playback.release?.();
-          setStatus({ kind: "playing" });
-          return;
-        }
         // One retry for a failed play, from the clock and under the snow; none after a timeout (it would only cost another
         // 20 s), none once the block's retry is taken (Fire's Sitting: `!retries.take() || outcome.timedOut`).
         if (kind !== "timeout" && retryRef.current()) return;
@@ -1684,34 +1669,13 @@ export function LiveScreen(props: LiveScreenProps) {
             reporting.current?.paused(controller.current?.positionMs() ?? null);
             controller.current?.pause();
             break;
-          case "resume": {
+          case "resume":
             reporting.current?.unpaused();
-            const air = onAirNow.current;
-            const t = transport.current;
-            if (
-              heldBroken.current !== tuneToken.current ||
-              air === null ||
-              t === null
-            ) {
-              controller.current?.resume();
-              break;
-            }
-            // The broken play's place, tuned now that the viewer asks.
-            retried.current = `${air.channel}:${air.blockStartMs}`;
-            const toMs = t.mediaAt(vnow(), null);
-            const token = ++tuneToken.current;
-            pendingSeek.current = toMs;
-            startAt(air, toMs, token);
+            controller.current?.resume();
             break;
-          }
           case "seek": {
             const air = onAirNow.current;
-            // A step on a broken paused play moves the place only: nothing is tuned until Play.
-            if (
-              air === null ||
-              (!anew && heldBroken.current === tuneToken.current)
-            )
-              break;
+            if (air === null) break;
             // In the same player where its stream is this item's and playing (Fire `play.control.seekTo`): no stand-by card, and
             // a paused picture stays paused. Read before the player moves, for the ledger.
             const was = attempt.current;
