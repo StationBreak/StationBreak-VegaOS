@@ -2085,10 +2085,17 @@ export function LiveScreen(props: LiveScreenProps) {
     }
     // Debug builds only: a copy that failed, replaced once by a forced transcode of the same version at the same place.
     trace("play:fallback");
+    // A paused viewer's replacement is held where the picture was paused, not where the stream was last asked from.
+    // Read before the engine goes.
+    const t = transport.current;
+    const from =
+      t?.paused === true
+        ? t.mediaAt(vnow(), controller.current?.positionMs() ?? null)
+        : was.offsetMs;
     // The abandoned encode is stopped by the source's next describe, before its request (`PlaybackSource.describe`). The
     // player stays: its engine is torn down now, while the next stream is asked for, and the new stream plays on it.
     controller.current?.dropEngine();
-    startAt(was.air, was.offsetMs, was.token, decision);
+    startAt(was.air, from, was.token, decision);
     return true;
   };
 

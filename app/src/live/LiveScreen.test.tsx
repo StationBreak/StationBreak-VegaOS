@@ -7052,12 +7052,17 @@ describe("LiveScreen", () => {
       } as unknown as PlaybackTarget;
       await act(async () => pending[0].answer(copy));
       act(() => controller().deps.onPlaying());
+      // Paused well after the tune: the replacement starts there, not at the tune's offset.
+      controller().positionMs.mockReturnValue(1_234_000);
       press("playpause");
+      const paused = jest.spyOn(LiveReporting.prototype, "paused");
       await act(async () => controller().deps.onError("player"));
+      expect(pending[1].offsetMs).toBe(1_234_000);
       await act(async () => pending[1].answer(TARGET));
       const pauses = controller().pause.mock.calls.length;
       act(() => controller().deps.onPlaying());
       expect(controller().pause).toHaveBeenCalledTimes(pauses + 1);
+      expect(paused).toHaveBeenLastCalledWith(1_234_000);
     });
 
     it("a fallback after a seek in place starts where the viewer now is (#486)", async () => {
@@ -8419,7 +8424,7 @@ describe("LiveScreen", () => {
       expect(buttons()[0].focused).toBe(true);
     });
 
-    it("Select on Live goes back to the schedule's place: the block is tuned again, and the viewer is live", async () => {
+    it("Select on Live with a picture that cannot seek tunes the block again, and the viewer is live", async () => {
       const { pending } = await open(false, true);
       const before = pending.length;
       press("select");
@@ -8451,6 +8456,19 @@ describe("LiveScreen", () => {
       expect(toMs).toBeGreaterThanOrEqual(
         (behind.offsetMs ?? 0) + Date.now() - askedAt + 10_000,
       );
+    });
+
+    it("Select on Live once another block is on tunes it: nothing is sought (#735)", async () => {
+      const { pending } = await open(false, true);
+      controller().seek.mockClear();
+      controller().seek.mockReturnValue(true);
+      press("select");
+      // Past this block's end. The clock alone moves, so the row stays up and no block timer runs.
+      jest.setSystemTime(Date.now() + 2 * 60 * 60_000);
+      const before = pending.length;
+      press("select");
+      expect(controller().seek).not.toHaveBeenCalled();
+      expect(pending).toHaveLength(before + 1);
     });
 
     it("Select on Live on a paused picture seeks it and plays (#735)", async () => {
