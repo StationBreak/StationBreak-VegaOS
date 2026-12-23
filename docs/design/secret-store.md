@@ -688,7 +688,7 @@ secret is involved).
 
 ## Keys in the device store (plain `DEVICE_STORE`)
 
-Pinned by `noStorage.test.ts` and `noCustomChannels.test.ts`; a new key is a deliberate change.
+Pinned by `noStorage.test.ts` and `storagePins.test.ts`; a new key is a deliberate change.
 
 | Key                          | Holds                                                                                                                    | Secret?                            |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |

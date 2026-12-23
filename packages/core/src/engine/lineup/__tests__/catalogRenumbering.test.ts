@@ -546,6 +546,19 @@ describe("CatalogRenumbering through the planner", () => {
     }
   });
 
+  // #748: every lineup this app has stored was first planned at catalog 32 or later, so the move's two gaps for a kid custom
+  // channel made before catalog 8 cannot be reached.
+  it("a first plan is at catalog 8 or later even with collections unsynced", () => {
+    const first = planOf(
+      null,
+      libraryOf(new Map([["tots", 30]]), { collectionsSynced: false }),
+      StarterCatalog,
+    );
+    expect(first.catalogVersion).toBeGreaterThanOrEqual(
+      StarterCatalog.YOUNG_BANDS_VERSION,
+    );
+  });
+
   // Opus review of PR 5a: a catalog that waits for the collection pass renumbers later, and the floor work must not touch an old
   // kids custom channel (a custom at 34 to 99 of a lineup from before catalog 8) in the meantime: with no ceiling at 50 it is
   // below its Adult floor, so it would be moved to 600 for good (never again in 1 to 33, and out of reach of the old-kids move).

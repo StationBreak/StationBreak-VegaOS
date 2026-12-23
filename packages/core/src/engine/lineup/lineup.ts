@@ -463,10 +463,34 @@ export const LineupIds = {
 
 /**
  * A channel the viewer made: a custom source, a retired starter turned custom included (Fire `isTheViewers` in
- * `LineupService.kt`), or a `custom:` channel this app cannot read. Fire also counts an unreadable one by its stored kind.
+ * `LineupService.kt`), a `custom:` channel, or one this app cannot read whose stored kind says custom.
  */
 export function isViewerMade(channel: LineupChannel): boolean {
-  return channel.source.kind === "custom" || LineupIds.isCustom(channel.id);
+  const source = channel.source;
+  return (
+    source.kind === "custom" ||
+    LineupIds.isCustom(channel.id) ||
+    (source.kind === "unusable" && kindOf(source.rawJson) === "custom")
+  );
+}
+
+/** The "kind" a stored channel's raw JSON names, or null when it names none. */
+export function kindOf(rawJson: string): string | null {
+  try {
+    const value: unknown = JSON.parse(rawJson);
+    const kind = (value as { kind?: unknown } | null)?.kind;
+    return typeof kind === "string" ? kind : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A readable custom channel with a `custom:` ID (Fire `isViewerCustom`): narrower than `isViewerMade`, so neither a
+ * retired starter kept as custom nor an unreadable one counts.
+ */
+export function isViewerCustom(channel: LineupChannel): boolean {
+  return channel.source.kind === "custom" && LineupIds.isCustom(channel.id);
 }
 
 /** How many channels the viewer made. */

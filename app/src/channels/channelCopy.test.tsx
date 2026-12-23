@@ -1,0 +1,353 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+// "Copy to customise" (#90), from the row's action to the stored copy. Synthetic data: the recipes are picked by band and
+// flag, never by name, over made-up server and user IDs and no library.
+
+import React from "react";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import {
+  createLineup,
+  createLineupChannel,
+  LineupIds,
+  starterSource,
+} from "@stationbreak/core/src/engine/lineup/lineup";
+import { LineupEdits } from "@stationbreak/core/src/engine/lineup/lineupEdits";
+import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
+import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
+import { canonicalId } from "@stationbreak/core/src/model/types";
+import {
+  NO_LIBRARY,
+  NO_NAMES,
+} from "@stationbreak/core/src/testing/catalogFixtures";
+import type { Lineup, LineupEdit } from "@stationbreak/core";
+import type { LineupResult } from "../data/lineupSource";
+import {
+  copyPlan,
+  copyRandom,
+  copyRefusalText,
+  draftCopy,
+} from "./channelCopy";
+import {
+  actionsOf,
+  channelsKey,
+  openChannels,
+  panelChoices,
+  rowsOf,
+  type ChannelsContext,
+} from "./channelsModel";
+import { ChannelsRoute } from "./ChannelsRoute";
+
+jest.mock("../kids/pbkdfPort", () => ({
+  findPbkdfPort: () => ({
+    randomBytes: async (n: number) => new Uint8Array(n).fill(0xab),
+  }),
+}));
+
+let mockList: {
+  onCopy: (id: string) => void;
+  onClose: () => void;
+  onHousehold: (on: boolean) => void;
+  onWatch: (id: string) => void;
+  ctx: ChannelsContext;
+  focus: string | null;
+} | null = null;
+jest.mock("./ChannelsScreen", () => ({
+  ChannelsScreen: (props: typeof mockList) => {
+    mockList = props;
+    return null;
+  },
+}));
+let mockNaming: {
+  name: string;
+  number: number | null;
+  problem: string | null;
+  onSave: (name: string) => void;
+  onBack: () => void;
+} | null = null;
+jest.mock("./CopyChannelScreen", () => ({
+  CopyChannelScreen: (props: typeof mockNaming) => {
+    mockNaming = props;
+    return null;
+  },
+}));
+const mockReplanned = jest.fn((): Promise<unknown> =>
+  Promise.resolve("planned"),
+);
+jest.mock("./replanned", () => ({
+  numberOfChannel: () => 700,
+  replanned: () => mockReplanned(),
+}));
+
+const SERVER = canonicalId("0".repeat(32));
+const recipe = StarterCatalog.recipes.find((r) => !r.optIn)!;
+const ID = LineupIds.starter(recipe.key);
+const LINEUP: Lineup = createLineup({
+  serverId: SERVER,
+  userId: canonicalId("1".repeat(32)),
+  catalogVersion: 3,
+  utcOffsetMinutes: 0,
+  finalised: true,
+  channels: [
+    createLineupChannel({
+      id: ID,
+      defaultNumber: recipe.number,
+      numberOverride: null,
+      nameOverride: null,
+      state: "on",
+      source: starterSource({
+        recipeKey: recipe.key,
+        edited: false,
+        rules: RecipeResolver.resolve(recipe, SERVER, 0, NO_NAMES, NO_LIBRARY),
+      }),
+      onSinceMs: 0n,
+      chosenByViewer: false,
+      shelfReason: null,
+    }),
+  ],
+});
+const CTX: ChannelsContext = {
+  lineup: LINEUP,
+  hidden: new Map(),
+  nowMs: 1n,
+  boundaryMs: 2n,
+  canCopy: true,
+};
+const RANDOM = { newId: "a".repeat(32), seed: 5n };
+
+const apply = (edit: LineupEdit): Lineup => {
+  const out = LineupEdits.apply(LINEUP, edit, 1n, 2n);
+  if (out.kind !== "applied") throw new Error(`refused: ${out.kind}`);
+  return out.lineup;
+};
+
+describe("Copy to customise", () => {
+  it("is offered for a built-in only where a copy can be saved", () => {
+    const [row] = rowsOf(LINEUP, CTX);
+    expect(actionsOf(row, true)).toContain("copy");
+    expect(actionsOf(row)).not.toContain("copy");
+    expect(actionsOf({ ...row, starter: false }, true)).not.toContain("copy");
+  });
+
+  it("asks the screen's owner to copy the channel", () => {
+    let screen = channelsKey(openChannels(CTX, []), "OK", CTX).screen;
+    for (let i = panelChoices(screen).indexOf("copy"); i > 0; i--) {
+      screen = channelsKey(screen, "down", CTX).screen;
+    }
+    expect(channelsKey(screen, "OK", CTX).effects).toEqual([
+      { kind: "copy", channelId: ID.value },
+    ]);
+  });
+
+  it("makes a custom channel named as Fire names it, listed as Custom", () => {
+    const copy = draftCopy(LINEUP, ID, RANDOM)!;
+    expect(copy.draft.name).toMatch(/ \(copy\)$/);
+    expect(copy.draft.seed).toBe(5n);
+    const plan = copyPlan(LINEUP, copy, "Mine");
+    if (plan.kind !== "edit") throw new Error(plan.reason.kind);
+    const lineup = apply(plan.edit);
+    const row = rowsOf(lineup, { ...CTX, lineup }).find(
+      (r) => r.id === plan.id.value,
+    )!;
+    expect(row.name).toBe("Mine");
+    expect(row.labels).toContain("Custom");
+    expect(row.number).toBe(copy.draft.number);
+  });
+
+  it("refuses an empty name", () => {
+    const copy = draftCopy(LINEUP, ID, RANDOM)!;
+    expect(copyPlan(LINEUP, copy, "  ").kind).toBe("refused");
+  });
+
+  it("says why an adult one, or one past the free five, is not copied", () => {
+    expect(copyRefusalText(LINEUP, false)).toBeNull();
+    expect(copyRefusalText(LINEUP, true)).toContain("Adult content");
+    let lineup = LINEUP;
+    for (let i = 0; i < 5; i++) {
+      const copy = draftCopy(lineup, ID, {
+        newId: `${i}`.repeat(32),
+        seed: 1n,
+      })!;
+      const plan = copyPlan(lineup, copy, "Mine");
+      if (plan.kind !== "edit") throw new Error(plan.reason.kind);
+      const out = LineupEdits.apply(lineup, plan.edit, 1n, 2n);
+      if (out.kind !== "applied") throw new Error(out.kind);
+      lineup = out.lineup;
+    }
+    expect(copyRefusalText(lineup, false)).toContain("5 custom channels");
+  });
+
+  it("refuses the adult built-in itself without Pro, at the key press and in the builder", () => {
+    const adult = StarterCatalog.recipes.find((r) => r.key === "after-hours")!;
+    const id = LineupIds.starter(adult.key);
+    const channel = createLineupChannel({
+      id,
+      defaultNumber: adult.number,
+      numberOverride: null,
+      nameOverride: null,
+      state: "shelf",
+      source: starterSource({
+        recipeKey: adult.key,
+        edited: false,
+        rules: RecipeResolver.resolve(adult, SERVER, 0, NO_NAMES, NO_LIBRARY),
+      }),
+      onSinceMs: 0n,
+      chosenByViewer: false,
+      shelfReason: "optIn",
+    });
+    const lineup = createLineup({ ...LINEUP, channels: [channel] });
+    const ctx = { ...CTX, lineup };
+    let screen = channelsKey(openChannels(ctx, []), "OK", ctx).screen;
+    for (let i = panelChoices(screen).indexOf("copy"); i > 0; i--) {
+      screen = channelsKey(screen, "down", ctx).screen;
+    }
+    const pressed = channelsKey(screen, "OK", ctx);
+    expect(pressed.effects).toEqual([]);
+    expect(pressed.screen.message).toContain("Adult content");
+    expect(draftCopy(lineup, id, RANDOM)).toBeNull();
+  });
+
+  it("takes its ID and seed from the platform's random bytes", async () => {
+    await expect(copyRandom()).resolves.toEqual({
+      newId: "ab".repeat(16),
+      seed: BigInt.asIntN(64, BigInt(`0x${"ab".repeat(8)}`)),
+    });
+  });
+});
+
+describe("ChannelsRoute copying", () => {
+  let tree: ReactTestRenderer | null = null;
+  afterEach(() => act(() => tree?.unmount()));
+  const settle = () => act(async () => undefined);
+
+  async function openRoute(
+    edit: jest.Mock,
+    onDone = jest.fn(),
+    about?: string,
+    copy = true,
+  ) {
+    mockList = null;
+    mockNaming = null;
+    const run = {
+      lineup: LINEUP,
+      days: [],
+      boundaryMs: 2n,
+      edit,
+    } as unknown as LineupResult;
+    await act(async () => {
+      tree = create(
+        <ChannelsRoute
+          run={run}
+          store={null}
+          mustStore={true}
+          onDone={onDone}
+          about={about}
+        />,
+      );
+    });
+    if (copy) await act(async () => mockList!.onCopy(ID.value));
+    await settle();
+  }
+
+  it("saves the copy once on Save and watch, however often pressed, and watches it", async () => {
+    const edit = jest.fn((e: LineupEdit) =>
+      Promise.resolve({ kind: "saved", lineup: apply(e) }),
+    );
+    const onDone = jest.fn();
+    await openRoute(edit, onDone);
+    await act(async () => {
+      mockNaming!.onSave("Mine");
+      mockNaming!.onSave("Mine");
+    });
+    await settle();
+    expect(edit).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith("planned", 700);
+  });
+
+  it("says why a name is refused, and that a good one is saving", async () => {
+    const edit = jest.fn(() => Promise.resolve({ kind: "failed" }));
+    await openRoute(edit);
+    await act(async () => mockNaming!.onSave(" "));
+    expect(mockNaming!.problem).toBe("Give the channel a name.");
+    await act(async () => mockNaming!.onSave("x".repeat(101)));
+    expect(mockNaming!.problem).toBe("That name is too long.");
+    let answer: (outcome: { kind: string }) => void = () => undefined;
+    edit.mockImplementation(
+      () => new Promise<{ kind: string }>((resolve) => (answer = resolve)),
+    );
+    await act(async () => mockNaming!.onSave("Mine"));
+    expect(mockNaming!.problem).toBe("Saving…");
+    await act(async () => answer({ kind: "failed" }));
+  });
+
+  it("offers no copy from the guide's About sheet", async () => {
+    await openRoute(jest.fn(), jest.fn(), ID.value, false);
+    expect(mockList!.ctx.canCopy).toBe(false);
+  });
+
+  it("still closes after the save when an earlier replan was rejected under the name step", async () => {
+    let reject: (error: Error) => void = () => undefined;
+    mockReplanned.mockImplementationOnce(
+      () => new Promise((_resolve, no) => (reject = no)),
+    );
+    const edit = jest.fn((e: LineupEdit) =>
+      Promise.resolve({ kind: "saved", lineup: apply(e) }),
+    );
+    const onDone = jest.fn();
+    await openRoute(edit, onDone, undefined, false);
+    // The switch alone, then Watch: the close waits for this replan while a copy is opened.
+    await act(async () => {
+      mockList!.onHousehold(true);
+      mockList!.onWatch(ID.value);
+      mockList!.onClose();
+    });
+    await act(async () => mockList!.onCopy(ID.value));
+    await settle();
+    await act(async () => reject(new Error("synthetic")));
+    await act(async () => mockNaming!.onSave("Mine"));
+    await settle();
+    expect(onDone).toHaveBeenCalledWith("planned", 700);
+  });
+
+  it("does not leave the name step while it saves", async () => {
+    let answer: (outcome: { kind: string }) => void = () => undefined;
+    const edit = jest.fn(
+      () => new Promise<{ kind: string }>((resolve) => (answer = resolve)),
+    );
+    await openRoute(edit);
+    await act(async () => mockNaming!.onSave("Mine"));
+    mockList = null;
+    await act(async () => mockNaming!.onBack());
+    expect(mockList).toBeNull();
+    // The queue of edits is the module's: left open, it would hold up every later test.
+    await act(async () => answer({ kind: "failed" }));
+  });
+
+  it("drops a copy the viewer has moved on from before it was ready", async () => {
+    await openRoute(jest.fn());
+    await act(async () => mockNaming!.onBack());
+    mockNaming = null;
+    await act(async () => {
+      mockList!.onCopy(ID.value);
+      mockList!.onClose();
+    });
+    await settle();
+    expect(mockNaming).toBeNull();
+  });
+
+  it("goes back to the row it was asked from, saving nothing", async () => {
+    const edit = jest.fn();
+    await openRoute(edit);
+    mockList = null;
+    await act(async () => mockNaming!.onBack());
+    expect(mockList!.focus).toBe(ID.value);
+    expect(edit).not.toHaveBeenCalled();
+  });
+
+  it("stays on the name step and says a save that failed", async () => {
+    const edit = jest.fn(() => Promise.resolve({ kind: "failed" }));
+    await openRoute(edit);
+    await act(async () => mockNaming!.onSave("Mine"));
+    await settle();
+    expect(mockNaming!.problem).toBe("Couldn't save the channel. Try again.");
+  });
+});

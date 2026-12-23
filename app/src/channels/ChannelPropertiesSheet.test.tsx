@@ -57,6 +57,7 @@ const row = (over: Partial<ChannelRow>): ChannelRow => ({
   kid: false,
   labels: "",
   optIn: false,
+  starter: false,
   reason: null,
   shelfReason: null,
   hasOverride: false,

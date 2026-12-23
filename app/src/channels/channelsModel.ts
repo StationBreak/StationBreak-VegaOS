@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { channelId } from "@stationbreak/core";
+import { channelId, isOptIn, isViewerCustom } from "@stationbreak/core";
+import { PRO_ENTITLED, proLockedIds } from "../kids/proGate";
 import {
   channelNumber,
   type Lineup,
@@ -21,6 +22,7 @@ import { displayName } from "@stationbreak/core";
 import { BAND_NUMBERS, bandOf } from "@stationbreak/core";
 import { StarterCatalog } from "@stationbreak/core";
 import { choicesAfter, type ViewerChoices } from "./viewerChoices";
+import { copyRefusalText } from "./channelCopy";
 import { markKeyOfChannel } from "../marks/markKey";
 
 // The Channels screen's model (spec 21, channel management): the rows the screen lists, the actions a row offers, the
@@ -60,6 +62,8 @@ export interface ChannelRow {
   /** Fire's `labelsOf`: "(Tots, Custom)" after the name, "" when there is nothing to say. */
   readonly labels: string;
   readonly optIn: boolean;
+  /** A built-in, which can be copied into a channel of the viewer's own. */
+  readonly starter: boolean;
   /** The hidden reason code of an "on" row with nothing to air; null otherwise. */
   readonly reason: string | null;
   readonly shelfReason: ShelfReason | null;
@@ -106,6 +110,7 @@ export type Effect =
   | { readonly kind: "scrollSheet"; readonly down: boolean }
   | { readonly kind: "close" }
   | { readonly kind: "reset" }
+  | { readonly kind: "copy"; readonly channelId: string }
   /** The "Use my collections" switch was turned to `on` (Fire `HouseholdLine`): the caller stores it and plans with it. */
   | { readonly kind: "household"; readonly on: boolean };
 
@@ -147,6 +152,8 @@ export interface ChannelsScreen {
   readonly changed: boolean;
   /** Nothing may be changed (Fire's `LineupAccess.ReadOnly`): the actions that reshape are not offered. */
   readonly readOnly: boolean;
+  /** `ctx.canCopy`. */
+  readonly canCopy: boolean;
 }
 
 /** Everything the screen is given. Every time comes from here; the model holds no clock. */
@@ -160,6 +167,8 @@ export interface ChannelsContext {
   readonly nowMs: bigint;
   /** The next broadcast day's start, which the edits that change the on-set need. */
   readonly boundaryMs: bigint;
+  /** True where a copy can be saved (a stored lineup). */
+  readonly canCopy?: boolean;
 }
 
 /** The keys the screen reads. Any other key is the caller's business. */
@@ -172,6 +181,7 @@ export type ChannelAction =
   | "switchOff"
   | "changeNumber"
   | "defaultNumber"
+  | "copy"
   | "about";
 
 /** A choice in a panel: a row's action, or the pair every question offers. */
@@ -192,24 +202,16 @@ function groupRank(group: ChannelGroup): number {
   return 1;
 }
 
-/**
- * Whether the channel needs the viewer's consent to be switched on: the same rule as the core's `isOptIn` (spec 21),
- * which the consent gate itself applies. Only a starter is ever opt-in; a leftovers source carries a recipe key of its
- * own, and borrows no consent with it.
- */
-function optInOf(channel: LineupChannel): boolean {
-  const source = channel.source;
-  if (source.kind !== "starter") return false;
-  return StarterCatalog.recipe(source.recipeKey)?.optIn ?? false;
-}
-
-/** Fire `labelsOf` (channels_label_*): Tots for a kids channel, then the kind when it is not a starter. "Custom" is left out: the app holds no custom channel until the builder (#90). */
+/** Fire `labelsOf` (channels_label_*): Tots for a kids channel, then the kind when it is not a starter. */
 function labelsOf(channel: LineupChannel): string {
   const parts: string[] = [];
   if (isKidChannel(channel)) parts.push("Tots");
   switch (channel.source.kind) {
     case "leftovers":
       parts.push("Everything else");
+      break;
+    case "custom":
+      parts.push("Custom");
       break;
     case "unusable":
       parts.push("Can't be read");
@@ -239,7 +241,8 @@ function rowOf(channel: LineupChannel, ctx: ChannelsContext): ChannelRow {
     group,
     kid: isKidChannel(channel),
     labels: labelsOf(channel),
-    optIn: optInOf(channel),
+    optIn: isOptIn(channel, StarterCatalog),
+    starter: channel.source.kind === "starter",
     reason: group === "on" ? (ctx.hidden.get(id) ?? null) : null,
     shelfReason: group === "off" ? null : channel.shelfReason,
     hasOverride:
@@ -255,10 +258,14 @@ function sortKeyOf(row: ChannelRow): number {
 
 /**
  * The rows of `lineup`: every channel, in its group, each group by number with a numberless channel last, and any two
- * that tie in the order the lineup holds them.
+ * that tie in the order the lineup holds them. Without Pro, the custom channels past the free number are kept in the
+ * lineup and not listed (Fire `ProLock.kt`).
  */
 export function rowsOf(lineup: Lineup, ctx: ChannelsContext): ChannelRow[] {
-  const rows = lineup.channels.map((channel) => rowOf(channel, ctx));
+  const locked = proLockedIds(lineup);
+  const rows = lineup.channels
+    .filter((channel) => !locked.has(channel.id.value))
+    .map((channel) => rowOf(channel, ctx));
   const keyed = rows.map((row, at) => ({ row, at, key: sortKeyOf(row) }));
   keyed.sort((a, b) => a.key - b.key || a.at - b.at);
   return keyed.map((entry) => entry.row);
@@ -297,7 +304,7 @@ function nameOf(screen: ChannelsScreen, id: string): string {
  * What the actions panel of `row` offers, in order. A channel that is on offers Watch only when it has something to
  * air; the way back to the default number is offered only once the viewer has given one.
  */
-export function actionsOf(row: ChannelRow): ChannelAction[] {
+export function actionsOf(row: ChannelRow, canCopy = false): ChannelAction[] {
   const actions: ChannelAction[] = [];
   if (row.group === "on") {
     if (row.reason === null) actions.push("watch");
@@ -305,6 +312,7 @@ export function actionsOf(row: ChannelRow): ChannelAction[] {
   } else {
     actions.push("switchOn");
   }
+  if (canCopy && row.starter) actions.push("copy");
   actions.push("changeNumber");
   if (row.hasOverride) actions.push("defaultNumber");
   actions.push("about");
@@ -425,6 +433,8 @@ export function choiceText(name: string): string {
       return "Change number";
     case "defaultNumber":
       return "Default number";
+    case "copy":
+      return "Copy to customise";
     case "about":
       return "About this channel";
     case "cancel":
@@ -567,6 +577,8 @@ function refusalText(refusal: EditRefusal): string {
       return rangeText();
     case "belowBand":
       return needsText(refusal.needs);
+    case "numberTaken":
+      return "That number is taken.";
     default:
       return failedText();
   }
@@ -659,16 +671,19 @@ export function openChannels(
   choices: ViewerChoices,
   readOnly = false,
   about: string | null = null,
+  /** The row to start on, when the sheet is not asked for. */
+  focus: string | null = null,
 ): ChannelsScreen {
   const rows = rowsOf(ctx.lineup, ctx);
   const first = rows[0];
   const opened = about === null ? null : rowById(rows, about);
+  const started = focus === null ? null : rowById(rows, focus);
   return {
     lineup: ctx.lineup,
     rows,
     rowIndex: rowIndexOf(rows),
     choices,
-    focus: opened?.id ?? first?.id ?? "reset",
+    focus: opened?.id ?? started?.id ?? first?.id ?? "reset",
     household: ctx.lineup.useMyCollections,
     panel: null,
     about: opened?.id ?? null,
@@ -679,13 +694,14 @@ export function openChannels(
     confirmingReset: false,
     changed: false,
     readOnly,
+    canCopy: ctx.canCopy === true,
   };
 }
 
 // The actions of row `id` that may be taken now: a read-only screen offers only those that change nothing.
 function offered(screen: ChannelsScreen, id: string): ChannelAction[] {
   const row = rowById(screen.rows, id);
-  const all = row === null ? [] : actionsOf(row);
+  const all = row === null ? [] : actionsOf(row, screen.canCopy);
   return screen.readOnly
     ? all.filter((a) => a === "watch" || a === "about")
     : all;
@@ -899,6 +915,15 @@ function choiceKey(
       { kind: "close" },
     ]);
   }
+  if (name === "copy") {
+    const refusal = copyRefusalText(
+      screen.lineup,
+      rowById(screen.rows, id)?.optIn === true,
+    );
+    const next = { ...screen, panel: null, choice: 0, picker: null };
+    if (refusal !== null) return unchanged({ ...next, message: refusal });
+    return unchanged(next, [{ kind: "copy", channelId: id }]);
+  }
   if (name === "switchOn") {
     return applyEdit(
       screen,
@@ -1042,6 +1067,16 @@ function applyEdit(
 }
 
 /**
+ * Whether a swap is offered for the number the channel `holder` has (Fire `swapOffered`): without Pro only a custom
+ * channel the viewer made swaps, so a number any other holds, or one that is not listed, is just taken.
+ */
+function swapOffered(screen: ChannelsScreen, holder: string): boolean {
+  if (rowById(screen.rows, holder) === null) return false;
+  const channel = channelOf(screen.lineup, holder);
+  return PRO_ENTITLED || (channel !== null && isViewerCustom(channel));
+}
+
+/**
  * A refused edit: the consent question, the swap question, or the copy for why nothing changed. A refusal changes
  * nothing else and has no effects.
  */
@@ -1059,7 +1094,10 @@ function refused(
       picker: null,
     });
   }
-  if (refusal.kind === "numberTaken") {
+  if (
+    refusal.kind === "numberTaken" &&
+    swapOffered(screen, refusal.holder.value)
+  ) {
     const holder = refusal.holder.value;
     const toDefault = edit.kind === "clearNumber";
     let number: number | null = null;
@@ -1080,6 +1118,10 @@ function refused(
     panel: null,
     choice: 0,
     picker: null,
-    message: refusalText(refusal),
+    // Fire asks for another number after a typed one; only "Default number" says it shorter.
+    message:
+      refusal.kind === "numberTaken" && edit.kind === "setNumber"
+        ? "That number is taken. Choose another."
+        : refusalText(refusal),
   });
 }

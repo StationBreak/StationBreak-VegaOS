@@ -18,22 +18,12 @@ const path = jest.requireActual<{
   relative(from: string, to: string): string;
 }>("path");
 
-// Guard for issue #222. The app never creates a custom channel, so nothing it stores can sit in the number range that was the
-// Kids band before catalog 8 (34 to 99). CatalogRenumbering (the reference's move of installed lineups onto the young-band
-// numbers; the old Kids band 1 to 99 is Kids, Family and Teen now) is ported
-// (packages/core/src/engine/lineup/catalogRenumbering.ts, run by the planner's refresh). Creating a custom channel is still
-// not allowed: it needs the custom channel builder (#90). Storing the planned lineup is allowed since #463 (owner decision
-// #232: stored as Fire does, with the viewer's marks), in ONE file, `lineup/lineupFileStore.ts`, under ONE key family,
-// `stationbreak.lineup.v1.`. This test fails the moment the app starts to create a custom channel or to store anything
-// somewhere else, so that is not done by accident; the PR that does it lifts the matching check on purpose.
-//
-// WHAT IT DOES NOT SEE: it reads the app's own text only. The planner can make a custom channel with no banned name
-// anywhere in the app (a starter whose recipe left the catalog is turned custom by `lineupPlanner.refreshedChannel`); that
-// path is covered in the engine, where the channel lands on the PG ceiling (catalogRenumbering.test.ts), not here. It is a
-// tripwire against accidents, not a barrier. The findings that must be resolved before the guard is lifted are listed in
-// docs/design/custom-channels-and-persistence-blockers.md.
+// The app stores a fixed set of things. The planned lineup is one file, `lineup/lineupFileStore.ts`, under one key family,
+// `stationbreak.lineup.v1.` (owner decision #232: stored as Fire does, with the viewer's marks), and it holds the viewer's own
+// channels too. This test fails the moment the app starts to store something somewhere else, so that is not done by accident;
+// the PR that does it changes the matching list on purpose. It reads the app's own text only: a tripwire, not a barrier.
 const WHY =
-  "Custom channels are not allowed yet: they need the channel builder (#90); the lineup is stored only by lineup/lineupFileStore.ts (#232, #463) and its built days by lineup/dayKeeper.ts; CatalogRenumbering is ported (issue #222).";
+  "The app stores only the known things under the known keys: the lineup only by lineup/lineupFileStore.ts (#232, #463) and its built days by lineup/dayKeeper.ts.";
 
 // The app's own source (ts, tsx, js and jsx): no tests, no vendored code, no type declarations.
 function appSources(): string[] {
@@ -59,15 +49,6 @@ function appSources(): string[] {
   return files;
 }
 
-/** The trimmed lines of `file` (relative to the app source) that match `pattern`. */
-function linesMatching(file: string, pattern: RegExp): string[] {
-  return fs
-    .readFileSync(path.join(__dirname, file), "utf8")
-    .split("\n")
-    .filter((line) => pattern.test(line))
-    .map((line) => line.trim());
-}
-
 function filesMatching(files: readonly string[], pattern: RegExp): string[] {
   return files
     .filter((file) => pattern.test(fs.readFileSync(file, "utf8")))
@@ -75,61 +56,7 @@ function filesMatching(files: readonly string[], pattern: RegExp): string[] {
     .sort();
 }
 
-describe("custom channels (issue #222)", () => {
-  // addCustomEdit, replaceCustomEdit and the edit kinds, whatever the suffix: `\baddCustom\b` would miss the factory.
-  // `createChannel` and `saveChannel` are core's builder plans, which make the same edits.
-  it("nothing in the app creates or replaces a custom channel", () => {
-    const banned =
-      /\baddCustom\w*|\breplaceCustom\w*|\bcustomSource\b|\bcreateChannel\b|\bsaveChannel\b/;
-    expect({
-      offenders: filesMatching(appSources(), banned),
-      why: WHY,
-    }).toEqual({ offenders: [], why: WHY });
-  });
-
-  // A custom channel's kind or id written out, in any form: a "custom", 'custom' or `custom` literal, and the id forms
-  // "custom:" / `custom:${...}` / "custom:" + x. guide/channelBox.ts names the kind only to describe a row it is given (a UI file
-  // that shows the kind of an existing channel, and builds none), so it is the one allowed file, and only on the lines below:
-  // a new literal in it is as new as one anywhere else. Any other file is new.
-  const CUSTOM_LITERAL = /["'`]custom["'`:]/;
-  it("the custom kind appears only where a row is described, and only on the lines that describe one", () => {
-    expect({
-      offenders: filesMatching(appSources(), CUSTOM_LITERAL),
-      why: WHY,
-    }).toEqual({ offenders: ["guide/channelBox.ts"], why: WHY });
-    expect({
-      lines: linesMatching("guide/channelBox.ts", CUSTOM_LITERAL),
-      why: WHY,
-    }).toEqual({
-      lines: [
-        'export type ChannelKind = "starter" | "custom" | "leftovers";',
-        'case "custom":',
-        'kind: "custom",',
-        'case "custom":',
-      ],
-      why: WHY,
-    });
-  });
-
-  // The pattern itself: every form of a custom kind or id is seen (so this is not a test that passes because it looks for
-  // nothing). A line that merely says the word is not.
-  it("the custom pattern sees every form and not plain prose", () => {
-    for (const line of [
-      'const k = "custom";',
-      "const k = 'custom';",
-      "const k = `custom`;",
-      'const id = "custom:" + name;',
-      "const id = `custom:${name}`;",
-      'kind: "custom",',
-    ]) {
-      expect({ line, seen: CUSTOM_LITERAL.test(line) }).toEqual({
-        line,
-        seen: true,
-      });
-    }
-    expect(CUSTOM_LITERAL.test("a custom channel, or a customer")).toBe(false);
-  });
-
+describe("what the app stores", () => {
   // The persisted set stays exactly the known stores: the session (the keystore's store; the crypto-file backend writes
   // files, not the key-value store), the device id, the channel choices, the track choices, the last channel and the stored
   // lineup (lineup/lineupFileStore.ts, #463) (and the store wrapper they share). A new write, by any call that writes a value (`setItem`, `multiSet`, `mergeItem`), is a new

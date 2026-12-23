@@ -75,6 +75,10 @@ export interface ChannelsScreenProps {
   readonly ctx: ChannelsContext;
   readonly choices: ViewerChoices;
   readonly onSave: (choices: ViewerChoices, edit: ChannelEdit) => void;
+  /** The viewer asked to copy this built-in (`ctx.canCopy`). */
+  readonly onCopy?: (channelId: string) => void;
+  /** The row to start on. */
+  readonly focus?: string | null;
   readonly onReset: () => void;
   /** The "Use my collections" switch was turned (Fire `HouseholdLine`). */
   readonly onHousehold: (on: boolean) => void;
@@ -584,7 +588,7 @@ const noteType = (width: number) => {
 export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const palette = useChannelsPalette();
   const styles = useThemedStyles(stylesFor);
-  const { ctx, onSave, onReset, onHousehold, onWatch, onClose } = props;
+  const { ctx, onSave, onReset, onHousehold, onWatch, onClose, onCopy } = props;
   const { readOnly = null, onSelectRow, choosing = false } = props;
   const { width, height } = useWindowDimensions();
   const s = useMemo(() => scaleFor(width), [width]);
@@ -592,7 +596,13 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const insets = useSafeInsets();
 
   const [screen, setScreen] = useState<ChannelsScreenState>(() =>
-    openChannels(ctx, props.choices, readOnly !== null, props.about),
+    openChannels(
+      ctx,
+      props.choices,
+      readOnly !== null,
+      props.about,
+      props.focus,
+    ),
   );
   // The handler always reads the screen of the last press, never one from a render it has not seen yet.
   const latest = useRef(screen);
@@ -629,7 +639,8 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         else if (effect.kind === "watch") onWatch(effect.channelId);
         else if (effect.kind === "scrollSheet") {
           sheetScroll.current?.(effect.down);
-        } else onClose();
+        } else if (effect.kind === "copy") onCopy?.(effect.channelId);
+        else onClose();
       }
     },
     [
@@ -640,6 +651,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
       onHousehold,
       onWatch,
       onClose,
+      onCopy,
       onSelectRow,
     ],
   );

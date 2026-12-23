@@ -21,7 +21,7 @@ import { LineupFileStore, lineupFileKey } from "./lineupFileStore";
 import { rulesFormats } from "./rulesFormats";
 
 // The stored lineup of each account, loaded and saved as the Fire app's `LineupService` does (core/domain/lineup/LineupService.kt:
-// `startOf`, `saveVerified`, `keepUpgradeCopy`, `setAside`, `forget`). Stored data is never destroyed:
+// `startOf`, `saveVerified`, `keepUpgradeCopy`, `setAside`). Stored data is never destroyed:
 //  - nothing stored: the account is new, plan from nothing and save;
 //  - a lineup of this account: plan from it and save;
 //  - a file of a newer version, or one that did not read just now: plan in memory for this run only, never save or set it aside;
@@ -268,24 +268,6 @@ export class LineupKeeper {
   /** Whether the account was saved or forgotten since `revision`: for giving a plan up early. `save`'s own check is the guard. */
   changedSince(server: string, user: string, revision: number): boolean {
     return (this.entries.get(`${server}.${user}`)?.revision ?? 0) !== revision;
-  }
-
-  /** Deletes the account's lineup, its upgrade copies and its aside copies. True when none remains. Never throws. */
-  forget(server: string, user: string): Promise<boolean> {
-    return this.locked(
-      server,
-      user,
-      async (entry) => {
-        entry.revision += 1;
-        const gone = await this.store.forget(server, user);
-        entry.disk = gone ? { kind: "noFile" } : { kind: "unknown" };
-        entry.decoded = null;
-        entry.writable = gone;
-        entry.rules7 = false;
-        return gone;
-      },
-      false,
-    );
   }
 
   private async startOf(

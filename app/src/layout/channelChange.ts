@@ -26,7 +26,7 @@ export function nextChannelChange(
   return style === "stan" ? "snow" : "stan";
 }
 
-/** The key the choice is kept under (plain, no secret; pinned in `noCustomChannels.test.ts`). */
+/** The key the choice is kept under (plain, no secret; pinned in `storagePins.test.ts`). */
 export const CHANNEL_CHANGE_KEY = "stationbreak.channelchange.v1";
 
 /** The viewer's style, kept in the plain key-value store (a preference, no secret, never tied to a session). */

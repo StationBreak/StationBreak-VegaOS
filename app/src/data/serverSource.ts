@@ -337,6 +337,11 @@ export class ServerLineupSource implements LineupSource {
      * changed, and then the lineup keeps its own flag.
      */
     private useMyCollections?: boolean,
+    /** Removes the v1 choices of a server and user, at a reset of the stored lineup; handed in as `readChoices` is. */
+    private readonly forgetChoices?: (
+      server: string,
+      user: string,
+    ) => Promise<unknown>,
   ) {
     this.session = session;
   }
@@ -880,7 +885,9 @@ export class ServerLineupSource implements LineupSource {
   private port(server: string, user: string): LineupPort | undefined {
     const lineups = this.lineups;
     if (lineups === undefined) return undefined;
+    const forget = this.forgetChoices;
     return {
+      forgetChoices: forget && (() => forget(server, user)),
       read: async () => {
         const { lineup, meta, revision } = await lineups.start(server, user);
         return lineup === null ? null : { lineup, meta, revision };

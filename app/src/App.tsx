@@ -614,6 +614,7 @@ const AppScreens = ({
       deviceSnapshots() ?? undefined,
       deviceDays() ?? undefined,
       collections,
+      (server, user) => CHOICES_STORE.forget(server, user),
     );
   // The Settings sheet's Libraries and Update library rows: read the stored choice, once at a time, and go on with it only if the live screen of
   // `run` is still the screen (signed out, or somewhere else, or another lineup, while it was read: nothing to do).
@@ -1648,13 +1649,11 @@ function choicesKeeperFor(
     storeMissing: () => !hasDeviceStore(),
     read: () => CHOICES_STORE.read(server, user),
     write: (choices) => CHOICES_STORE.write(server, user, choices),
-    // Reset channels takes the stored lineup with the choices: its marks are the same choices.
+    // Only for a run with no stored lineup to write: one that can write it resets through the plan.
     forget: () =>
       forgetViewerState(
         () => CHOICES_STORE.forget(server, user),
         deviceLineups(),
-        server,
-        user,
       ),
   };
 }

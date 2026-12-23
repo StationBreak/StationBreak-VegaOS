@@ -18,11 +18,7 @@ import {
   // Aliased: a name starting with `use` reads as a hook to the hooks lint rule.
   useMyCollectionsEdit as householdEdit,
 } from "@stationbreak/core";
-import {
-  applyChoices,
-  isTheViewers,
-  type ViewerChoices,
-} from "../channels/viewerChoices";
+import { applyChoices, type ViewerChoices } from "../channels/viewerChoices";
 import { rolled } from "@stationbreak/core";
 import {
   givenUpMatters,
@@ -86,6 +82,8 @@ export interface LineupPort {
     meta: RefreshMeta,
     since?: number,
   ) => Promise<boolean | "changed">;
+  /** Removes the v1 choices, which a later load would put back were the lineup file ever unreadable. Never rejects. */
+  readonly forgetChoices?: () => Promise<unknown>;
 }
 
 /**
@@ -283,7 +281,7 @@ function basisOf(args: PlanArgs) {
       ? (args.keptOnReset ?? [])
       : current.finalised
         ? []
-        : current.channels.filter(isTheViewers);
+        : current.channels.filter(isViewerMade);
   return { current, boundaryMs, kept };
 }
 
@@ -483,6 +481,8 @@ function assemble(
         planned.meta,
         from.revision,
       );
+      // Not awaited: a store call that never returns must not hold back a reset that is already saved.
+      if (saved === true && reset) args.port.forgetChoices?.();
       // A refresh that could not be stored is still shown (the edits are in the file); a reset that was not is not made.
       if (saved === true || (saved === false && !reset)) return planned;
       if (saved === false) break;

@@ -147,7 +147,6 @@ export function isKidChannel(channel: LineupChannel): boolean {
   const number = channelNumber(channel);
   // By number (the Kids band, 1 to 33) or by key. A custom channel left at 34 to 99 is NOT a kid channel here: see "kid
   // channel versus kid ceiling" in `channelDays.ts` (`catalogRenumbering.ts` moves most of them; the floors move or refuse the rest).
-  // The app creates no custom channel and stores no lineup yet (guarded by app/src/noCustomChannels.test.ts).
   const inKidsBand = number !== null && inRange(BAND_NUMBERS.kids, number);
   const key = recipeKeyOf(channel);
   return inKidsBand || (key !== null && isKidKey(key));

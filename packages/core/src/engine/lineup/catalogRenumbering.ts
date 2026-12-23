@@ -49,8 +49,6 @@ import { StarterCatalog } from "./starterCatalog";
 // number in 1 to 33. If that band is full it stays where it is, and its number stays reserved so no starter takes it (known
 // limit: the engine knows a kid channel by its number, so it then reads as a grown-up custom channel; see "kid channel versus
 // kid ceiling" in `channelDays.ts`).
-//
-// Nothing here persists anything: the port stores no lineup yet (#232), and creates no custom channel (#90).
 
 type Moving = readonly [LineupChannel, number, Band];
 
