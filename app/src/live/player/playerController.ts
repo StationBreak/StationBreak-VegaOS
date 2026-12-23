@@ -966,10 +966,12 @@ export class PlayerController<P extends PlayerLike> {
       armStall();
     });
     onAny("playing", () => {
-      if ((player as { seeking?: unknown }).seeking !== true) waited = false;
+      if ((player as { seeking?: unknown }).seeking === true) return;
+      waited = false;
+      held = false;
     });
     // Fire's seek timer: the element's seek after the first picture (the viewer's `seek` included) shows a picture within the play
-    // timeout, or the play fails. Its end, "seeked" or "playing", stops it (not a "playing" while still seeking).
+    // timeout, or the play fails. "seeked" or "playing" stops it (not one short of data, or a "playing" while still seeking).
     onAny("seeking", () => {
       held = false;
       armStall(true);
