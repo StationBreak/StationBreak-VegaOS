@@ -131,8 +131,8 @@ export const HOUSEHOLD_FOCUS = "household";
 export const NEW_FOCUS = "new";
 
 /**
- * The screen's own state. `focus` is a row ID, "household" for the switch that stands before the rows, or "reset" for the
- * Reset channels row that stands after them.
+ * The screen's own state. `focus` is a row ID, "household" for the switch that stands before the rows, "new" for New
+ * channel under it, or "reset" for the Reset channels row that stands after them.
  */
 export interface ChannelsScreen {
   readonly lineup: Lineup;
@@ -696,7 +696,12 @@ export function openChannels(
     rows,
     rowIndex: rowIndexOf(rows),
     choices,
-    focus: opened?.id ?? started?.id ?? first?.id ?? "reset",
+    focus:
+      opened?.id ??
+      started?.id ??
+      (focus === NEW_FOCUS && ctx.canCopy === true ? NEW_FOCUS : undefined) ??
+      first?.id ??
+      "reset",
     household: ctx.lineup.useMyCollections,
     panel: null,
     about: opened?.id ?? null,

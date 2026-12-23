@@ -5,6 +5,7 @@
 import {
   blankDraft,
   createChannel,
+  RULES_LIMITS,
   deleteChannel,
   openChannel,
   reshuffleChannel,
@@ -85,9 +86,15 @@ export function createPlan(
   draft: ChannelDraft,
   newId: string,
 ): BuildPlan {
+  // A blank name starts from the first source's (Fire `suggested`).
+  const first = draft.sources[0]?.label.trim() ?? "";
+  const name =
+    draft.name.trim() !== ""
+      ? draft.name
+      : Array.from(first).slice(0, RULES_LIMITS.MAX_NAME_CODE_POINTS).join("");
   return createChannel({
     lineup,
-    draft,
+    draft: { ...draft, name },
     origin: null,
     newId,
     pro: PRO_ENTITLED,

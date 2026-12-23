@@ -462,15 +462,36 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
     await act(async () =>
       mockSheet!.onSave({
         ...draft,
-        name: "Fresh",
+        name: "",
         sources: [{ kind: "genre", key: "Western", label: "Western" }],
       }),
     );
     await act(async () => undefined);
     expect(rowsOf(stored, { ...CTX, lineup: stored })).toContainEqual(
-      expect.objectContaining({ name: "Fresh", custom: true }),
+      expect.objectContaining({ name: "Western", custom: true }),
     );
     expect(onDone).toHaveBeenCalledWith("planned", 700);
+  });
+
+  it("comes back to New channel, and refuses one past the free five", async () => {
+    expect(openChannels(CTX, [], false, null, NEW_FOCUS).focus).toBe(NEW_FOCUS);
+    let lineup = LINEUP;
+    for (let i = 0; i < 5; i++) {
+      const plan = copyPlan(
+        lineup,
+        draftCopy(lineup, ID, { newId: String(i).repeat(32), seed: 5n })!,
+        `Mine ${i}`,
+      );
+      if (plan.kind !== "edit") throw new Error(plan.reason.kind);
+      const out = LineupEdits.apply(lineup, plan.edit, 1n, 2n);
+      if (out.kind !== "applied") throw new Error(out.kind);
+      lineup = out.lineup;
+    }
+    const ctx = { ...CTX, lineup };
+    const full = openChannels(ctx, [], false, null, NEW_FOCUS);
+    const out = channelsKey(full, "OK", ctx);
+    expect(out.effects).toEqual([]);
+    expect(out.screen.message).toContain("5 custom channels");
   });
 
   it("is offered for a channel of the viewer's own only", () => {
