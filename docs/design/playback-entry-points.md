@@ -39,7 +39,7 @@ call `source.describe(item, offsetMs)` and then `controller.start(target)`.
 | 5 | Back from the background | `BackgroundGate.retune` -> `retuneRef` -> `tune(channel)` or `openChannel` |
 | 6 | Audio focus granted after a pause | `AudioFocusPolicy.retune` -> `dropTune()` then `retuneRef` |
 | 7 | Go live / catch up after being behind | `applyTransport` `goLive` / `catchUp` -> `playAirRef.current(air, true)` |
-| 8 | A seek (step keys, media controls) | `applyTransport` `seek` -> `startAt(air, toMs, token)` (a re-describe at another offset) |
+| 8 | A seek (step keys, media controls) | `applyTransport` `seek` -> `PlayerController.seek` in the playing player, else `startAt(air, toMs, token)` |
 | 9 | A track, subtitle or version choice | `chooseTrack` -> `applyTransport([{ kind: "seek", ... }])` -> `startAt` |
 | 10 | Retry after an error | the error card then a tune of the same channel (`airing.current = null`, then a flip, a guide select or a retune) |
 | 11 | Resume after a pause | `controller.resume()` continues the **current** player; it starts no new content |

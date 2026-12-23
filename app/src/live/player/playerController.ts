@@ -111,7 +111,7 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
   /**
    * The first tune's own limit (the Fire's COLD_PLAYING_TIMEOUT, 45 s) and the claim that says whether this tune is that one: the
    * claim is called once per tune that arms a timeout, and true only for the first of the process; a true claim is spent whatever
-   * the tune's outcome (`getAndSet(false)`), so a retry, a seek or a resume (each a later tune) gets `playTimeoutMs`. Unset: every
+   * the tune's outcome (`getAndSet(false)`), so a retry, a seek or a resume (each later than it) gets `playTimeoutMs`. Unset: every
    * tune gets `playTimeoutMs`.
    */
   readonly coldPlay?: {
@@ -119,6 +119,8 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
     readonly claim: () => boolean;
   };
   readonly onPlaying?: () => void;
+  /** A `seek` of the current tune is done: the player's `seeked` event. Optional. */
+  readonly onSeeked?: () => void;
   /**
    * The first picture of a tune played, but not within the check's tolerance of where it was asked to start (Fire's SeekCheck,
    * 2 s): a position later than that. Deliberately one-sided: a position below the start by more than the tolerance is hidden
@@ -264,6 +266,10 @@ export class PlayerController<P extends PlayerLike> {
   private playTimeout: ReturnType<typeof setTimeout> | null = null;
   // The current tune's stall timer, for `resume` to arm; null between tunes.
   private armResumeStall: (() => void) | null = null;
+  // The current tune's seek timer, for `seek` to arm; null until the tune has played, and between tunes.
+  private armSeekStall: (() => void) | null = null;
+  // Whether a `seek` is out: its `seeked` is the one to report (the engine's own seek at the load is not).
+  private seeking = false;
   // Debug builds only: the alive trace's timer, while a tune is loaded.
   private aliveTimer: ReturnType<typeof setInterval> | null = null;
   // Debug builds only: the first-frame poll and its repeated reports, while a tune is loaded.
@@ -369,6 +375,9 @@ export class PlayerController<P extends PlayerLike> {
    * has loaded is idle in the chain, so its release runs at once, in the documented order.
    */
   private interrupt(): void {
+    // A stop or a new tune is asked for: the player is on its way out, though not released yet, and is not to be seeked.
+    this.armSeekStall = null;
+    this.seeking = false;
     const engine = this.loading;
     if (engine === null) return;
     engine.destroy().catch(() => {
@@ -454,6 +463,34 @@ export class PlayerController<P extends PlayerLike> {
   }
 
   /**
+   * Seeks the current tune in place, as Fire seeks its one player: the picture holds meanwhile and a paused player stays
+   * paused. `onSeeked` says when it is there; a seek that shows nothing within the play timeout is a failed play. False when
+   * there is no playing tune to seek (none has played yet, it failed or ended, or a new one is being asked for): the caller
+   * then tunes anew.
+   */
+  seek(toMs: number): boolean {
+    const player = this.current;
+    if (player === null || this.armSeekStall === null) return false;
+    if (!this.placed || this.playerFailed) return false;
+    if ((player as { ended?: unknown }).ended === true) return false;
+    const from = this.startMs;
+    // Before the move: a position below the start is hidden (`readPosition`), and a step back goes below it.
+    this.startMs = toMs;
+    this.seeking = true;
+    try {
+      player.currentTime = toMs / 1000;
+    } catch (e) {
+      trace("play:seekthrew", errorClass(e));
+      this.startMs = from;
+      this.seeking = false;
+      return false;
+    }
+    trace("play:seek", undefined, Math.round(toMs));
+    this.armSeekStall();
+    return true;
+  }
+
+  /**
    * The current player's position stops counting: a seek or a tune is being described, and the old player, still current
    * until the new one starts, keeps playing and reporting a position that is no longer the viewer's. Without this, a
    * step pressed while the describe is in flight stepped from that stale position, not from the seek's target (#125). The
@@ -492,7 +529,7 @@ export class PlayerController<P extends PlayerLike> {
     const ms = Math.round(seconds * 1000);
     // Right after a load the element reports 0 until it reaches the start it was loaded at (measured on the stick: about
     // 5 s); a Rewind read then stepped back from 0 and restarted the item. Until it is there, it cannot say. A position
-    // never falls back below the start without a new load, which sets a new start.
+    // never falls back below the start without a new load or a `seek`, each of which sets a new start.
     if (ms < this.startMs - START_TOLERANCE_MS) return { kind: "hidden" };
     return { kind: "at", ms };
   }
@@ -619,6 +656,8 @@ export class PlayerController<P extends PlayerLike> {
     if (this.playTimeout !== null) clearTimeout(this.playTimeout);
     this.playTimeout = null;
     this.armResumeStall = null;
+    this.armSeekStall = null;
+    this.seeking = false;
     if (this.aliveTimer !== null) clearInterval(this.aliveTimer);
     this.aliveTimer = null;
     this.clearFrameTimers();
@@ -909,18 +948,25 @@ export class PlayerController<P extends PlayerLike> {
       if (this.playTimeout !== null) clearTimeout(this.playTimeout);
       this.playTimeout = setTimeout(() => {
         this.playTimeout = null;
-        if (!stale()) this.deps.onError("player");
+        // A viewer's seek that is only slow says nothing against the stream or the player: "timeout" is not remembered.
+        if (!stale()) this.deps.onError(this.seeking ? "timeout" : "player");
       }, stallMs);
     };
     // Fire's resume timer: a stall that began while paused sends no new `waiting` when play() is called again, so `resume` arms it.
-    this.armResumeStall = () => armStall();
+    // A seek still out when Play comes is timed again (the pause stopped its timer).
+    this.armResumeStall = () => armStall(this.seeking);
     onAny("waiting", () => {
       trace("play:waiting");
       armStall();
     });
-    // Fire's seek timer: the element's own seek after the first picture (a viewer's seek is a new tune) shows a picture within the play
+    // Fire's seek timer: the element's seek after the first picture (the viewer's `seek` included) shows a picture within the play
     // timeout, or the play fails. Its end, "seeked" or "playing", stops it.
     onAny("seeking", () => armStall(true));
+    onAny("seeked", () => {
+      if (!this.seeking || stale()) return;
+      this.seeking = false;
+      this.deps.onSeeked?.();
+    });
     for (const type of ["pause", "seeked", "ended"])
       onAny(type, stopStallTimer);
     onAny("ended", () => {
@@ -1000,6 +1046,13 @@ export class PlayerController<P extends PlayerLike> {
     }
     const onPlaying = (): void => {
       playing = true;
+      if (!stale()) {
+        this.armSeekStall = () => {
+          // The landing check was for the start: the viewer has moved on from it.
+          landingSaid = true;
+          armStall(true);
+        };
+      }
       if (this.watchdog !== null) clearTimeout(this.watchdog);
       this.watchdog = null;
       if (this.playTimeout !== null) clearTimeout(this.playTimeout);

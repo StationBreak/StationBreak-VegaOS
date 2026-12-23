@@ -136,6 +136,9 @@ const REVIEWED: Record<string, string> = {
   '"play:loadfailed", failure.kind, failure.code ?? undefined':
     "an engine failure kind (enum) and Shaka's numeric error code",
   '"play:threw", errorClass(e)': "an error's class name",
+  '"play:seek", undefined, Math.round(toMs)':
+    "a seek's target in whole milliseconds",
+  '"play:seekthrew", errorClass(e)': "an error's class name",
   '"play:audiofocus", event':
     "one of three fixed words (paused, granted, lost), from a typed union",
   '"fullydrawn"': "a fixed word",

@@ -50,6 +50,7 @@ import type { KidsLockState } from "@stationbreak/core/src/kids/kidsLockState";
 import type { PinPadHost } from "../kids/useFamilyMode";
 import type { PadAnswer } from "../kids/pinPad";
 import { kidsLockStateOf } from "@stationbreak/core/src/kids/lock/pinKidsLock";
+import { LiveTransport } from "./transport/liveTransport";
 import { LiveReporting } from "./report/liveReporting";
 import { Visiting } from "./report/visiting";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
@@ -229,11 +230,13 @@ const mockControllers: {
   dropPosition: jest.Mock;
   dropEngine: jest.Mock;
   positionMs: jest.Mock;
+  seek: jest.Mock;
   // What the screen gave the controller; a test raises the player's failure through `deps.onError`.
   deps: {
     onError: (kind: string, httpStatus?: number) => void;
     onAudioFocus: (event: string) => void;
     onPlaying: () => void;
+    onSeeked: () => void;
     onLandingMiss: () => void;
     onFirstPosition?: (positionMs: number) => void;
     aliveMs?: number;
@@ -247,6 +250,8 @@ jest.mock("./player/playerController", () => ({
     pause = jest.fn();
     resume = jest.fn();
     positionMs = jest.fn(() => null);
+    // False unless a test says otherwise: a seek is then a new describe.
+    seek = jest.fn(() => false);
     dropPosition = jest.fn();
     attachSurface = jest.fn();
     detachSurface = jest.fn();
@@ -256,6 +261,7 @@ jest.mock("./player/playerController", () => ({
       onError: (kind: string, httpStatus?: number) => void;
       onAudioFocus: (event: string) => void;
       onPlaying: () => void;
+      onSeeked: () => void;
       onLandingMiss: () => void;
       onFirstPosition?: (positionMs: number) => void;
       aliveMs?: number;
@@ -264,6 +270,7 @@ jest.mock("./player/playerController", () => ({
       onError: (kind: string, httpStatus?: number) => void;
       onAudioFocus: (event: string) => void;
       onPlaying: () => void;
+      onSeeked: () => void;
       onLandingMiss: () => void;
       onFirstPosition?: (positionMs: number) => void;
       aliveMs?: number;
@@ -6631,32 +6638,140 @@ describe("LiveScreen", () => {
       ).toEqual([]);
     });
 
-    it("a seek made while paused reports the resume too, since the new player plays", async () => {
+    it("a seek made while paused stays paused when it takes a new player: it is paused as its picture plays", async () => {
       const s = spies();
       const { pending } = await playing();
       press("playpause");
       await rewind(pending);
       await act(async () => pending[1].answer(NEXT_TARGET));
+      const pauses = controller().pause.mock.calls.length;
       act(() => controller().deps.onPlaying());
-      expect(s.unpaused).toHaveBeenCalledTimes(1);
+      expect(controller().pause).toHaveBeenCalledTimes(pauses + 1);
+      expect(s.unpaused).not.toHaveBeenCalled();
       expect(s.seeked).toHaveBeenCalledTimes(1);
-      expect(s.unpaused.mock.invocationCallOrder[0]).toBeLessThan(
-        s.seeked.mock.invocationCallOrder[0],
-      );
+      // Told again: the visit may have opened only with this picture, and it opens unpaused.
+      expect(s.paused).toHaveBeenLastCalledWith(s.seeked.mock.calls[0][0]);
     });
 
-    it("a pause pressed while the seek is still loading is also over when its picture plays", async () => {
+    it("a pause pressed while the seek is still loading holds its picture too", async () => {
       const s = spies();
       const { pending } = await playing();
       await rewind(pending);
       press("playpause");
       await act(async () => pending[1].answer(NEXT_TARGET));
+      const pauses = controller().pause.mock.calls.length;
       act(() => controller().deps.onPlaying());
-      expect(s.paused).toHaveBeenCalledTimes(1);
-      expect(s.unpaused).toHaveBeenCalledTimes(1);
-      expect(s.unpaused.mock.invocationCallOrder[0]).toBeLessThan(
-        s.seeked.mock.invocationCallOrder[0],
+      expect(controller().pause).toHaveBeenCalledTimes(pauses + 1);
+      expect(s.unpaused).not.toHaveBeenCalled();
+    });
+
+    it("a seek the player can make in place describes nothing, shows no stand-by card and lands on seeked (#486)", async () => {
+      const s = spies();
+      const { pending } = await playing();
+      controller().seek.mockReturnValue(true);
+      press("rewind");
+      // To the settle and no further: the arc may not wait for the strip's words to change.
+      while (controller().seek.mock.calls.length === 0) {
+        act(() => {
+          jest.advanceTimersByTime(50);
+        });
+      }
+      expect(controller().seek).toHaveBeenCalledTimes(1);
+      expect(pending).toHaveLength(1);
+      expect(controller().dropPosition).toHaveBeenCalledTimes(1);
+      const shown = () => JSON.stringify(mounted?.toJSON());
+      expect(shown()).not.toContain("Tuning");
+      expect(shown()).toContain("Seeking");
+      expect(s.seeking).toHaveBeenCalledTimes(1);
+      expect(s.seeked).not.toHaveBeenCalled();
+      act(() => controller().deps.onSeeked());
+      expect(shown()).not.toContain("Seeking");
+      expect(s.seeked).toHaveBeenCalledWith(controller().seek.mock.calls[0][0]);
+      // Once: a later seeked is not another landing.
+      act(() => controller().deps.onSeeked());
+      expect(s.seeked).toHaveBeenCalledTimes(1);
+    });
+
+    it("a seek in place that shows nothing is made again with a new player, not ended on the trouble card (#486)", async () => {
+      const { pending } = await playing();
+      controller().seek.mockReturnValue(true);
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      await act(async () => controller().deps.onError("timeout"));
+      expect(pending).toHaveLength(2);
+      expect(pending[1].offsetMs).toBe(controller().seek.mock.calls[0][0]);
+      // The trouble card would have stopped the player.
+      expect(controller().stop).not.toHaveBeenCalled();
+    });
+
+    it("a step while a new tune is being described is not made on the old player (#486)", async () => {
+      const { pending } = await playing();
+      controller().seek.mockReturnValue(false);
+      await rewind(pending);
+      controller().seek.mockClear();
+      controller().seek.mockReturnValue(true);
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(controller().seek).not.toHaveBeenCalled();
+      expect(pending).toHaveLength(3);
+    });
+
+    it("a seek in place draws the arc even when the strip's words do not change (#486)", async () => {
+      const words = jest
+        .spyOn(LiveTransport.prototype, "line")
+        .mockReturnValue("10 seconds behind");
+      await playing();
+      controller().seek.mockReturnValue(true);
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(1000);
+      });
+      expect(controller().seek).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(mounted?.toJSON())).toContain("Seeking");
+      words.mockRestore();
+    });
+
+    it("a fallback after a seek in place starts where the viewer now is (#486)", async () => {
+      // Only a copy has a fallback.
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () =>
+        pending[0].answer({
+          kind: "hlsMse",
+          route: "stream",
+          pin: "src00002",
+        } as unknown as PlaybackTarget),
       );
+      act(() => controller().deps.onPlaying());
+      controller().seek.mockReturnValue(true);
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      act(() => controller().deps.onSeeked());
+      await act(async () => controller().deps.onError("player"));
+      expect(pending).toHaveLength(2);
+      expect(pending[1].offsetMs).toBe(controller().seek.mock.calls[0][0]);
+    });
+
+    it("a paused picture stepped back in place stays paused (#486)", async () => {
+      const s = spies();
+      const { pending } = await playing();
+      controller().seek.mockReturnValue(true);
+      press("playpause");
+      const resumes = controller().resume.mock.calls.length;
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      act(() => controller().deps.onSeeked());
+      expect(pending).toHaveLength(1);
+      expect(controller().resume.mock.calls.length).toBe(resumes);
+      expect(s.unpaused).not.toHaveBeenCalled();
     });
 
     it("the old player playing again while the seek's describe is in flight is not the landing", async () => {
@@ -7796,7 +7911,58 @@ describe("LiveScreen", () => {
         expect(seeked).toHaveBeenCalledWith(toMs);
       });
 
-      it("a choice made while paused plays from the new describe and reports the resume, as a seek does", async () => {
+      it("a choice whose new stream does not play is gone back on by describing, not by seeking the failing player (#486)", async () => {
+        const { source, pending } = choosable("applied");
+        mountChoosing(source);
+        await act(async () => pending[0].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        controller().seek.mockReturnValue(true);
+        act(() => {
+          chooserRef.current?.choose(CHOICE);
+        });
+        await act(async () => pending[1].answer(NEXT_TARGET));
+        await act(async () => controller().deps.onError("player"));
+        expect(controller().seek).not.toHaveBeenCalled();
+        expect(pending).toHaveLength(3);
+      });
+
+      it("a seek in place after a track switch turns the strip's arc (#486)", async () => {
+        const { source, pending } = choosable("applied");
+        mountChoosing(source);
+        await act(async () => pending[0].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        act(() => {
+          chooserRef.current?.choose(CHOICE);
+        });
+        await act(async () => pending[1].answer(NEXT_TARGET));
+        act(() => controller().deps.onPlaying());
+        controller().seek.mockReturnValue(true);
+        act(() => mockKeyHandler?.({ eventType: "rewind", eventKeyAction: 0 }));
+        act(() => mockKeyHandler?.({ eventType: "rewind", eventKeyAction: 1 }));
+        act(() => {
+          jest.advanceTimersByTime(1000);
+        });
+        expect(controller().seek).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(mounted?.toJSON())).toContain("Seeking");
+      });
+
+      it("a choice describes the stream again though the player could seek in place, and so does going back from it (#486)", async () => {
+        const { source, pending } = choosable("applied");
+        mountChoosing(source);
+        await act(async () => pending[0].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        controller().seek.mockReturnValue(true);
+        act(() => {
+          chooserRef.current?.choose(CHOICE);
+        });
+        expect(pending).toHaveLength(2);
+        // The new choice does not play: the previous one is described again, not sought on the player being stopped.
+        await act(async () => pending[1].reject());
+        expect(pending).toHaveLength(3);
+        expect(controller().seek).not.toHaveBeenCalled();
+      });
+
+      it("a choice made while paused stays paused on the new describe, as a seek does", async () => {
         const unpaused = jest.spyOn(LiveReporting.prototype, "unpaused");
         const { source, pending } = choosable("applied");
         mountChoosing(source);
@@ -7812,8 +7978,10 @@ describe("LiveScreen", () => {
           chooserRef.current?.choose(CHOICE);
         });
         await act(async () => pending[1].answer(NEXT_TARGET));
+        const pauses = controller().pause.mock.calls.length;
         act(() => controller().deps.onPlaying());
-        expect(unpaused).toHaveBeenCalledTimes(1);
+        expect(controller().pause).toHaveBeenCalledTimes(pauses + 1);
+        expect(unpaused).not.toHaveBeenCalled();
       });
     });
   });
