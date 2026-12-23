@@ -8,6 +8,17 @@ import {
 } from "@stationbreak/core";
 import { JellyfinMediaServer } from "@stationbreak/jellyfin";
 import {
+  blankDraft,
+  createChannel,
+  deleteChannel,
+  setNumberEdit,
+  StarterCatalog,
+  switchOffEdit,
+  switchOnEdit,
+  type Lineup,
+  type LineupEdit,
+} from "@stationbreak/core";
+import {
   channelNumber,
   copyLineupChannel,
   starterSource,
@@ -176,6 +187,7 @@ function editedWhilePlanning(
       return keeper.save(s, u, lineup, meta, pause, since);
     },
     changedSince: (s, u, revision) => keeper.changedSince(s, u, revision),
+    edit: (s, u, apply) => keeper.edit(s, u, apply),
   };
   return { lineups, seen };
 }
@@ -464,5 +476,160 @@ describe("the move marker reaches the plan and the kept days", () => {
       );
     }
     expect(inputs[0]).not.toBe(inputs[1]);
+  });
+});
+
+// One stored lineup (Fire's `LineupService`): every change the viewer makes is an edit of the file, and a plan from it
+// (`replanAsync(null, ...)`) never writes over a later one.
+describe("edits of the stored lineup", () => {
+  const optIn = StarterCatalog.recipes.find((r) => r.optIn)!.key;
+  const channelIn = (lineup: Lineup, id: string) =>
+    lineup.channels.find((c) => c.id.value === id)!;
+  const kept = async (files: FakeFiles) =>
+    (await world(files).keeper.start(server, user)).lineup!;
+  const edit = async (
+    run: Pick<Awaited<ReturnType<typeof load>>, "edit">,
+    change: LineupEdit,
+  ) => {
+    const done = await run.edit!(change, NOW_MS);
+    if (done.kind !== "saved") throw new Error(done.kind);
+    return done.lineup;
+  };
+  const replan = (run: Awaited<ReturnType<typeof load>>) =>
+    run.replanAsync(null, NOW_MS);
+  const added = (lineup: Lineup) => {
+    const plan = createChannel({
+      lineup,
+      draft: {
+        ...blankDraft(lineup, null, 7n),
+        name: "Mine",
+        sources: [{ kind: "genre", key: "Comedy", label: "Comedy" }],
+      },
+      origin: null,
+      newId: "ab".repeat(16),
+      pro: false,
+    });
+    if (plan.kind !== "edit") throw new Error(plan.reason.kind);
+    return plan;
+  };
+
+  it("carries today's stored choices over: hidden, renumbered and consented channels stay so", async () => {
+    const { files, keeper } = world();
+    const plain = await load(world().keeper);
+    const [hidden, moved] = plain.lineup.channels
+      .filter((c) => c.state === "on")
+      .map((c) => c.id.value);
+    const adult = plain.lineup.channels.find(
+      (c) => c.source.kind === "starter" && c.source.recipeKey === optIn,
+    )!.id.value;
+    const v1: ViewerChoices = [
+      {
+        id: hidden!,
+        state: "userHidden",
+        numberOverride: null,
+        optInConfirmed: false,
+      },
+      {
+        id: moved!,
+        state: "on",
+        numberOverride: 991,
+        optInConfirmed: false,
+      },
+      { id: adult, state: "on", numberOverride: null, optInConfirmed: true },
+    ];
+    await load(keeper, { choices: () => Promise.resolve(v1) });
+
+    const next = await load(world(files).keeper, { nowMs: LATER_MS });
+    for (const lineup of [(await replan(next)).lineup, await kept(files)]) {
+      expect(channelIn(lineup, hidden!).state).toBe("userHidden");
+      expect(channelNumber(channelIn(lineup, moved!))).toBe(991);
+      expect(channelIn(lineup, adult).state).toBe("on");
+    }
+  });
+
+  it("keeps both of two edits asked for at once, and an older run's replan does not undo them", async () => {
+    const { files, keeper } = world();
+    const run = await load(keeper);
+    // General channels: a kid channel's number stays in its band.
+    const [first, second] = run.lineup.channels
+      .filter((c) => c.state === "on" && channelNumber(c)! >= 100)
+      .map((c) => c.id);
+    const free = channelNumber(channelIn(run.lineup, first!.value))!;
+
+    await Promise.all([
+      edit(run, setNumberEdit(first!, 991, null)),
+      edit(run, switchOffEdit(second!)),
+    ]);
+    // The number the first one left is taken by another channel.
+    await edit(run, setNumberEdit(second!, free, null));
+    const after = (await replan(run)).lineup;
+
+    for (const lineup of [after, await kept(files)]) {
+      expect(channelNumber(channelIn(lineup, first!.value))).toBe(991);
+      expect(channelNumber(channelIn(lineup, second!.value))).toBe(free);
+      expect(channelIn(lineup, second!.value).state).toBe("userHidden");
+    }
+    await edit(run, switchOnEdit(second!, false));
+    expect(channelIn((await replan(run)).lineup, second!.value).state).toBe(
+      "on",
+    );
+  });
+
+  it("keeps a channel the viewer built through replans and a reset, and a deleted one stays deleted", async () => {
+    const { files, keeper } = world();
+    const run = await load(keeper);
+    const plan = added(run.lineup);
+    const made = await edit(run, plan.edit);
+    const later = await replan(run);
+    expect(later.lineup.channels.map((c) => c.id.value)).toContain(
+      plan.id.value,
+    );
+    const reset = await run.replanAsync(null, NOW_MS, undefined, true);
+    expect(reset.lineup.channels.map((c) => c.id.value)).toContain(
+      plan.id.value,
+    );
+    reset.keep?.();
+    // Reset channels forgets the file first in today's screen: not one that holds the viewer's channels.
+    expect(await keeper.forget(server, user)).toBe(true);
+    expect((await kept(files)).channels.map((c) => c.id.value)).toContain(
+      plan.id.value,
+    );
+
+    const gone = deleteChannel(made, plan.id, false);
+    if (gone.kind !== "edit") throw new Error(gone.reason.kind);
+    await edit(later, gone.edit);
+    for (const lineup of [(await replan(run)).lineup, await kept(files)]) {
+      expect(lineup.channels.map((c) => c.id.value)).not.toContain(
+        plan.id.value,
+      );
+    }
+  });
+
+  it("plans again when an edit lands while it plans", async () => {
+    const { files, keeper } = world();
+    const run = await load(keeper);
+    const target = firstOn(run).id;
+
+    const running = replan(run);
+    await edit(run, setNumberEdit(target, 991, null));
+
+    expect(channelNumber(channelIn((await running).lineup, target.value))).toBe(
+      991,
+    );
+    expect(channelNumber(channelIn(await kept(files), target.value))).toBe(991);
+  });
+
+  it("changes nothing when the file cannot be read or the engine refuses", async () => {
+    const { files, keeper } = world();
+    const run = await load(keeper);
+    const target = firstOn(run).id;
+    const on = switchOnEdit(target, false);
+    files.failRead = true;
+    expect(await run.edit!(on, NOW_MS)).toEqual({ kind: "failed" });
+    expect(await keeper.forget(server, user)).toBe(false);
+    files.failRead = false;
+    expect(
+      await run.edit!(setNumberEdit(target, 0, null), NOW_MS),
+    ).toMatchObject({ kind: "refused" });
   });
 });

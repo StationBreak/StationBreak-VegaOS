@@ -16,7 +16,7 @@ let wanted = 0;
 /** `run` planned again, paced (the JS thread answers between steps), with `choices` at `nowMs`, and the "Use my collections" switch when the viewer turned it. */
 export async function replanned(
   run: LineupResult,
-  choices: ViewerChoices,
+  choices: ViewerChoices | null,
   nowMs: bigint,
   household?: boolean,
   reset?: boolean,
@@ -45,6 +45,7 @@ export async function replanned(
     prepareDays: planned.prepareDays,
     boundaryMs: planned.boundaryMs,
     replanAsync: planned.replanAsync,
+    edit: planned.edit,
   };
 }
 

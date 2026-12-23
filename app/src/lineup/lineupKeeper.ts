@@ -5,7 +5,13 @@ import {
   encodeLineupSteps,
   type DecodedLineup,
 } from "@stationbreak/core";
-import { canHoldAddedMark, type Lineup } from "@stationbreak/core";
+import {
+  canHoldAddedMark,
+  isViewerMade,
+  type EditOutcome,
+  type EditRefusal,
+  type Lineup,
+} from "@stationbreak/core";
 import { refreshMeta, type RefreshMeta } from "@stationbreak/core";
 import { LineupLimits } from "@stationbreak/core";
 import { runAsync, type StepOptions, type YieldNow } from "@stationbreak/core";
@@ -56,6 +62,13 @@ export interface LineupStart {
   /** When custom channels and edited starters move to rules format 7 (core `moveMarker.ts`); null moves nothing. */
   readonly moveMarkerMs: bigint | null;
 }
+
+/** What `LineupKeeper.edit` did. */
+export type StoredEdit =
+  | { readonly kind: "saved"; readonly lineup: Lineup }
+  | { readonly kind: "refused"; readonly refusal: EditRefusal }
+  /** The lineup could not be read or stored: nothing changed. */
+  | { readonly kind: "failed" };
 
 /** What this keeper knows of the file on disk, for the one upgrade copy a save makes. */
 type Disk =
@@ -148,66 +161,109 @@ export class LineupKeeper {
           trace("lineup:save", "changed");
           return "changed";
         }
-        if (!entry.writable) return false;
-        const bytes = await runAsync(
-          encodeLineupSteps(lineup, meta),
-          this.options(pause),
-        );
-        if (bytes.length > LineupLimits.MAX_FILE_BYTES) return false;
-        const back = await runAsync(
-          decodeLineupSteps(bytes),
-          this.options(pause),
-        );
-        if (
-          back.kind !== "loaded" ||
-          !owns(back.lineup, server, user) ||
-          marksOf(lineup).join() !== marksOf(back.lineup).join()
-        ) {
-          trace("lineup:save", "rejected");
-          return false;
-        }
-        const text = await runAsync(
-          decodeUtf8StrictSteps(bytes),
-          this.options(pause),
-        );
-        if (
-          text === null ||
-          !(await this.diskKnown(server, user, entry, pause))
-        ) {
-          return false;
-        }
-        const disk = entry.disk;
-        if (disk.kind === "version" && back.fileVersion > disk.value) {
-          await this.store.keepCopy(
-            server,
-            user,
-            `v${disk.value}-to${back.fileVersion}`,
-          );
-        }
-        const holds7 = rulesFormats(back.lineup).v7 > 0;
-        if (
-          holds7 &&
-          !entry.rules7 &&
-          disk.kind === "version" &&
-          !(await this.store.keepCopy(server, user, `v${disk.value}-rules7`))
-        ) {
-          // As Fire: reported, and the save goes on.
-          trace("lineup:save", "backup-failed");
-        }
-        // Before the write: one that fails or is cut off may still have changed the file.
-        entry.revision += 1;
-        const saved = await this.store.save(server, user, text);
-        entry.disk = saved
-          ? { kind: "version", value: back.fileVersion }
-          : { kind: "unknown" };
-        // What the file now holds reads as `back`: the next start finds it here and decodes nothing.
-        entry.decoded = saved ? { text, result: back } : null;
-        if (saved) entry.rules7 = holds7;
-        trace("lineup:save", saved ? "saved" : "failed");
-        return saved;
+        return this.saveIn(server, user, entry, lineup, meta, pause);
       },
       false,
     );
+  }
+
+  /**
+   * One change to the stored lineup (Fire's `LineupService.edit`): the file is read, `apply` changes it and it is saved, with
+   * no other write of the account in between, so edits land in the order they were asked for. A save planned from before is
+   * then refused as "changed". Never throws.
+   */
+  edit(
+    server: string,
+    user: string,
+    apply: (lineup: Lineup, moveMarkerMs: bigint | null) => EditOutcome,
+  ): Promise<StoredEdit> {
+    return this.locked<StoredEdit>(
+      server,
+      user,
+      async (entry) => {
+        const start = await this.startOf(server, user, entry);
+        entry.writable = start.writable;
+        if (start.lineup === null || !start.writable) {
+          return { kind: "failed" };
+        }
+        const marker = await this.store.moveMarker(server, user, this.now());
+        const outcome = apply(start.lineup, marker);
+        if (outcome.kind === "refused") {
+          return { kind: "refused", refusal: outcome.refusal };
+        }
+        return (await this.saveIn(
+          server,
+          user,
+          entry,
+          outcome.lineup,
+          start.meta,
+        ))
+          ? { kind: "saved", lineup: outcome.lineup }
+          : { kind: "failed" };
+      },
+      { kind: "failed" },
+    );
+  }
+
+  private async saveIn(
+    server: string,
+    user: string,
+    entry: Entry,
+    lineup: Lineup,
+    meta: RefreshMeta,
+    pause?: YieldNow,
+  ): Promise<boolean> {
+    if (!entry.writable) return false;
+    const bytes = await runAsync(
+      encodeLineupSteps(lineup, meta),
+      this.options(pause),
+    );
+    if (bytes.length > LineupLimits.MAX_FILE_BYTES) return false;
+    const back = await runAsync(decodeLineupSteps(bytes), this.options(pause));
+    if (
+      back.kind !== "loaded" ||
+      !owns(back.lineup, server, user) ||
+      marksOf(lineup).join() !== marksOf(back.lineup).join()
+    ) {
+      trace("lineup:save", "rejected");
+      return false;
+    }
+    const text = await runAsync(
+      decodeUtf8StrictSteps(bytes),
+      this.options(pause),
+    );
+    if (text === null || !(await this.diskKnown(server, user, entry, pause))) {
+      return false;
+    }
+    const disk = entry.disk;
+    if (disk.kind === "version" && back.fileVersion > disk.value) {
+      await this.store.keepCopy(
+        server,
+        user,
+        `v${disk.value}-to${back.fileVersion}`,
+      );
+    }
+    const holds7 = rulesFormats(back.lineup).v7 > 0;
+    if (
+      holds7 &&
+      !entry.rules7 &&
+      disk.kind === "version" &&
+      !(await this.store.keepCopy(server, user, `v${disk.value}-rules7`))
+    ) {
+      // As Fire: reported, and the save goes on.
+      trace("lineup:save", "backup-failed");
+    }
+    // Before the write: one that fails or is cut off may still have changed the file.
+    entry.revision += 1;
+    const saved = await this.store.save(server, user, text);
+    entry.disk = saved
+      ? { kind: "version", value: back.fileVersion }
+      : { kind: "unknown" };
+    // What the file now holds reads as `back`: the next start finds it here and decodes nothing.
+    entry.decoded = saved ? { text, result: back } : null;
+    if (saved) entry.rules7 = holds7;
+    trace("lineup:save", saved ? "saved" : "failed");
+    return saved;
   }
 
   /** Whether the account was saved or forgotten since `revision`: for giving a plan up early. `save`'s own check is the guard. */
@@ -221,6 +277,11 @@ export class LineupKeeper {
       server,
       user,
       async (entry) => {
+        // Channels the viewer made are stored nowhere else: a reset's save replaces the file, and Fire never deletes it. One
+        // that did not read just now may hold some.
+        const start = await this.startOf(server, user, entry);
+        if (start.reason === "readFailed") return false;
+        if (start.lineup?.channels.some(isViewerMade)) return true;
         entry.revision += 1;
         const gone = await this.store.forget(server, user);
         entry.disk = gone ? { kind: "noFile" } : { kind: "unknown" };
