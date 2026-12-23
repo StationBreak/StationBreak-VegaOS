@@ -482,11 +482,13 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
     // Only a shuffle takes a new seed.
     await saveOrder("shuffle");
     expect(rules().ordering).toMatchObject({ mode: "shuffle" });
-    const seed = rules().seed;
+    const before = rules();
+    const seed = before.seed;
     await act(async () => mockList!.onEdit(channel()!.id.value));
     await act(async () => mockSheet!.onReshuffle());
     // The random bytes, then the store.
     await act(() => new Promise((done) => setTimeout(done, 0)));
+    expect(rules()).toEqual({ ...before, seed: rules().seed });
     expect(rules().seed).not.toBe(seed);
     expect(mockSheet!.message).toBe("Saved");
     await saveOrder("rotation");

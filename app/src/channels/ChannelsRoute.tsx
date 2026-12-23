@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { EditChannelScreen } from "./EditChannelScreen";
-import { deletePlan, draftEdit, reshufflePlan, savePlan } from "./channelEdit";
+import {
+  SAVING,
+  deletePlan,
+  draftEdit,
+  reshufflePlan,
+  savePlan,
+} from "./channelEdit";
 import { addBackListener } from "../stan/openingGate";
 import {
   isStepsCancelled,
@@ -396,7 +402,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       const save = run.edit;
       if (save === undefined) return;
       saving.current = true;
-      setCopyProblem("Saving…");
+      setCopyProblem(SAVING);
       const stored = edits.then(async () => {
         const outcome = await save(edit, BigInt(Date.now()));
         if (outcome.kind === "saved") saved.set(run, outcome.lineup);
@@ -493,6 +499,13 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // The new seed is stored at once, and the sheet stays (Fire).
   const onReshuffle = useCallback(() => {
     if (editing === null || saving.current) return;
+    // From here: a second press must not start over this one.
+    saving.current = true;
+    setCopyProblem(SAVING);
+    const failed = (text: string) => {
+      saving.current = false;
+      setCopyProblem(text);
+    };
     copyRandom().then(
       ({ seed }) => {
         const plan = reshufflePlan(
@@ -501,7 +514,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
           seed,
         );
         if (plan.kind === "refused") {
-          setCopyProblem(refusalLine(plan.reason));
+          failed(refusalLine(plan.reason));
           return;
         }
         store(plan.edit, editing.draft.tier, () => {
@@ -509,7 +522,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
           setCopyProblem("Saved");
         });
       },
-      () => setCopyProblem(refusalLine({ kind: "needsPro" })),
+      () => failed("Couldn't save the channel. Try again."),
     );
   }, [editing, run, store]);
 

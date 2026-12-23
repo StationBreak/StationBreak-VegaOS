@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 // The sheet of a channel of the viewer's own (Fire `EditSheet`): name, play order, episodes and films in a row, Save,
-// Reshuffle and Delete channel. OK turns a value row. Back asks before it drops changes; Delete asks first.
+// Reshuffle and Delete channel. OK turns a value row, round past the last. Back asks before it drops changes, and does
+// nothing while a change is stored; Delete asks first.
 
 import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import {
   canReshuffle,
+  DEFAULT_FILM_CAP,
+  DEFAULT_SERIES_CAP,
   shownFilmCap,
   shownSeriesCap,
   showsCaps,
@@ -19,6 +22,7 @@ import { addBackListener } from "../stan/openingGate";
 import type { GuideColors } from "../layout/guideTheme";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { useThemedStyles } from "../layout/useThemedStyles";
+import { SAVING } from "./channelEdit";
 import { ORDER_NAMES } from "./channelSheetText";
 
 const NEXT_ORDER: Record<PlayOrder, PlayOrder> = {
@@ -27,8 +31,28 @@ const NEXT_ORDER: Record<PlayOrder, PlayOrder> = {
   inOrder: "shuffle",
 };
 
-// Caps run 1 to 10 and round again (core `shownCap`).
-const nextCap = (shown: number | null) => ((shown ?? 0) % 10) + 1;
+// Caps run 1 to 10 and round again (core `shownCap`). A turn gives both a value (Fire `capsTurned`): one without the
+// other cannot be saved. From "No limit" it gives both their defaults.
+function capsTurned(
+  draft: ChannelDraft,
+  knob: "seriesCap" | "filmCap",
+): Partial<ChannelDraft> {
+  const shown = shownSeriesCap(draft);
+  const both = {
+    seriesCap: draft.seriesCap ?? DEFAULT_SERIES_CAP,
+    filmCap: draft.filmCap ?? DEFAULT_FILM_CAP,
+  };
+  return shown === null
+    ? { seriesCap: DEFAULT_SERIES_CAP, filmCap: DEFAULT_FILM_CAP }
+    : { ...both, [knob]: (both[knob] % 10) + 1 };
+}
+
+// What the sheet can change, compared by value (Fire's `draft != opened`).
+const changed = (a: ChannelDraft, b: ChannelDraft) =>
+  a.name !== b.name ||
+  a.order !== b.order ||
+  a.seriesCap !== b.seriesCap ||
+  a.filmCap !== b.filmCap;
 
 const orderName = (draft: ChannelDraft): string => {
   if (draft.order !== null) return ORDER_NAMES[draft.order];
@@ -51,19 +75,26 @@ export function EditChannelScreen(props: {
   const styles = useThemedStyles(stylesFor);
   const [draft, setDraft] = useState(props.draft);
   const [asking, setAsking] = useState<"delete" | "leave" | null>(null);
-  const dirty = draft !== props.draft;
+  const dirty = changed(draft, props.draft);
+  const saving = props.message === SAVING;
+  // What the last change came to says nothing of the draft once it is turned again (Fire clears it).
+  const [stale, setStale] = useState<string | null>(null);
+  const message = props.message === stale ? null : props.message;
   useEffect(() => {
     const sub = addBackListener(() => {
       // Back on a question is its way out.
+      if (saving) return true;
       if (asking !== null) setAsking(null);
       else if (dirty) setAsking("leave");
       else onBack();
       return true;
     });
     return () => sub.remove();
-  }, [onBack, asking, dirty]);
-  const change = (next: Partial<ChannelDraft>) =>
+  }, [onBack, asking, dirty, saving]);
+  const change = (next: Partial<ChannelDraft>) => {
+    if (!saving) setStale(props.message);
     setDraft((was) => ({ ...was, ...next }));
+  };
   const series = shownSeriesCap(draft);
   const films = shownFilmCap(draft);
 
@@ -109,30 +140,34 @@ export function EditChannelScreen(props: {
               label={`Play order: ${orderName(draft)}`}
               preferred
               onPress={() =>
-                change({
-                  order:
-                    draft.order === null ? "shuffle" : NEXT_ORDER[draft.order],
-                })
+                // A kept order turns from Shuffle, as Fire's.
+                change({ order: NEXT_ORDER[draft.order ?? "shuffle"] })
               }
             />
             {showsCaps(draft) ? (
               <>
                 <SetupButton
                   label={`Episodes in a row: ${series ?? "No limit"}`}
-                  onPress={() => change({ seriesCap: nextCap(series) })}
+                  onPress={() => change(capsTurned(draft, "seriesCap"))}
                 />
                 <SetupButton
                   label={`Films of a collection in a row: ${films ?? "No limit"}`}
-                  onPress={() => change({ filmCap: nextCap(films) })}
+                  onPress={() => change(capsTurned(draft, "filmCap"))}
                 />
               </>
             ) : null}
-            {props.message === null ? null : (
+            {message === null ? null : (
               <Text aria-live="polite" style={styles.text}>
-                {props.message}
+                {message}
               </Text>
             )}
-            <SetupButton label="Save" onPress={() => props.onSave(draft)} />
+            <SetupButton
+              label="Save"
+              onPress={() => {
+                setStale(null);
+                props.onSave(draft);
+              }}
+            />
             {/* A new seed for what is stored: not over changes that are not (Fire). */}
             {!dirty && canReshuffle(draft) ? (
               <SetupButton label="Reshuffle" onPress={props.onReshuffle} />

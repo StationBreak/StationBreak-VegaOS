@@ -14,6 +14,9 @@ import {
 } from "@stationbreak/core";
 import { PRO_ENTITLED } from "../kids/proGate";
 
+/** What the edit and name steps say while a change is stored. */
+export const SAVING = "Saving…";
+
 /** The draft of the viewer's channel `id`; null when this app cannot edit it. */
 export function draftEdit(lineup: Lineup, id: ChannelId): ChannelDraft | null {
   const opened = openChannel({

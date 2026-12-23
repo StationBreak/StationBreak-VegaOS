@@ -4,7 +4,7 @@
 
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import type { ChannelDraft } from "@stationbreak/core";
+import { draftProblem, type ChannelDraft } from "@stationbreak/core";
 import { SetupButton } from "../setup/SetupFrame";
 import { EditChannelScreen } from "./EditChannelScreen";
 
@@ -60,7 +60,7 @@ describe("the edit sheet", () => {
         )!
         .props.onPress(),
     );
-  const open = (draft = DRAFT) => {
+  const open = (draft = DRAFT, message: string | null = null) => {
     const calls = {
       onSave: jest.fn(),
       onReshuffle: jest.fn(),
@@ -69,7 +69,7 @@ describe("the edit sheet", () => {
     };
     act(() => {
       tree = create(
-        <EditChannelScreen draft={draft} message={null} {...calls} />,
+        <EditChannelScreen draft={draft} message={message} {...calls} />,
       );
     });
     return calls;
@@ -113,11 +113,56 @@ describe("the edit sheet", () => {
     });
     expect(labels()[0]).toBe("Play order: By air date");
     press(/^Play order/);
-    expect(labels()[0]).toBe("Play order: Shuffle");
+    expect(labels()[0]).toBe("Play order: Rotation");
     act(() => tree!.unmount());
     open({ ...DRAFT, seriesCap: 10 });
     press(/^Episodes/);
     expect(labels()[1]).toBe("Episodes in a row: 1");
+  });
+
+  const UNCAPPED: ChannelDraft = {
+    ...DRAFT,
+    seriesCap: null,
+    filmCap: null,
+    kept: [{ kind: "noCaps" }],
+    sources: [{ kind: "genre", key: "Western", label: "Western" }],
+  };
+
+  it.each([/^Episodes/, /^Films/])(
+    "gives both caps on the first turn from No limit (%s), so it saves",
+    (row) => {
+      const calls = open(UNCAPPED);
+      expect(labels()[1]).toBe("Episodes in a row: No limit");
+      press(row);
+      press("Save");
+      const sent: ChannelDraft = calls.onSave.mock.calls[0][0];
+      expect(sent).toMatchObject({ seriesCap: 3, filmCap: 1 });
+      expect(draftProblem(UNCAPPED)).toBeNull();
+      expect(draftProblem(sent)).toBeNull();
+    },
+  );
+
+  it("fills the other cap after Rotation shows the defaults", () => {
+    const calls = open(UNCAPPED);
+    press(/^Play order/);
+    press(/^Films/);
+    press("Save");
+    const sent: ChannelDraft = calls.onSave.mock.calls[0][0];
+    expect(sent).toMatchObject({ seriesCap: 3, filmCap: 2 });
+    expect(draftProblem(sent)).toBeNull();
+  });
+
+  it("is not dirty once turned back, and ignores Back while it saves", () => {
+    const calls = open();
+    press(/^Play order/);
+    press(/^Play order/);
+    press(/^Play order/);
+    expect(labels()).toContain("Reshuffle");
+    act(() => tree!.unmount());
+    const saving = open({ ...DRAFT }, "Saving…");
+    act(() => void mockBack!());
+    expect(saving.onBack).not.toHaveBeenCalled();
+    expect(calls.onBack).not.toHaveBeenCalled();
   });
 
   it("asks before Delete; Cancel and Back keep the channel", () => {
