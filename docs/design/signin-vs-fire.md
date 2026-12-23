@@ -39,8 +39,10 @@ user goes to sign-in for the stored server.
 
 Focus: the server step opens on the field, then follows the phase (Cancel while testing, Continue when found, the error's first step on an
 error, Test after Cancel or the dialog's Cancel, the field after Edit address). The cleartext dialog is "Connect without encryption?" with
-Cancel first and focused, then "Connect anyway"; Back is Cancel. Sign-in opens on Username; a wrong password puts the focus on the password,
-any other failure on Edit address; Back is the server step, or stops a Quick Connect that is waiting (its panel has Cancel focused).
+Cancel first and focused, then "Connect anyway"; Back is Cancel. Sign-in opens on Username; a refused password (401 or 403), a timeout, an
+unreachable network, a server error or an unknown one puts the focus on the password, anything about the address on Edit address (a Quick
+Connect the server fails too); typing clears the message. Back is the server step, or stops a Quick Connect that is waiting (its panel has
+Cancel focused).
 
 Progress: the Fire spinner (`ProgressSpinner.kt`: 28 dp, 4 dp round arc of 270 degrees in the text colour, 1100 ms a turn, still under reduced
 motion) is `app/src/setup/ProgressSpinner.tsx`, beside "Checking your server…", "Testing…" and "Signing in…" (both after 400 ms), "Loading your

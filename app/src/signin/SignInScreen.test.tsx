@@ -193,7 +193,8 @@ describe("the sign-in step", () => {
       await signIn(tree);
       expect(onSignIn).not.toHaveBeenCalled();
       expect(drawn(tree)).toContain("Type your username, then choose Sign in.");
-      expect(drawn(tree)).toContain("Username is empty");
+      // The sentence alone, under the field, as Fire's.
+      expect(drawn(tree)).not.toContain("Username is empty");
       expect(drawn(tree)).toContain("DIDN'T TAKE. AGAIN?");
       expect(preferred(tree)).toEqual(["Username"]);
       act(() => tree.unmount());
@@ -241,7 +242,7 @@ describe("the sign-in step", () => {
       act(() => tree.unmount());
     });
 
-    it("any other failure offers Edit address, focused, which goes back to the server step", async () => {
+    it("a failure about the address offers Edit address, focused, which goes back to the server step", async () => {
       const onEditAddress = jest.fn();
       const tree = mount(
         element({
@@ -249,7 +250,7 @@ describe("the sign-in step", () => {
           onSignIn: () =>
             Promise.resolve({
               ok: false,
-              kind: "Timeout",
+              kind: "DnsFailure",
               message: "x",
               needsCleartextConfirmation: false,
             }),
@@ -258,11 +259,51 @@ describe("the sign-in step", () => {
       typeInto(tree, "Username", "tester");
       await signIn(tree);
       expect(drawn(tree)).toContain(
-        "The server didn’t answer in time. Check that it is turned on and on the same network.",
+        copyFor({ kind: "DnsFailure", causes: [] }).message,
       );
       expect(preferred(tree)).toEqual(["Edit address"]);
       press(tree, "Edit address");
       expect(onEditAddress).toHaveBeenCalledTimes(1);
+      act(() => tree.unmount());
+    });
+
+    // Fire `focusesPassword` and `retypePassword`: a failure likely to pass is tried again from Password.
+    it.each([
+      ["Timeout", true],
+      ["NetworkUnreachable", true],
+      ["ServerError", true],
+      ["Unknown", true],
+      ["HttpForbidden", false],
+    ] as const)(
+      "a %s failure puts the focus on Password (Edit address: %s)",
+      async (kind, offered) => {
+        const tree = mount(
+          element({
+            onSignIn: () =>
+              Promise.resolve({
+                ok: false,
+                kind,
+                message: "x",
+                needsCleartextConfirmation: false,
+              }),
+          }),
+        );
+        typeInto(tree, "Username", "tester");
+        await signIn(tree);
+        expect(preferred(tree)).toEqual(["Password"]);
+        expect(buttons(tree).includes("Edit address")).toBe(offered);
+        act(() => tree.unmount());
+      },
+    );
+
+    it("typing clears what the last attempt said, as on Fire", async () => {
+      const tree = mount(element({ onSignIn: () => Promise.resolve(wrong) }));
+      typeInto(tree, "Username", "tester");
+      await signIn(tree);
+      expect(drawn(tree)).toContain("Wrong username or password.");
+      typeInto(tree, "Password", "s");
+      expect(drawn(tree)).not.toContain("Wrong username or password.");
+      expect(drawn(tree)).toContain("PUT YOUR FEET UP");
       act(() => tree.unmount());
     });
 
@@ -512,6 +553,22 @@ describe("the sign-in step", () => {
       },
     );
 
+    it("a Quick Connect the server failed offers Edit address, as a sign-in does, and typing clears it", () => {
+      const q = quick();
+      const tree = mount(element({ onQuickConnect: q.onQuickConnect }));
+      press(tree, "Quick Connect");
+      q.emit({
+        kind: "Ended",
+        message: "x",
+        error: { kind: "DnsFailure", causes: [] },
+        needsCleartextConfirmation: false,
+      });
+      expect(preferred(tree)).toEqual(["Edit address"]);
+      typeInto(tree, "Username", "t");
+      expect(buttons(tree)).not.toContain("Edit address");
+      act(() => tree.unmount());
+    });
+
     it("Quick Connect off over plain http keeps the line that does not point to a password", () => {
       const q = quick();
       const tree = mount(element({ onQuickConnect: q.onQuickConnect }));
@@ -539,6 +596,7 @@ describe("the sign-in step", () => {
         needsCleartextConfirmation: false,
       });
       expect(drawn(tree)).toContain("Quick Connect disabled");
+      expect(drawn(tree)).not.toContain("AGAIN?");
       expect(preferred(tree)).toEqual(["Password"]);
       act(() => tree.unmount());
     });
