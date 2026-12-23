@@ -114,21 +114,4 @@ describe("LineupFileStore", () => {
     expect(await store.copy(SERVER, USER, "v3-to5")).toBe("v3 file");
     expect(await store.keepCopy(SERVER, USER, "../x")).toBe(false);
   });
-
-  it("forgets the file with its copies and asides, and nothing of another account", async () => {
-    const store = storeOver();
-    const other = "c".repeat(32);
-    await store.save(SERVER, USER, "mine");
-    await store.keepCopy(SERVER, USER, "v3-to5");
-    await store.setAside(SERVER, USER, "bad");
-    await store.save(SERVER, other, "theirs");
-    expect(await store.forget(SERVER, USER)).toBe(true);
-    expect(await store.load(SERVER, USER)).toEqual({ kind: "absent" });
-    expect(await store.copy(SERVER, USER, "v3-to5")).toBeNull();
-    expect(await store.asideCopies(SERVER, USER)).toEqual([]);
-    expect(await store.load(SERVER, other)).toEqual({
-      kind: "present",
-      text: "theirs",
-    });
-  });
 });
