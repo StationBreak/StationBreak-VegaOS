@@ -1455,8 +1455,8 @@ const AppScreens = ({
                     () => {
                       // The last edit still out failed: the fetch held back for it goes up (#778).
                       const state = behind.current;
-                      const held = state?.held;
-                      if (!state || !held || state.replans > 0) return;
+                      const kept = state?.held;
+                      if (!state || !kept || state.replans > 0) return;
                       state.held = null;
                       setScreen((now) =>
                         now.kind === "channels" &&
@@ -1464,7 +1464,7 @@ const AppScreens = ({
                         state.stale.has(now.run)
                           ? {
                               ...now,
-                              run: held,
+                              run: kept,
                               liveKey: now.liveKey ?? String(now.run.nowMs),
                             }
                           : now,
