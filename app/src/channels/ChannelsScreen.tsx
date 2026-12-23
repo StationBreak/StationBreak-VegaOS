@@ -43,6 +43,7 @@ import {
 } from "./channelsModel";
 import { ChannelPropertiesSheet } from "./ChannelPropertiesSheet";
 import { formatClock } from "../guide/guideDetails";
+import { useOkRepeat } from "../guide/okRepeat";
 import { dpUnit } from "../layout/designScale";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import { useSafeInsets } from "../layout/ScreenFitContext";
@@ -620,11 +621,15 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     ],
   );
 
-  // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1).
+  // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1), and a held OK only once:
+  // from the guide, the press that opened the sheet may still be down.
+  const okRepeat = useOkRepeat(props.about != null);
   useTVEventHandler(
     unlessOpening((event) => {
       const key = channelKeyOf(event.eventType);
-      if (key !== null && event.eventKeyAction !== 1) press(key);
+      const released = event.eventKeyAction === 1;
+      if (okRepeat(key === "OK", released) || released) return;
+      if (key !== null) press(key);
     }),
   );
   // Back goes through the platform's back handler, which this consumes so the app does not exit under the screen.

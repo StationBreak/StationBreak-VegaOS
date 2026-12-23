@@ -2,6 +2,7 @@
 
 import React from "react";
 import { act, create } from "react-test-renderer";
+import * as quietGate from "../input/quietGate";
 import { withTheme } from "../layout/testing";
 import { runEngine } from "../runEngine";
 import { ChannelPropertiesSheet, statusLine } from "./ChannelPropertiesSheet";
@@ -196,6 +197,55 @@ describe("the Channels screen", () => {
     expect(sheet()).toHaveLength(0);
     press("select");
     expect(sheet().length).toBeGreaterThan(0);
+    act(() => tree.unmount());
+  });
+});
+
+describe("the sheet opened from the guide", () => {
+  async function open(onClose: () => void, onWatch: () => void) {
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(
+        withTheme(
+          <ChannelsScreen
+            ctx={CTX}
+            choices={[]}
+            about={openChannels(CTX, []).rows[0].id}
+            onSave={jest.fn()}
+            onReset={jest.fn()}
+            onHousehold={jest.fn()}
+            onWatch={onWatch}
+            onClose={onClose}
+          />,
+          null,
+        ),
+      );
+    });
+    return tree;
+  }
+  const send = (eventType: string, eventKeyAction = 0) =>
+    act(() => mockKeys[mockKeys.length - 1]({ eventType, eventKeyAction }));
+
+  it("is drawn alone, and says Back returns to the guide", async () => {
+    const tree = await open(jest.fn(), jest.fn());
+    const texts = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    expect(texts).toContain("BACK  Return to the guide");
+    expect(texts).not.toContain("Channels");
+    act(() => tree.unmount());
+  });
+
+  it("ignores the repeats of the OK that opened it, and takes the next press", async () => {
+    let at = 0;
+    jest.spyOn(quietGate, "monotonicMs").mockImplementation(() => at);
+    const onWatch = jest.fn();
+    const tree = await open(jest.fn(), onWatch);
+    for (at = 500; at <= 2000; at += 500) send("select");
+    expect(onWatch).not.toHaveBeenCalled();
+    send("select", 1);
+    send("select");
+    expect(onWatch).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });
 });

@@ -916,6 +916,12 @@ describe("the properties sheet (Fire `ChannelPropertiesSheet`)", () => {
     ]);
   });
 
+  it("opened from the guide, leaves the screen by Cancel too", () => {
+    const screen = openChannels(ctx, [], true, "leftovers:shelf");
+    expect(panelChoices(screen)).toEqual(["cancel"]);
+    expect(channelsKey(screen, "OK", ctx).effects).toEqual([{ kind: "close" }]);
+  });
+
   it("watches and closes from the sheet", () => {
     const out = channelsKey(about("leftovers:one"), "OK", ctx);
     expect(out.effects).toEqual([
