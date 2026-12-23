@@ -547,13 +547,18 @@ describe("LiveScreen", () => {
 
   it("with only a Pro-locked channel on, it says there are none, not that Family Mode refuses (#748)", () => {
     const days = ["a", "b", "c", "d", "e", "f"].map((id, i) => ({
-      ...dayOf(i + 1, [[0, 24 * 60, `i${i + 1}`, 0]]),
+      // The five kept ones are shelved, so their days are hidden.
+      ...dayOf(
+        i + 1,
+        [[0, 24 * 60, `i${i + 1}`, 0]],
+        id === "f" ? null : "EmptyToday",
+      ),
       channel: createLineupChannel({
         id: channelId(`custom:${id}`),
         defaultNumber: null,
         numberOverride: i + 1,
         nameOverride: null,
-        state: id === "f" ? "on" : "off",
+        state: id === "f" ? "on" : "shelf",
         source: customSource(rules([Src.genre("drama")], {})),
         onSinceMs: 5n,
       }),
