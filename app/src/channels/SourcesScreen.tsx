@@ -48,33 +48,37 @@ export function SourcesScreen(props: {
   return (
     <View style={styles.page}>
       <Text style={styles.text}>{props.heading}</Text>
-      <View style={styles.tabs}>
-        {SOURCE_TABS.map(([key, label]) => (
-          <SetupButton
-            key={key}
-            label={label}
-            emphasis={key === tab}
-            preferred={key === "collection"}
-            onPress={() => setTab(key)}
+      <View style={styles.columns}>
+        {/* The tabs, one under another, beside the list (Fire `SourceTabs`). */}
+        <View style={styles.tabs}>
+          {SOURCE_TABS.map(([key, label]) => (
+            <SetupButton
+              key={key}
+              label={label}
+              emphasis={key === tab}
+              preferred={key === "collection"}
+              onPress={() => setTab(key)}
+            />
+          ))}
+          <SetupButton label="Done" onPress={props.onDone} />
+        </View>
+        <View style={styles.entries}>
+          {tab === "title" ? (
+            <SetupField
+              label="Search"
+              hint="Type part of a name (2 to 64 characters)"
+              value={search}
+              onChangeText={setSearch}
+            />
+          ) : null}
+          <TickList
+            rows={rows}
+            ticked={sources}
+            onChange={props.onChange}
+            sayEmpty={tab !== "title"}
           />
-        ))}
-        <SetupButton label="Done" onPress={props.onDone} />
+        </View>
       </View>
-      {tab === "title" ? (
-        <SetupField
-          label="Search"
-          hint="Type part of a name (2 to 64 characters)"
-          value={search}
-          onChangeText={setSearch}
-        />
-      ) : null}
-      <TickList
-        rows={rows}
-        ticked={sources}
-        onChange={props.onChange}
-        logAs="source"
-        sayEmpty={tab !== "title"}
-      />
     </View>
   );
 }
@@ -82,6 +86,9 @@ export function SourcesScreen(props: {
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
     page: { flex: 1, rowGap: 16 },
-    tabs: { flexDirection: "row", flexWrap: "wrap", columnGap: 16 },
+    columns: { flex: 1, flexDirection: "row", columnGap: 32 },
+    // Fire's 168 dp.
+    tabs: { width: 336, rowGap: 8 },
+    entries: { flex: 1, rowGap: 16 },
     text: { color: c.textPrimary, fontSize: 32 },
   });

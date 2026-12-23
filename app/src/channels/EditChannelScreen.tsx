@@ -127,6 +127,8 @@ export function EditChannelScreen(props: {
   const series = shownSeriesCap(draft);
   const films = shownFilmCap(draft);
   const { library } = props;
+  // Only a channel not made yet cannot be deleted. Without its library it has no Sources row to start on.
+  const isNew = props.onDelete === undefined && library !== undefined;
 
   return (
     <View style={[styles.screen, padding]}>
@@ -190,7 +192,8 @@ export function EditChannelScreen(props: {
                 <>
                   <SetupButton
                     label={`Sources: ${sourcesText(draft.sources) || "Nothing"}`}
-                    preferred={from === "sources"}
+                    // A new channel starts on the row it cannot be saved without (Fire starts on its sources step).
+                    preferred={from === "sources" || (from === null && isNew)}
                     logAs="sources"
                     onPress={() => open("sources")}
                   />
@@ -210,7 +213,7 @@ export function EditChannelScreen(props: {
               )}
               <SetupButton
                 label={`Play order: ${orderName(draft)}`}
-                preferred={from === null}
+                preferred={from === null && !isNew}
                 onPress={() =>
                   // A kept order turns from Shuffle, as Fire's.
                   change({ order: NEXT_ORDER[draft.order ?? "shuffle"] })

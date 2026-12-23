@@ -6,12 +6,13 @@ import React, * as mockReact from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { DraftSource } from "@stationbreak/core";
 import { runEngine } from "../runEngine";
-import { SetupButton, SetupField } from "../setup/SetupFrame";
+import { SetupButton, SetupField, SetupRow } from "../setup/SetupFrame";
 import { sameSource, sourceRows, sourcesText, toggled } from "./channelSources";
 import { SourcesScreen } from "./SourcesScreen";
 
 jest.mock("../setup/SetupFrame", () => ({
   SetupButton: () => null,
+  SetupRow: () => null,
   SetupField: () => null,
 }));
 jest.mock("@shopify/flash-list", () => ({
@@ -81,6 +82,8 @@ describe("the sources as data", () => {
 describe("SourcesScreen", () => {
   let tree: ReactTestRenderer | null = null;
   afterEach(() => act(() => tree?.unmount()));
+  const row = (label: string) =>
+    tree!.root.findAllByType(SetupRow).find((r) => r.props.label === label)!;
   const button = (label: string) =>
     tree!.root.findAllByType(SetupButton).find((b) => b.props.label === label)!;
 
@@ -99,7 +102,8 @@ describe("SourcesScreen", () => {
       );
     });
     act(() => button("Genres").props.onPress());
-    act(() => button(`✓ ${first.text}`).props.onPress());
+    expect(row(`${first.text}, Updates itself`).props.checked).toBe(true);
+    act(() => row(`${first.text}, Updates itself`).props.onPress());
     expect(onChange).toHaveBeenCalledWith([]);
     expect(tree!.root.findAllByType(SetupField)).toHaveLength(0);
     act(() => button("Choose shows and films").props.onPress());
@@ -131,19 +135,43 @@ describe("SourcesScreen", () => {
         />,
       );
     });
-    act(() => button("✓ Kids").props.onPress());
+    act(() => row("Kids, Updates itself").props.onPress());
     expect(onChange).toHaveBeenLastCalledWith([]);
     act(() => button("Choose shows and films").props.onPress());
     act(() => tree!.root.findByType(SetupField).props.onChangeText("zor"));
-    const hit = tree!.root
-      .findAllByType(SetupButton)
-      .find((b) => b.props.label.startsWith("Zorro"))!;
-    // Names from the library never reach the log.
-    expect(hit.props.logAs).toBe("source");
+    const hit = row("Zorro, Updates itself");
+    expect(hit.props.checked).toBe(false);
     act(() => hit.props.onPress());
     expect(onChange).toHaveBeenLastCalledWith([
       library,
       expect.objectContaining({ kind: "show", label: "Zorro" }),
     ]);
+  });
+
+  it("does not say a single film updates itself", () => {
+    const films = {
+      ...RUN.library,
+      snapshot: {
+        ...RUN.library.snapshot,
+        items: RUN.library.snapshot.items
+          .filter((i) => i.item.kind === "Movie")
+          .slice(0, 1)
+          .map((i) => ({ ...i, name: "Zorro" })),
+      },
+    };
+    act(() => {
+      tree = create(
+        <SourcesScreen
+          heading="Sources"
+          library={films}
+          sources={[]}
+          onChange={jest.fn()}
+          onDone={jest.fn()}
+        />,
+      );
+    });
+    act(() => button("Choose shows and films").props.onPress());
+    act(() => tree!.root.findByType(SetupField).props.onChangeText("zor"));
+    expect(row("Zorro")).toBeDefined();
   });
 });

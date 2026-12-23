@@ -47,7 +47,7 @@ export function sourceRows(
         key: hit.id,
         label: hit.name,
       },
-      text: hit.year === null ? hit.name : `${hit.name} (${hit.year})`,
+      text: hit.name,
     }));
   }
   const entries =
