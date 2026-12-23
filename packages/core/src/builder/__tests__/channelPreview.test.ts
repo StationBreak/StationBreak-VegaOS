@@ -6,7 +6,9 @@ import { channelId } from "../../model/channelId";
 import { canonicalId, type RuleSnapshot } from "../../model/types";
 import { readRulesText } from "../../rules/reader";
 import type { ChannelRules } from "../../rules/types";
-import { movie, snapshot } from "../../testing/snapshots";
+import { channelDays } from "../../engine/lineup/channelDays";
+import { episode, movie, series, snapshot } from "../../testing/snapshots";
+import { draftToRules } from "../draftRules";
 import { draftFromRules, type ChannelDraft } from "../channelDraft";
 import { previewSteps, type PreviewRequest } from "../channelPreview";
 
@@ -197,5 +199,102 @@ describe("previewSteps", () => {
     const origin = channelId("starter:after-hours");
     expect(preview({ origin }).kind).toBe("unavailable");
     expect(preview({ origin, adultAllowed: true }).kind).toBe("ready");
+  });
+
+  it("airs nothing a kids channel's hold leaves out", () => {
+    const sources = [
+      { kind: "genre", key: "Children", label: "Children" },
+      { kind: "genre", key: "Horror", label: "Horror" },
+    ] as const;
+    const family = snapshot({
+      items: [1, 2, 3]
+        .map((n) => film(n, "Children"))
+        .concat(film(8, "Horror", "R")),
+    });
+    const open = preview({ draft: draft({ sources }) }, () => family);
+    const held = preview(
+      { draft: draft({ sources, tier: "tots" }) },
+      () => family,
+    );
+    if (open.kind !== "ready" || held.kind !== "ready") throw new Error();
+    expect(open.itemCount).toBe(4);
+    expect(held.itemCount).toBe(3);
+    expect(held.next.map((i) => i.name)).not.toContain("Film 8");
+  });
+
+  it("skips an R pick on a teens channel", () => {
+    const result = preview({
+      draft: draft({
+        tier: "teens",
+        sources: [{ kind: "pick", key: id(8), label: "Scary" }],
+      }),
+    });
+    expect(result).toEqual({
+      kind: "nothingFits",
+      skipped: [{ label: "Scary", reason: "notMadeForKids" }],
+    });
+  });
+
+  it("previews what the lineup then airs, from the one on air", () => {
+    const rules = draftToRules(draft(), 0, { kind: "new", carry: null });
+    const held = createLineup({
+      ...lineup,
+      channels: [lineupChannel("custom:b", 601, customSource(rules))],
+    });
+    const [aired] = channelDays(held, NOON, () => library, {
+      extrasFromMs: 0n,
+    });
+    const expected = aired.day.blocks.flatMap((block) =>
+      block.endMs > NOON && block.content.kind === "Program"
+        ? [block.content.itemId]
+        : [],
+    );
+    const result = preview({ lineup: held, editing: channelId("custom:b") });
+    if (result.kind !== "ready") throw new Error(result.kind);
+    expect(expected.length).toBeGreaterThan(1);
+    expect(result.next.map((i) => i.id).slice(0, expected.length)).toEqual(
+      expected,
+    );
+  });
+
+  it("leaves extras out and names episodes by their series", () => {
+    const show = { ...series(id(50), {}), name: "Show" };
+    const one = episode(id(51), id(50), { runtimeMs: HOUR });
+    const clip = { ...film(52), name: "Trailer" };
+    const short = {
+      ...clip,
+      item: { ...clip.item, runtimeMs: 30_000n },
+    };
+    const held = snapshot({
+      items: [
+        {
+          ...one,
+          name: "Pilot",
+          item: { ...one.item, seasonNumber: 1, episodeNumber: 2 },
+        },
+        short,
+      ],
+      series: [show],
+    });
+    const result = preview(
+      {
+        draft: draft({
+          sources: [
+            { kind: "show", key: id(50), label: "Show" },
+            { kind: "pick", key: id(52), label: "Trailer" },
+          ],
+        }),
+      },
+      () => held,
+    );
+    if (result.kind !== "ready") throw new Error(result.kind);
+    expect(result.itemCount).toBe(1);
+    expect(result.next[0]).toMatchObject({
+      name: "Pilot",
+      seriesName: "Show",
+      season: 1,
+      episode: 2,
+      minutes: 60,
+    });
   });
 });

@@ -24,7 +24,7 @@ import {
   type CanonicalId,
   type RuleSnapshot,
 } from "../model/types";
-import { AFTER_HOURS_KEY, isAdultMarked } from "../rules/adultMark";
+import { AFTER_HOURS_KEY } from "../rules/adultMark";
 import type { ChannelRules, Source } from "../rules/types";
 import { build as epochPoolOf } from "../scheduler/epochPool";
 import { buildDay, type Day } from "../scheduler/day";
@@ -32,7 +32,7 @@ import { cutoff, epochNumber } from "../scheduler/epochs";
 import type { ChannelDraft, DraftSource } from "./channelDraft";
 import { tierNormalised } from "./draftProblems";
 import { draftToRules, type RulesTarget } from "./draftRules";
-import { tierOfNumber, type FamilyTier } from "./familyTier";
+import { TIER_BANDS, tierOfNumber, type FamilyTier } from "./familyTier";
 
 // Ported from the reference's `ChannelPreviews.kt` (spec 22, Fire v1.0.0): what a channel being built would air, from
 // the same pool, ceiling, policy and day layout the lineup's days use. Nothing is saved.
@@ -118,7 +118,7 @@ function* previewOf(request: PreviewRequest): Steps<ChannelPreview> {
 
   const rules = draftToRules(draft, lineup.utcOffsetMinutes, target);
   const channel = syntheticChannel(lineup, draft, rules, atMs, catalog);
-  const ceilings = new Ceilings(catalog);
+  const ceilings = new Ceilings(catalog, lineup.catalogVersion);
   const settings = schedulerSettingsFromRules(rules);
   const first = epochNumber(settings, atMs);
 
@@ -214,16 +214,9 @@ function targetOf(request: PreviewRequest): RulesTarget | null {
     held?.kind === "starter" || held?.kind === "custom" ? held.rules : null;
   // A built-in whose copies are adult content (#984): After Hours. Read from the stored channel, never from a draft.
   const adult = held?.kind === "starter" && held.recipeKey === AFTER_HOURS_KEY;
-  if (
-    (adult || (carry !== null && isAdultMarked(carry))) &&
-    !request.adultAllowed
-  ) {
-    return null;
-  }
+  if (adult && !request.adultAllowed) return null;
   return { kind: "new", carry, adult };
 }
-
-const TIER_BAND = { tots: "kids", kids: "family", teens: "teen" } as const;
 
 // A channel as the lineup would hold it: the draft's number (a family draft in its tier's band, so the hold and the
 // ceiling follow from it), or the first free one.
@@ -235,7 +228,7 @@ function syntheticChannel(
   catalog: StarterCatalogView,
 ): LineupChannel {
   const tier: FamilyTier | null = draft.tier;
-  const band = tier === null ? null : TIER_BAND[tier];
+  const band = tier === null ? null : TIER_BANDS[tier];
   const picked =
     draft.number !== null && tierOfNumber(draft.number) === tier
       ? draft.number
