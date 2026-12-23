@@ -1984,6 +1984,30 @@ describe("the first tune of the process waits longer for its first picture (Fire
     await t.controller.stop();
   });
 
+  it.each([
+    ["only the current frame ready", 2, false, ["player"]],
+    ["enough data to go on", 4, false, []],
+    ["its picture back before the deadline", 2, true, []],
+  ])(
+    "after a waiting during a seek, a landing with %s (#732)",
+    async (_, readyState, plays, errors) => {
+      const t = setup({ playTimeoutMs: 20_000 });
+      t.controller.start(t.target());
+      await tick(1_000);
+      t.players[0].emit("playing");
+      t.controller.seek(30_000);
+      Object.assign(t.players[0], { seeking: true });
+      t.players[0].emit("waiting");
+      Object.assign(t.players[0], { seeking: false, readyState });
+      t.players[0].emit("seeked");
+      expect(t.seeks()).toBe(1);
+      if (plays) t.players[0].emit("playing");
+      await tick(20_100);
+      expect(t.errors).toEqual(errors);
+      await t.controller.stop();
+    },
+  );
+
   it("refuses to seek a player whose position was dropped (#733)", async () => {
     const t = setup();
     t.controller.start(t.target());
