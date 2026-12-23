@@ -3239,76 +3239,36 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
-    // Channels open over the stored lineup, an edit still planning, and the fetch behind the launch settled under it.
-    const editUnderChannels = async () => {
-      held();
-      const lineupWith = (number: number) => ({
-        channels: [
-          {
-            id: { value: "one" },
-            defaultNumber: number,
-            numberOverride: null,
-            state: "on",
-          },
-        ],
-      });
-      mockStored.answer = { ...STORED_RUN, lineup: lineupWith(1) };
-      const tree = await mount(<App />);
-      await settle();
-      await act(async () => mockLive.props?.onChannels?.());
-      const { run: opened, onDone } = mockChannels.props!;
-      let reject!: (error: Error) => void;
-      await act(async () =>
-        mockChannels.props?.onReplanning?.(
-          new Promise<unknown>((_resolve, fail) => (reject = fail)),
-        ),
-      );
-      await behind();
-      await fetchSettles(0, { ...FRESH_RUN, lineup: lineupWith(5) });
-      const fail = () => act(async () => reject(new Error("synthetic")));
-      const close = (watch: number | null) =>
-        act(async () => onDone?.(opened, watch));
-      return { tree, opened, fail, close };
-    };
-
     it.each([
-      ["Back", null],
-      ["Watch", 1],
+      ["while Channels is open", false],
+      ["after Channels closed", true],
     ])(
-      "a replan rejected with Channels open: %s then shows the fetched lineup (#783)",
-      async (_, watch) => {
-        const { tree, opened, fail, close } = await editUnderChannels();
-        await fail();
-        // The open screen keeps its own lineup.
-        expect(mockChannels.props?.run).toBe(opened);
-        await close(watch);
-        expect(mockLive.props?.run?.nowMs).toBe(FRESH_RUN.nowMs);
-        expect(mockLive.props?.startChannel).toBe(watch === null ? null : 5);
+      "a replan rejected %s, the fetch kept off the screen, fetches again (#783)",
+      async (_, closedFirst) => {
+        held();
+        mockStored.answer = STORED_RUN;
+        const tree = await mount(<App />);
+        await settle();
+        await act(async () => mockLive.props?.onChannels?.());
+        const { run: opened, onDone } = mockChannels.props!;
+        let reject!: (error: Error) => void;
+        await act(async () =>
+          mockChannels.props?.onReplanning?.(
+            new Promise<unknown>((_resolve, fail) => (reject = fail)),
+          ),
+        );
+        await behind();
+        await fetchSettles(0, FRESH_RUN);
+        if (closedFirst) await act(async () => onDone?.(opened, null));
+        await act(async () => reject(new Error("synthetic")));
+        await behind();
+        await fetchSettles(1, BOTH);
+        if (!closedFirst) await act(async () => onDone?.(opened, null));
+        expect(mockLive.props?.run).toBe(BOTH);
+        expect(mockLive.mounts).toBe(1);
         act(() => tree.unmount());
       },
     );
-
-    it("a replan rejected after Channels closed leaves the fetched lineup up (#783)", async () => {
-      const { tree, fail, close } = await editUnderChannels();
-      await close(null);
-      await fail();
-      expect(mockLive.props?.run?.nowMs).toBe(FRESH_RUN.nowMs);
-      expect(mockLive.mounts).toBe(1);
-      act(() => tree.unmount());
-    });
-
-    it("Family Mode closing Channels shows the fetched lineup (#783)", async () => {
-      const { tree, fail } = await editUnderChannels();
-      await fail();
-      await act(async () =>
-        mockLock.set({
-          kind: "known",
-          state: { enabled: true, cap: "kids", pinSet: true },
-        }),
-      );
-      expect(mockLive.props?.run?.nowMs).toBe(FRESH_RUN.nowMs);
-      act(() => tree.unmount());
-    });
 
     const changeLibraries = async () => {
       await act(async () => {

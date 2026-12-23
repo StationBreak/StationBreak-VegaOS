@@ -523,17 +523,7 @@ const AppScreens = ({
       now.kind === "channels" &&
       (now.view === "manage" || now.view === "results")
     ) {
-      const shown = heldFor(now.run);
-      setScreen(
-        shown === now.run
-          ? { kind: "channels", run: now.run, view: "live" }
-          : {
-              kind: "channels",
-              run: shown,
-              view: "live",
-              liveKey: String(now.run.nowMs),
-            },
-      );
+      setScreen({ kind: "channels", run: now.run, view: "live" });
     } else if (now.kind === "channels" && now.view === "libraries") {
       leaveLibraries(now);
     }
@@ -1039,26 +1029,16 @@ const AppScreens = ({
   };
 
   // That fetch, and the channel edits made meanwhile (#715): `stale` holds the stored lineup and its replans, which have the old library.
-  // An edit of one of them that lands is stored, so another fetch after it plans the new library with it. `fetched` is the last fetch's
-  // lineup, `edits` counts the landed ones (a fetch is shown only if none landed while it ran) and `busy` keeps fetches one at a time.
+  // An edit of one of them that lands is stored (a failed one may be), so another fetch after it plans the new library with it. `fetched` is the last fetch's
+  // lineup, `edits` counts the ended ones (a fetch is shown only if none ended while it ran) and `busy` keeps fetches one at a time.
   const behind = useRef<{
     readonly stale: WeakSet<LineupResult>;
     fetched: LineupResult | null;
-    // The last fetch's lineup while no edit has landed since it: what `heldFor` may put up.
-    held: LineupResult | null;
     edits: number;
     busy: boolean;
     librariesChanged: boolean;
     readonly fetch: () => Promise<void>;
   } | null>(null);
-  // The lineup to show in `run`'s place once Channels has closed or an edit has failed: the fetch kept off the screen, while `run` is
-  // still the stored lineup or a replan of it (#783).
-  const heldFor = (run: LineupResult): LineupResult => {
-    const state = behind.current;
-    return state?.held && !state.librariesChanged && state.stale.has(run)
-      ? state.held
-      : run;
-  };
   // The fetch behind a launch from stored data. It stores the new lineup and library itself; here the result only replaces the lineup in
   // use. It never shows an error: offline, or any failure, keeps what plays (only a refused token signs out, as any load does). The swap
   // changes `run` under a live screen that keeps its key, so nothing is retuned: the programme on air plays on from the days it was
@@ -1109,7 +1089,6 @@ const AppScreens = ({
           return;
         }
         state.fetched = fresh;
-        if (state.edits === edits) state.held = fresh;
         const now = screenNow.current;
         if (
           // An edit that landed during this fetch is not surely in it: the next one has it.
@@ -1141,7 +1120,6 @@ const AppScreens = ({
     const state: NonNullable<typeof behind.current> = {
       stale: new WeakSet([shown]),
       fetched: null,
-      held: null,
       edits: 0,
       busy: true,
       librariesChanged: false,
@@ -1435,25 +1413,17 @@ const AppScreens = ({
                           : now,
                       );
                       if (stale) {
-                        state.held = null;
                         state.edits++;
                         if (!state.busy) state.fetch();
                       }
                     },
                     () => {
-                      // Under Channels it waits for the close, so the open screen keeps its own lineup.
-                      setScreen((now) => {
-                        if (now.kind !== "channels" || now.view === "manage")
-                          return now;
-                        const shown = heldFor(now.run);
-                        return shown === now.run
-                          ? now
-                          : {
-                              ...now,
-                              run: shown,
-                              liveKey: now.liveKey ?? String(now.run.nowMs),
-                            };
-                      });
+                      // What it changed may be saved all the same, and a fetch kept off the screen is not put up later:
+                      // fetched again, as after a replan that lands (#783).
+                      const state = behind.current;
+                      if (state?.stale.has(run) !== true) return;
+                      state.edits++;
+                      if (!state.busy) state.fetch();
                     },
                   );
                 }}
@@ -1463,31 +1433,30 @@ const AppScreens = ({
                     startChannel === null
                       ? undefined
                       : { startChannel, liveKey: `channels:${Date.now()}` };
-                  setScreen((now) => {
-                    if (next !== run) {
-                      return {
-                        kind: "channels",
-                        run: next,
-                        view: "live",
-                        startChannel: watch,
-                        liveKey: `channels:${Date.now()}`,
-                      };
-                    }
+                  setScreen((now) =>
                     // Nothing new from the screen: what is under it stays, a reset's or a fetch's lineup included.
-                    if (now.kind !== "channels") return now;
-                    const shown = heldFor(now.run);
-                    return {
-                      ...now,
-                      run: shown,
-                      liveKey: now.liveKey ?? String(now.run.nowMs),
-                      view: "live",
-                      // The number is the old lineup's: the same channel may have another in the one now up.
-                      ...(watch !== null &&
-                        retuneTo(
-                          shown === run ? watch : renumbered(run, shown, watch),
-                        )),
-                    };
-                  });
+                    next === run
+                      ? now.kind === "channels"
+                        ? {
+                            ...now,
+                            view: "live",
+                            // The number is the old lineup's: the same channel may have another in the one now up.
+                            ...(watch !== null &&
+                              retuneTo(
+                                now.run === run
+                                  ? watch
+                                  : renumbered(run, now.run, watch),
+                              )),
+                          }
+                        : now
+                      : {
+                          kind: "channels",
+                          run: next,
+                          view: "live",
+                          startChannel: watch,
+                          liveKey: `channels:${Date.now()}`,
+                        },
+                  );
                 }}
               />
             ) : live.view === "libraries" && signedIn !== null ? (
