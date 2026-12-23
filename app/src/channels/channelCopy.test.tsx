@@ -31,6 +31,7 @@ import type { ChannelLibrary } from "./channelSources";
 import type { LineupResult } from "../data/lineupSource";
 import {
   copyPlan,
+  copySummary,
   copyRandom,
   copyRefusalText,
   draftCopy,
@@ -73,6 +74,7 @@ let mockNaming: {
   name: string;
   number: number | null;
   problem: string | null;
+  summary: string;
   onSave: (name: string) => void;
   onBack: () => void;
 } | null = null;
@@ -240,6 +242,45 @@ describe("Copy to customise", () => {
   });
 });
 
+describe("copySummary", () => {
+  const copied = draftCopy(LINEUP, ID, { newId: "a".repeat(32), seed: 5n })!;
+
+  it("names the sources, the order and the family tier, as Fire does", () => {
+    const draft = {
+      ...copied.draft,
+      sources: [{ kind: "genre" as const, key: "Western", label: "Western" }],
+      order: "rotation" as const,
+      tier: "tots" as const,
+    };
+    expect(copySummary(draft)).toBe("From Western. Rotation, Tots channel");
+    expect(copySummary({ ...draft, tier: null, sources: [] })).toBe("Rotation");
+  });
+
+  it("names a collection from the library, and never shows an ID", () => {
+    const named = "1".repeat(32);
+    const unnamed = "2".repeat(32);
+    const draft = {
+      ...copied.draft,
+      tier: null,
+      order: null,
+      sources: [named, unnamed].map((key) => ({
+        kind: "collection" as const,
+        key,
+        label: key,
+      })),
+    };
+    const library = {
+      snapshot: { items: [], series: new Map() },
+      collectionNames: {
+        ids: [],
+        get: (id: string) => (id === named ? "Space films" : null),
+      },
+    } as unknown as ChannelLibrary;
+    expect(copySummary(draft, library)).toBe("From Space films. Shuffle");
+    expect(copySummary(draft)).toBe("Shuffle");
+  });
+});
+
 // Whether the builder page is drawn over an opaque page ground.
 const coverOf = (drawn: ReactTestRenderer) =>
   JSON.stringify(drawn.toJSON()).includes(
@@ -279,6 +320,13 @@ describe("ChannelsRoute copying", () => {
     if (copy) await act(async () => mockList!.onCopy(ID.value));
     await settle();
   }
+
+  it("tells the name step what it is copying", async () => {
+    await openRoute(jest.fn());
+    expect(mockNaming!.summary).toBe(
+      "From Preschool, Pre-school, preschool, toddler. Shuffle, Tots channel",
+    );
+  });
 
   it("leaves the picture showing under a builder page from Channels", async () => {
     await openRoute(jest.fn());

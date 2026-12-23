@@ -41,6 +41,7 @@ import { ChannelsScreen } from "./ChannelsScreen";
 import {
   copyPlan,
   copyRandom,
+  copySummary,
   draftCopy,
   type ChannelCopy,
 } from "./channelCopy";
@@ -641,6 +642,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         <CopyChannelScreen
           name={copying.draft.name}
           number={copying.draft.number}
+          summary={copySummary(copying.draft, run.library)}
           problem={copyProblem}
           onSave={onSaveCopy}
           onBack={onLeaveCopy}

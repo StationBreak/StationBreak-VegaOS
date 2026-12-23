@@ -8,11 +8,14 @@ import {
   createChannel,
   FREE_CUSTOM_CHANNELS,
   openChannel,
+  sourceLabelsOf,
   type BuildPlan,
   type ChannelDraft,
   type ChannelId,
   type Lineup,
 } from "@stationbreak/core";
+import { ORDER_NAMES } from "./channelSheetText";
+import type { ChannelLibrary } from "./channelSources";
 import { PRO_ENTITLED } from "../kids/proGate";
 import { findPbkdfPort } from "../kids/pbkdfPort";
 
@@ -66,7 +69,7 @@ export function draftCopy(
     copy: true,
     pro: PRO_ENTITLED,
     seed: random.seed,
-    // Source names are not shown by this step, and are not part of the rules.
+    // Source names are not part of the rules: `copySummary` reads them for the screen.
     labelOf: (source) => source.key,
   });
   if (opened.kind !== "opened") return null;
@@ -75,6 +78,36 @@ export function draftCopy(
     origin: opened.origin,
     newId: random.newId,
   };
+}
+
+const TIER_NAMES = { tots: "Tots", kids: "Kids", teens: "Teens" } as const;
+
+/** What the name step says it is copying (Fire `summaryOf`): the sources, then the play order and family tier. */
+export function copySummary(
+  draft: ChannelDraft,
+  library?: ChannelLibrary,
+): string {
+  const names =
+    library &&
+    sourceLabelsOf(
+      library.snapshot,
+      library.collectionNames,
+      new Map(),
+      draft.sources,
+    );
+  // A genre or tag is its own name. The rest are IDs: one the library does not name is left out, never shown.
+  const sources = draft.sources
+    .flatMap((s) => {
+      if (s.kind === "genre" || s.kind === "tag") return [s.key];
+      const name = names?.get(s);
+      return name === undefined || name === s.key ? [] : [name];
+    })
+    .join(", ");
+  // As Fire: a kept order, which the builder has no name of its own for, reads Shuffle.
+  const order = ORDER_NAMES[draft.order ?? "shuffle"];
+  const play =
+    draft.tier === null ? order : `${order}, ${TIER_NAMES[draft.tier]} channel`;
+  return sources === "" ? play : `From ${sources}. ${play}`;
 }
 
 /** The edit that saves `copy` under `name`. */

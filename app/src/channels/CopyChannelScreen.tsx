@@ -18,6 +18,8 @@ export function CopyChannelScreen(props: {
   readonly problem: string | null;
   readonly onSave: (name: string) => void;
   readonly onBack: () => void;
+  /** What is being copied, under the button (`copySummary`). */
+  readonly summary: string;
 }): React.JSX.Element {
   const { onBack } = props;
   const insets = useSafeInsets();
@@ -58,6 +60,9 @@ export function CopyChannelScreen(props: {
           preferred
           onPress={() => props.onSave(name)}
         />
+        <Text numberOfLines={2} style={styles.note}>
+          {props.summary}
+        </Text>
       </View>
     </View>
   );
@@ -69,4 +74,5 @@ const stylesFor = (c: GuideColors) =>
     screen: { flex: 1 },
     column: { width: "50%", rowGap: 16 },
     text: { color: c.textPrimary, fontSize: 32 },
+    note: { color: c.textSecondary, fontSize: 28 },
   });
