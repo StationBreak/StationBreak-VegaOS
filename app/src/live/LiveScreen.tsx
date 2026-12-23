@@ -611,6 +611,8 @@ export function LiveScreen(props: LiveScreenProps) {
   // A seek in place that has not landed, and the way to make it again with a new player: the element's seek is not
   // proven on every stream, so one that shows nothing is described instead of ending on the trouble card.
   const seekingInPlace = useRef(false);
+  // That seek is Go to live's: made again, it must go where live is by then, not where it was when asked.
+  const goingLive = useRef(false);
   const seekAnewRef = useRef<(toMs: number) => void>(() => undefined);
   const crashRef = useRef(useLiveCrash());
   // Called when the picture of tune `token` plays: ends a switch that was waiting for it; set below.
@@ -827,11 +829,17 @@ export function LiveScreen(props: LiveScreenProps) {
             transport.current?.show(vnow());
           }
           reporting.current?.seeked(seek);
-          // A new player plays at once: one for a paused viewer is held paused, as Fire holds it.
-          if (transport.current?.paused === true) {
-            controller.current?.pause();
-            reporting.current?.paused(seek);
-          }
+        }
+        // A new player plays at once (a first load's, a seek's, a track choice's, the fallback's): one for a paused viewer is
+        // held paused, as Fire holds it.
+        if (
+          playerToken.current === tuneToken.current &&
+          transport.current?.paused === true
+        ) {
+          controller.current?.pause();
+          reporting.current?.paused(
+            seek ?? controller.current?.positionMs() ?? null,
+          );
         }
         // Only the current tune's player says the picture is up: a stale one (an old player still current while a describe
         // is in flight, a released one) must not clear "Tuning...".
@@ -1652,6 +1660,36 @@ export function LiveScreen(props: LiveScreenProps) {
   // `anew`: a seek that must describe the stream again (a track choice, and going back from one that failed).
   const applyTransport = useCallback(
     (actions: TransportAction[], anew = false) => {
+      // In the same player where its stream is this item's and playing (Fire `play.control.seekTo`): no stand-by card, and
+      // a paused picture stays paused. False when there is no such player.
+      const seekInPlace = (air: ProgramAir, toMs: number): boolean => {
+        const was = attempt.current;
+        // Read before the player moves, for the ledger.
+        const fromMs = controller.current?.positionMs() ?? null;
+        if (
+          was === null ||
+          was.token !== tuneToken.current ||
+          playerToken.current !== was.token ||
+          was.air.itemId !== air.itemId ||
+          !airAllowed(air) ||
+          controller.current?.seek(toMs) !== true
+        ) {
+          return false;
+        }
+        reporting.current?.seeking(fromMs, toMs);
+        pendingSeek.current = toMs;
+        seekingInPlace.current = true;
+        goingLive.current = false;
+        // A fallback of this stream starts at this seek's target.
+        attempt.current = { ...was, offsetMs: toMs };
+        driftTraced.current = was.token;
+        bannerAtPlay.current = null;
+        // No switch is on its way: the strip says "Seeking" for this one.
+        switchToken.current = 0;
+        // Refs alone changed: draw the arc now.
+        setSeekTick((n) => n + 1);
+        return true;
+      };
       for (const action of actions) {
         // Debug builds only: which transport action ran, and a seek's target in whole seconds (#125).
         trace(
@@ -1661,6 +1699,8 @@ export function LiveScreen(props: LiveScreenProps) {
         );
         switch (action.kind) {
           case "pause":
+            // A viewer who pauses has left Go to live: a seek still out is made again at its own target.
+            goingLive.current = false;
             // The player's position goes to the ledger only; the server is told the safe position (ADR-0018).
             reporting.current?.paused(controller.current?.positionMs() ?? null);
             controller.current?.pause();
@@ -1672,32 +1712,8 @@ export function LiveScreen(props: LiveScreenProps) {
           case "seek": {
             const air = onAirNow.current;
             if (air === null) break;
-            // In the same player where its stream is this item's and playing (Fire `play.control.seekTo`): no stand-by card, and
-            // a paused picture stays paused. Read before the player moves, for the ledger.
-            const was = attempt.current;
+            if (!anew && seekInPlace(air, action.toMs)) break;
             const fromMs = controller.current?.positionMs() ?? null;
-            if (
-              !anew &&
-              was !== null &&
-              was.token === tuneToken.current &&
-              playerToken.current === was.token &&
-              was.air.itemId === air.itemId &&
-              airAllowed(air) &&
-              controller.current?.seek(action.toMs) === true
-            ) {
-              reporting.current?.seeking(fromMs, action.toMs);
-              pendingSeek.current = action.toMs;
-              seekingInPlace.current = true;
-              // A fallback of this stream starts at this seek's target.
-              attempt.current = { ...was, offsetMs: action.toMs };
-              driftTraced.current = was.token;
-              bannerAtPlay.current = null;
-              // No switch is on its way: the strip says "Seeking" for this one.
-              switchToken.current = 0;
-              // Refs alone changed: draw the arc now.
-              setSeekTick((n) => n + 1);
-              break;
-            }
             const token = ++tuneToken.current;
             // A seek on a stand-in keeps the fill-in: its piece is the one now being tuned.
             if (fill.current?.token === token - 1) fill.current.token = token;
@@ -1724,7 +1740,22 @@ export function LiveScreen(props: LiveScreenProps) {
             const now = vnow();
             const air = onAirAt(refreshDays(now), number, now);
             if (air === null) break;
-            // The same block, restarted at the schedule's position for it.
+            // The block that is playing is sought to its live place and played, as Fire `BehindPlay.goLive`.
+            if (
+              !anew &&
+              action.kind === "goLive" &&
+              air.kind === "program" &&
+              airing.current?.blockStartMs === air.blockStartMs &&
+              seekInPlace(air, air.offsetMs)
+            ) {
+              goingLive.current = true;
+              if (action.wasPaused) {
+                reporting.current?.unpaused();
+                controller.current?.resume();
+              }
+              break;
+            }
+            // Another block is on, or nothing can be sought: tuned at the schedule's position for it.
             airing.current = null;
             playAirRef.current(air, true);
             break;
@@ -2061,10 +2092,19 @@ export function LiveScreen(props: LiveScreenProps) {
     }
     // Debug builds only: a copy that failed, replaced once by a forced transcode of the same version at the same place.
     trace("play:fallback");
+    // A paused viewer's replacement is held where the picture was paused, not where the stream was last asked from.
+    // Read before the engine goes. Not after a missed landing: the player's position is the wrong one then.
+    const t = transport.current;
+    // A seek still out says where the viewer is, not the player.
+    const from =
+      trigger.kind === "error" && t?.paused === true
+        ? (pendingSeek.current ??
+          t.mediaAt(vnow(), controller.current?.positionMs() ?? null))
+        : was.offsetMs;
     // The abandoned encode is stopped by the source's next describe, before its request (`PlaybackSource.describe`). The
     // player stays: its engine is torn down now, while the next stream is asked for, and the new stream plays on it.
     controller.current?.dropEngine();
-    startAt(was.air, was.offsetMs, was.token, decision);
+    startAt(was.air, from, was.token, decision);
     return true;
   };
 
@@ -2072,7 +2112,10 @@ export function LiveScreen(props: LiveScreenProps) {
   // fallback): the choice is undone and the previous one is tuned again at the same place (Fire `Switching.kt` `retuneTo`). If that does not
   // play either the play is lost, as any failed tune is: nothing is left waiting, and the screen's own failure path runs.
   seekAnewRef.current = (toMs) =>
-    applyTransport([{ kind: "seek", toMs }], true);
+    applyTransport(
+      [goingLive.current ? { kind: "goLive" } : { kind: "seek", toMs }],
+      true,
+    );
   retreatRef.current = (token) => {
     const sw = switching.current;
     if (sw === null || sw.token !== token) return false;

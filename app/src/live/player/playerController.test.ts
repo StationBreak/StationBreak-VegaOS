@@ -1919,6 +1919,24 @@ describe("the first tune of the process waits longer for its first picture (Fire
     }
   });
 
+  it("a playing event while the element is still seeking neither lands the seek nor ends its timer", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.players[0].emit("playing");
+    t.controller.seek(30_000);
+    Object.assign(t.players[0], { seeking: true });
+    const pictures = t.plays();
+    t.players[0].emit("playing");
+    expect(t.plays()).toBe(pictures);
+    await tick(20_100);
+    expect(t.errors).toEqual(["timeout"]);
+    // The landing that does come is still taken.
+    t.players[0].emit("seeked");
+    expect(t.seeks()).toBe(1);
+    await t.controller.stop();
+  });
+
   it("a seek in place that never lands fails as a timeout after 20 s", async () => {
     const t = setup({ playTimeoutMs: 20_000 });
     t.controller.start(t.target());
