@@ -8,7 +8,11 @@
 import React from "react";
 import { BackHandler, StyleSheet, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import type { MediaServerError, Session } from "@stationbreak/core";
+import {
+  StepsCancelled,
+  type MediaServerError,
+  type Session,
+} from "@stationbreak/core";
 import type { RestoreResult } from "./session";
 import type { LibraryChoices } from "./libraries/libraryChoices";
 import type { StoredSelection } from "./libraries/librarySelection";
@@ -3269,6 +3273,46 @@ describe("App launch", () => {
         act(() => tree.unmount());
       },
     );
+
+    it("a replan rejected while the fetch runs is followed by another fetch (#783)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await act(async () => mockLive.props?.onChannels?.());
+      let reject!: (error: Error) => void;
+      await act(async () =>
+        mockChannels.props?.onReplanning?.(
+          new Promise<unknown>((_resolve, fail) => (reject = fail)),
+        ),
+      );
+      await behind();
+      await act(async () => reject(new Error("synthetic")));
+      await fetchSettles(0, FRESH_RUN);
+      expect(mockLoads).toHaveLength(2);
+      await fetchSettles(1, BOTH);
+      expect(mockChannels.props?.run).toBe(BOTH);
+      act(() => tree.unmount());
+    });
+
+    it("a replan superseded by a later one asks for no fetch of its own (#783)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await act(async () => mockLive.props?.onChannels?.());
+      let reject!: (error: Error) => void;
+      await act(async () =>
+        mockChannels.props?.onReplanning?.(
+          new Promise<unknown>((_resolve, fail) => (reject = fail)),
+        ),
+      );
+      await behind();
+      await act(async () => reject(new StepsCancelled()));
+      await fetchSettles(0, FRESH_RUN);
+      expect(mockLoads).toHaveLength(1);
+      act(() => tree.unmount());
+    });
 
     const changeLibraries = async () => {
       await act(async () => {

@@ -11,6 +11,7 @@ import { LogBox, BackHandler, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "./layout/Text";
 import { FlashList } from "@shopify/flash-list";
 import {
+  isStepsCancelled,
   type KidsLockState,
   type MediaServerError,
   type Session,
@@ -1040,6 +1041,11 @@ const AppScreens = ({
     librariesChanged: boolean;
     readonly fetch: () => Promise<void>;
   } | null>(null);
+  // An edit over the stored lineup has ended: the fetch running now is not shown, and another follows it.
+  const editEnded = (state: NonNullable<typeof behind.current>) => {
+    state.edits++;
+    if (!state.busy) state.fetch();
+  };
   // The fetch behind a launch from stored data. It stores the new lineup and library itself; here the result only replaces the lineup in
   // use. It never shows an error: offline, or any failure, keeps what plays (only a refused token signs out, as any load does). The swap
   // changes `run` under a live screen that keeps its key, so nothing is retuned: the programme on air plays on from the days it was
@@ -1413,18 +1419,16 @@ const AppScreens = ({
                             }
                           : now,
                       );
-                      if (stale) {
-                        state.edits++;
-                        if (!state.busy) state.fetch();
-                      }
+                      if (stale) editEnded(state);
                     },
-                    () => {
+                    (error: unknown) => {
+                      // A later replan took its place, and tells of its own end.
+                      if (isStepsCancelled(error)) return;
                       // What it changed may be saved all the same, and a fetch kept off the screen is not put up later:
                       // fetched again, as after a replan that lands (#783).
                       const state = behind.current;
                       if (state?.stale.has(run) !== true) return;
-                      state.edits++;
-                      if (!state.busy) state.fetch();
+                      editEnded(state);
                     },
                   );
                 }}
