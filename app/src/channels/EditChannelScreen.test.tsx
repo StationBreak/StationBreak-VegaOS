@@ -186,7 +186,13 @@ describe("the edit sheet", () => {
         />,
       );
     });
-    press("Sources: ");
+    // The row's label names library content, so the log gets a fixed word.
+    expect(
+      tree!.root
+        .findAllByType(SetupButton)
+        .find((b) => b.props.label === "Sources: Nothing")!.props.logAs,
+    ).toBe("sources");
+    press("Sources: Nothing");
     const page = tree!.root.findByType(SourcesScreen);
     act(() => page.props.onChange([UNCAPPED.sources[0]]));
     // Back leaves the page, not the channel.
@@ -218,6 +224,10 @@ describe("the edit sheet", () => {
     act(() => narrow.props.onChange(filters));
     act(() => void mockBack!());
     expect(labels()).toContain("Only include: 1980 to 1989");
+    // Unsaved, so Back asks first.
+    act(() => void mockBack!());
+    expect(labels()).toContain("Keep editing");
+    press("Keep editing");
     press("Leave out: Nothing");
     const page = tree!.root.findByType(SourcesScreen);
     act(() => page.props.onChange([UNCAPPED.sources[0]]));
@@ -248,6 +258,26 @@ describe("the edit sheet", () => {
     expect(labels()).not.toContain("Delete channel");
     press("Save and watch");
     expect(onSave).toHaveBeenCalledWith(DRAFT);
+  });
+
+  it("asks before leaving an unsaved leave-out", () => {
+    act(() => {
+      tree = create(
+        <EditChannelScreen
+          draft={DRAFT}
+          library={{} as never}
+          message={null}
+          onSave={jest.fn()}
+          onBack={jest.fn()}
+        />,
+      );
+    });
+    press("Leave out: Nothing");
+    const page = tree!.root.findByType(SourcesScreen);
+    act(() => page.props.onChange([UNCAPPED.sources[0]]));
+    act(() => page.props.onDone());
+    act(() => void mockBack!());
+    expect(labels()).toContain("Keep editing");
   });
 
   it("asks before Delete; Cancel and Back keep the channel", () => {

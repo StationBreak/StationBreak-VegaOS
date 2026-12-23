@@ -21,7 +21,7 @@ import { Text } from "../layout/Text";
 import { SetupButton, SetupField } from "../setup/SetupFrame";
 import { addBackListener } from "../stan/openingGate";
 import type { GuideColors } from "../layout/guideTheme";
-import { useSafeInsets } from "../layout/ScreenFitContext";
+import { useScreenPadding } from "../layout/ScreenFitContext";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import { SAVING } from "./channelEdit";
 import { ORDER_NAMES } from "./channelSheetText";
@@ -88,7 +88,7 @@ export function EditChannelScreen(props: {
   readonly onBack: () => void;
 }): React.JSX.Element {
   const { onBack } = props;
-  const insets = useSafeInsets();
+  const padding = useScreenPadding();
   const styles = useThemedStyles(stylesFor);
   const [draft, setDraft] = useState(props.draft);
   const [asking, setAsking] = useState<"delete" | "leave" | null>(null);
@@ -125,12 +125,7 @@ export function EditChannelScreen(props: {
   const { library } = props;
 
   return (
-    <View
-      style={[
-        styles.screen,
-        { paddingLeft: insets.left, paddingTop: insets.top },
-      ]}
-    >
+    <View style={[styles.screen, padding]}>
       {picking === "narrow" && library !== undefined ? (
         <NarrowScreen
           library={library}
@@ -190,7 +185,7 @@ export function EditChannelScreen(props: {
               {library === undefined ? null : (
                 <>
                   <SetupButton
-                    label={`Sources: ${sourcesText(draft.sources)}`}
+                    label={`Sources: ${sourcesText(draft.sources) || "Nothing"}`}
                     preferred={from === "sources"}
                     logAs="sources"
                     onPress={() => open("sources")}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// Editing a channel of the viewer's own (#90), through the core's builder. Sources and filters are kept as they are.
+// Making and editing a channel of the viewer's own (#90), through the core's builder.
 
 import {
   blankDraft,
@@ -92,10 +92,13 @@ export function createPlan(
 ): BuildPlan {
   // A blank name starts from the first source's (Fire `suggested`).
   const first = draft.sources[0]?.label.trim() ?? "";
+  // With no source there is nothing to name it from, and the builder's own refusal asks for one.
   const name =
     draft.name.trim() !== ""
       ? draft.name
-      : Array.from(first).slice(0, RULES_LIMITS.MAX_NAME_CODE_POINTS).join("");
+      : Array.from(first || "New channel")
+          .slice(0, RULES_LIMITS.MAX_NAME_CODE_POINTS)
+          .join("");
   return createChannel({
     lineup,
     draft: { ...draft, name },
