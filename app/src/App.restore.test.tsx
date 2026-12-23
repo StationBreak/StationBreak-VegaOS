@@ -350,7 +350,7 @@ const mockLive: {
     onLibraries?: () => void;
     onUpdate?: () => void;
     updateLine?: string | null;
-    onChannels?: () => void;
+    onChannels?: (about?: string) => void;
     channelsSlot?: unknown;
     run?: { nowMs: bigint; channels: unknown[] };
     playback?: unknown;
@@ -376,6 +376,7 @@ const mockChannels: {
     run?: unknown;
     onReplanning?: (replanning: Promise<unknown>) => void;
     onDone?: (next: unknown, watch: number | null) => void;
+    about?: string;
   } | null;
 } = { props: null };
 jest.mock("./channels/ChannelsRoute", () => ({
@@ -1843,6 +1844,18 @@ describe("App launch", () => {
           await act(async () => mockLock.set(OFF));
           expect(texts(tree)).not.toContain("libraries panel");
           expect(mockLive.props).not.toBeNull();
+          act(() => tree.unmount());
+        });
+
+        it("the guide's About opens the Channels screen on that channel, and the menu's Channels on the list", async () => {
+          const tree = await live();
+          await act(async () => mockLive.props?.onChannels?.("some-channel"));
+          expect(mockChannels.props?.about).toBe("some-channel");
+          await act(async () =>
+            mockChannels.props?.onDone?.(mockLive.props?.run, null),
+          );
+          await act(async () => mockLive.props?.onChannels?.());
+          expect(mockChannels.props?.about).toBeUndefined();
           act(() => tree.unmount());
         });
 
