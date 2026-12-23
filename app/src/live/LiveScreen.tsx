@@ -1625,7 +1625,7 @@ export function LiveScreen(props: LiveScreenProps) {
                   air.channel,
                   air.kind === "offAir" ? 0 : air.blockEndMs,
                 )
-              : afterBlock(refreshDays(now), air, now);
+              : afterBlock(refreshDaysRef.current(now), air, now);
           if (next !== null) playAirRef.current(next, true, true);
           // The lock refuses the channel this block was on (it turned on or changed): the old player must not run on.
           else if (!airAllowed(air)) holdForLock();
@@ -1638,7 +1638,6 @@ export function LiveScreen(props: LiveScreenProps) {
       cardFor,
       clearBanner,
       clearBannerOf,
-      refreshDays,
       startAt,
       endAir,
       remember,
@@ -1899,6 +1898,9 @@ export function LiveScreen(props: LiveScreenProps) {
     reporting.current?.start();
   }, []);
 
+  // The last open found no channel: a new lineup is opened again.
+  const noneOn = useRef(false);
+
   // Tunes the channel the screen opens on: the wanted one when it is on the air, else the first.
   const openChannel = useCallback(() => {
     const wanted = props.startChannel ?? null;
@@ -1911,6 +1913,7 @@ export function LiveScreen(props: LiveScreenProps) {
       const queued = earlyFlips.current;
       earlyFlips.current = [];
       if (tuneToken.current !== openedAt) return;
+      noneOn.current = first === null;
       if (first !== null) {
         tune(first);
         // Only when the tune started (it does not in the background, while signing out, or for a channel with nothing on air): a press
@@ -1938,6 +1941,7 @@ export function LiveScreen(props: LiveScreenProps) {
         // A new lineup can leave none while a channel plays (#748): it does not play on under the card.
         dropTune();
         latest.current.playback.release?.();
+        clearBanner();
         setStatus(
           locked ? { kind: "card", text: CARD_TEXT.locked } : NO_CHANNELS,
         );
@@ -2313,15 +2317,19 @@ export function LiveScreen(props: LiveScreenProps) {
     latest.current.days = visibleOf(run.days);
     setRawDays(run.days);
     const number = latest.current.channel;
+    // Also when the channel playing is now locked without Pro (another may have taken its number), or none was on.
+    const on = onAirNow.current;
     if (
-      number !== null &&
-      dayOfChannel(latest.current.days, number) === undefined
+      noneOn.current ||
+      (on !== null && proLocked.has(on.channelId)) ||
+      (number !== null &&
+        dayOfChannel(latest.current.days, number) === undefined)
     ) {
       // Away, nothing is tuned: with no channel on, the return opens one.
       if (gate.current?.inBackground) latest.current.channel = null;
       else openChannel();
     }
-  }, [run, visibleOf, openChannel]);
+  }, [run, visibleOf, openChannel, proLocked]);
 
   // The lock changed (turned on, its cap moved, the hours put the TV off the air): the channel on is asked again. Refused, it is stopped
   // and its source released; a lock that lets it back tunes it again (or opens a channel, when none was open).

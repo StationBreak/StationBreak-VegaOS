@@ -541,7 +541,7 @@ describe("LiveScreen", () => {
     const props = {
       playback: source,
       onExit: jest.fn(),
-      kidsLock: null,
+      kidsLock: { enabled: false, cap: "teen" as const, pinSet: true },
     };
     mount(source, { ...props, run: runOf(before) });
     await act(async () => pending[0].answer(TARGET));
@@ -638,6 +638,57 @@ describe("LiveScreen", () => {
       kidsLock: { enabled: false, cap: "teen", pinSet: true },
     });
     expect(pending).toHaveLength(0);
+    expect(JSON.stringify(mounted?.toJSON())).not.toContain("Family Mode");
+  });
+
+  it("a flip that settles after a new lineup unlocks a channel tunes it (#748)", async () => {
+    const custom = (id: string, number: number, on: boolean) => ({
+      ...dayOf(
+        number,
+        [[0, 24 * 60, `i${number}`, 0]],
+        on ? null : "EmptyToday",
+      ),
+      channel: createLineupChannel({
+        id: channelId(`custom:${id}`),
+        defaultNumber: null,
+        numberOverride: number,
+        nameOverride: null,
+        state: on ? "on" : "shelf",
+        source: customSource(rules([Src.genre("drama")], {})),
+        onSinceMs: 5n,
+      }),
+    });
+    const runOf = (days: ReturnType<typeof dayOf>[]) =>
+      ({
+        days,
+        daysAt: () => days,
+        describe: () => null,
+        lineup: { catalogVersion: 12, channels: days.map((d) => d.channel) },
+      }) as unknown as LineupResult;
+    const shelved = ["b", "c", "d", "e"].map((id, i) =>
+      custom(id, i + 3, false),
+    );
+    const two = [custom("a", 1, true), custom("f", 2, true)];
+    const { source, pending } = fakePlayback();
+    const props = {
+      playback: source,
+      onExit: jest.fn(),
+      kidsLock: { enabled: false, cap: "teen" as const, pinSet: true },
+    };
+    // With four shelved channels "f" is the sixth, and locked; with three it is not.
+    mount(source, { ...props, run: runOf([...two, ...shelved]) });
+    await act(async () => pending[0].answer(TARGET));
+    await act(async () =>
+      mounted?.update(
+        <LiveScreen {...props} run={runOf([...two, ...shelved.slice(1)])} />,
+      ),
+    );
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+    act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+    act(() => {
+      jest.advanceTimersByTime(SETTLE_MS + 1);
+    });
+    expect(pending[pending.length - 1].id).toBe("i2");
     expect(JSON.stringify(mounted?.toJSON())).not.toContain("Family Mode");
   });
 
