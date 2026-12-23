@@ -4274,6 +4274,9 @@ describe("LiveScreen", () => {
       act(() => controller().deps.onError("timeout"));
       expect(pending).toHaveLength(3);
       expect(shown()).toContain("GONE TO BED");
+      // The card's banner, not the failed stand-in's (Fire `holdIdent`).
+      expect(shown()).toContain("UP NEXT");
+      expect(shown()).not.toContain("PROGRAMME CHANGE");
       await wait(50 * MIN);
       expect(pending[3].id).toBe("b");
     });
@@ -4465,6 +4468,20 @@ describe("LiveScreen", () => {
       await wait(2000);
       expect(shown()).toContain("UP NEXT");
       expect(shown()).not.toMatch(/\bNOW\b/);
+    });
+
+    it("a flip in hand keeps its banner when the block ends into a slate", async () => {
+      const { pending } = open(59, [
+        [0, 60, "a", 0],
+        [60, 90, null],
+        [90, 24 * 60, "b", 0],
+      ]);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      await wait(MIN - 100);
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      await wait(200);
+      expect(shown()).toContain("Channel 2");
     });
 
     it("with nothing coming up the slate's banner names the channel only", async () => {

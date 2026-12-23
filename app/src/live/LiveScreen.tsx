@@ -1249,7 +1249,7 @@ export function LiveScreen(props: LiveScreenProps) {
       card.kind === "card"
         ? {
             ...card,
-            banner: bannerOf(air, false, air.kind === "program"),
+            banner: bannerOf(air, false, true),
           }
         : card,
     [bannerOf],
