@@ -3078,9 +3078,24 @@ describe("LiveScreen", () => {
       expect(source.release).toHaveBeenCalledTimes(1);
       expect(leave.mock.calls.length).toBe(leaves + 1);
       expect(shown()).toContain("GONE TO BED");
+      // The card's banner outlasts the banner's time (Fire CardBanner).
+      act(() => {
+        jest.advanceTimersByTime(3 * BANNER_MS);
+      });
+      expect(shown()).toContain("Channel 1");
       // A second ended (the on-air state is cleared) does nothing more.
       act(() => ended());
       expect(source.release).toHaveBeenCalledTimes(1);
+    });
+
+    it("a Select banner up when the file ends gives way to the card's banner, and Select does nothing on the card", async () => {
+      await playing();
+      press("select");
+      act(() => ended());
+      expect(shown()).not.toMatch(/\bNOW\b/);
+      press("select");
+      expect(shown()).not.toMatch(/\bNOW\b/);
+      expect(shown()).toContain("GONE TO BED");
     });
 
     it("the card stays until the block timer, which then tunes the next block; the source was freed once, up to that tune", async () => {
@@ -3840,7 +3855,7 @@ describe("LiveScreen", () => {
       expect(shown()).toContain("CHANNEL 1 RETURNS AT ");
     });
 
-    it("a block that ends into a slate shows its card and no banner", async () => {
+    it("a block that ends into a slate shows its card with the card's banner, not a NOW banner", async () => {
       const { source, pending } = fakePlayback();
       mount(source);
       await act(async () => pending[0].answer(TARGET));
@@ -3851,7 +3866,12 @@ describe("LiveScreen", () => {
       });
       expect(shown()).toContain("GONE TO BED");
       act(() => controller().deps.onPlaying());
-      expect(shown()).not.toContain("Channel 1");
+      act(() => {
+        jest.advanceTimersByTime(3 * BANNER_MS);
+      });
+      // Nothing named follows here, so the banner is the channel's (Fire `CardBanner`).
+      expect(shown()).toContain("Channel 1");
+      expect(shown()).not.toMatch(/\bNOW\b/);
     });
 
     it("the switch off (nowBannerAtBlockStart: false) shows nothing, as before", async () => {
@@ -4170,6 +4190,14 @@ describe("LiveScreen", () => {
         jest.advanceTimersByTime(ms);
       });
 
+    it("with no stand-in, the dead programme's ident card keeps its UP NEXT banner while it is up (Fire CardBanner)", async () => {
+      const { pending } = open(10, AB, []);
+      await kill(pending);
+      await wait(3 * BANNER_MS);
+      expect(shown()).toContain("UP NEXT");
+      expect(shown()).toContain("Show b");
+    });
+
     it("with 30 min or less left: the slate holds 3 s, then the next show plays from its start", async () => {
       const { pending } = open(40);
       await kill(pending);
@@ -4246,6 +4274,9 @@ describe("LiveScreen", () => {
       act(() => controller().deps.onError("timeout"));
       expect(pending).toHaveLength(3);
       expect(shown()).toContain("GONE TO BED");
+      // The card's banner, not the failed stand-in's (Fire `holdIdent`).
+      expect(shown()).toContain("UP NEXT");
+      expect(shown()).not.toContain("PROGRAMME CHANGE");
       await wait(50 * MIN);
       expect(pending[3].id).toBe("b");
     });
@@ -4382,6 +4413,7 @@ describe("LiveScreen", () => {
         slotOf(DAY_START + 90 * MIN, DAY_START + 24 * 60 * MIN),
       );
       expect(shown()).not.toContain("min left");
+      expect(shown()).not.toContain("Just started");
       expect(shown()).not.toContain("Up next: ");
     });
 
@@ -4395,7 +4427,7 @@ describe("LiveScreen", () => {
       expect(shown()).not.toContain("min left");
     });
 
-    it("the slate's UP NEXT banner stays as long as its card, then goes with the banner's time (Fire CardBanner)", async () => {
+    it("the slate's UP NEXT banner stays as long as its card, then goes with the card (Fire CardBanner)", async () => {
       open(70, [
         [0, 60, "a", 0],
         [60, 90, null],
@@ -4406,6 +4438,50 @@ describe("LiveScreen", () => {
       // The slate ends at minute 90 and b starts on its own: its tune is not announced as "up next".
       await wait(20 * MIN - 3 * BANNER_MS + 1);
       expect(shown()).not.toContain("UP NEXT");
+    });
+
+    it("a slate's banner is back after the guide closes over its card (Fire CardBanner)", async () => {
+      open(70, [
+        [0, 60, "a", 0],
+        [60, 90, null],
+        [90, 24 * 60, "b", 0],
+      ]);
+      const guideKey = () =>
+        act(() => mockKeyHandler?.({ eventType: "guide", eventKeyAction: 0 }));
+      guideKey();
+      expect(shown()).not.toContain("UP NEXT");
+      await wait(2 * BANNER_MS);
+      guideKey();
+      expect(shown()).toContain("UP NEXT");
+    });
+
+    it("a Select banner up when the block ends into a slate gives way to the slate's", async () => {
+      const { pending } = open(59, [
+        [0, 60, "a", 0],
+        [60, 90, null],
+        [90, 24 * 60, "b", 0],
+      ]);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      await wait(MIN - 1000);
+      act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 0 }));
+      await wait(2000);
+      expect(shown()).toContain("UP NEXT");
+      expect(shown()).not.toMatch(/\bNOW\b/);
+    });
+
+    it("a flip in hand keeps its banner when the block ends into a slate", async () => {
+      const { pending } = open(59, [
+        [0, 60, "a", 0],
+        [60, 90, null],
+        [90, 24 * 60, "b", 0],
+      ]);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      await wait(MIN - 100);
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      await wait(200);
+      expect(shown()).toContain("Channel 2");
     });
 
     it("with nothing coming up the slate's banner names the channel only", async () => {
