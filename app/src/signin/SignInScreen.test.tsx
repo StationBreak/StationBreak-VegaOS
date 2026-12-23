@@ -654,6 +654,10 @@ describe("the sign-in step", () => {
       });
       expect(drawn(tree)).toContain("Quick Connect disabled");
       expect(drawn(tree)).not.toContain("AGAIN?");
+      // Above the fields, on screen with the focus on Password.
+      expect(drawn(tree).indexOf("Quick Connect disabled")).toBeLessThan(
+        drawn(tree).indexOf("Username"),
+      );
       expect(preferred(tree)).toEqual(["Password"]);
       act(() => tree.unmount());
     });

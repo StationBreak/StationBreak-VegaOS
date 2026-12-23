@@ -224,6 +224,8 @@ export const SignInScreen = ({
     setProblem(next);
     // Otherwise Edit address takes the focus, which is there now.
     if (next.focusPassword) refocus("password");
+    // A refusal with no password form offers no Edit address either.
+    else if (next.retypePassword) refocus("quickConnect");
     else setFocusOn(null);
   };
 
@@ -399,8 +401,8 @@ export const SignInScreen = ({
         <BodyText>{SIGNIN_TEXT.signedIn}</BodyText>
       ) : (
         <>
-          {/* A failed attempt takes the help's place, above the fields: below them it is off screen with the focus on Password
-              (Fire draws it below; this form's buttons are stacked, so it is taller). */}
+          {/* What the last attempt said, or why the session ended, takes the help's place above the fields: below the buttons it is
+              off screen with the focus on Password (Fire draws it below; this form's buttons are stacked, so it is taller). */}
           {problem !== null && !problem.invalid ? (
             <View style={styles.panel} testID="signin-error-panel">
               <ProblemLine
@@ -416,6 +418,13 @@ export const SignInScreen = ({
                 />
               )}
             </View>
+          ) : quickEnd !== null ? (
+            <ProblemLine
+              message={quickEnd.message}
+              details={quickEnd.details}
+            />
+          ) : notice !== null ? (
+            <ProblemLine message={notice} details={noticeDetails(notice)} />
           ) : (
             <>
               <BodyText muted>{SIGNIN_TEXT.help}</BodyText>
@@ -521,15 +530,6 @@ export const SignInScreen = ({
               text={SIGNIN_TEXT.signingIn}
               delayMs={SPINNER_DELAY_MS}
               testID="signin-signing-in"
-            />
-          )}
-          {notice !== null && (
-            <ProblemLine message={notice} details={noticeDetails(notice)} />
-          )}
-          {quickEnd !== null && (
-            <ProblemLine
-              message={quickEnd.message}
-              details={quickEnd.details}
             />
           )}
         </>
