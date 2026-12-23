@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { canonicalId, CollectionNames } from "../../model/types";
-import { movie, series, snapshot } from "../../testing/snapshots";
+import { episode, movie, series, snapshot } from "../../testing/snapshots";
 import {
   pickerCollections,
   pickerGenres,
@@ -97,5 +97,54 @@ describe("the builder's pickers", () => {
       "Aardman Animations",
       "Gone",
     ]);
+  });
+
+  it("sorts by folded name and keeps the smallest spelling", () => {
+    const mixed = snapshot({
+      items: [
+        movie(id(1), { genres: ["drama", "b"], studios: ["pixar"] }),
+        movie(id(2), { genres: ["Drama", "A", "Éte", "éte"] }),
+      ],
+      series: [series(id(3), { genres: ["C"], studios: ["  Pixar  "] })],
+    });
+    // Folded order, not plain string order; letters beyond ASCII are not folded.
+    expect(pickerGenres(mixed).map((e) => e.key)).toEqual([
+      "A",
+      "b",
+      "C",
+      "Drama",
+      "Éte",
+      "éte",
+    ]);
+    expect([...studioSpellingsOf(mixed, ["pixar"]).values()]).toEqual([
+      "Pixar",
+    ]);
+  });
+
+  it("takes the first 30 by stored name, then sorts by folded name", () => {
+    const upper = Array.from({ length: 30 }, (_, i) =>
+      named(i + 1, `Film ${String(i).padStart(2, "0")}`),
+    );
+    const lower = named(40, "a film");
+    const titles = searchTitles(snapshot({ items: [lower, ...upper] }), "film");
+    expect(titles.map((t) => t.name)).not.toContain("a film");
+    expect(titles[0].name).toBe("Film 00");
+  });
+
+  it("counts code points and takes _ and \\ as letters", () => {
+    const odd = snapshot({ items: [named(1, "a_b\\c " + "😀".repeat(64))] });
+    expect(searchTitles(odd, "😀".repeat(64))).toHaveLength(1);
+    expect(searchTitles(odd, "😀".repeat(65))).toEqual([]);
+    expect(searchTitles(odd, "_b\\")).toHaveLength(1);
+    expect(searchTitles(odd, "a.b")).toEqual([]);
+  });
+
+  it("never finds or labels an episode as a film", () => {
+    const one = { ...episode(id(5), id(9)), name: "Pilot" };
+    const held = snapshot({ items: [one] });
+    expect(searchTitles(held, "pilot")).toEqual([]);
+    const pick = { kind: "pick", key: id(5) } as const;
+    const labels = sourceLabelsOf(held, collections, new Map(), [pick]);
+    expect(labels.get(pick)).toBe(id(5));
   });
 });

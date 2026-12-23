@@ -137,7 +137,9 @@ export function sourceLabelsOf<S extends Omit<DraftSource, "label">>(
   sources: readonly S[],
 ): ReadonlyMap<S, string> {
   const films = new Map(
-    snapshot.items.map(({ item, name }) => [item.id, name] as const),
+    snapshot.items.flatMap(({ item, name }) =>
+      item.kind === "Movie" ? [[item.id, name] as const] : [],
+    ),
   );
   const named = ({ kind, key }: S): string | null => {
     if (kind === "library") return libraryNames.get(key) ?? null;
