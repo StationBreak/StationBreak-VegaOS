@@ -3389,6 +3389,34 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    it("one of two edits ending still leaves the other counted as planning (#796)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await act(async () => mockLive.props?.onChannels?.());
+      const fails: ((error: Error) => void)[] = [];
+      const edit = () =>
+        act(async () =>
+          mockChannels.props?.onReplanning?.(
+            new Promise<unknown>((_resolve, fail) => fails.push(fail)),
+          ),
+        );
+      await edit();
+      await edit();
+      const { run: opened, onDone } = mockChannels.props!;
+      await act(async () => onDone?.(opened, null));
+      // The first is superseded by the second, which is still out at the swap.
+      await act(async () => fails[0](new StepsCancelled()));
+      await behind();
+      await fetchSettles(0, FRESH_RUN);
+      await act(async () => fails[1](new Error("synthetic")));
+      await behind();
+      await fetchSettles(1, BOTH);
+      expect(mockLive.props?.run).toBe(BOTH);
+      act(() => tree.unmount());
+    });
+
     const changeLibraries = async () => {
       await act(async () => {
         mockLive.props?.onLibraries?.();
