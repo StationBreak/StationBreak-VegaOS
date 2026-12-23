@@ -528,7 +528,12 @@ describe("LiveScreen", () => {
       lineup: { catalogVersion: 12, channels: days.map((d) => d.channel) },
     } as unknown as LineupResult;
     const { source, pending } = fakePlayback();
-    mount(source, { run, startChannel: 2 });
+    // The app passes a lock state even while Family Mode is off.
+    mount(source, {
+      run,
+      startChannel: 2,
+      kidsLock: { enabled: false, cap: "teen", pinSet: true },
+    });
     await act(async () => pending[0].answer(TARGET));
     // Asked to open on the locked channel, it opens on the first; a flip up passes over channel 2.
     expect(pending[0].id).toBe("i1");
@@ -538,6 +543,34 @@ describe("LiveScreen", () => {
       jest.advanceTimersByTime(SETTLE_MS + 1);
     });
     expect(pending[1].id).toBe("i3");
+  });
+
+  it("with only a Pro-locked channel on, it says there are none, not that Family Mode refuses (#748)", () => {
+    const days = ["a", "b", "c", "d", "e", "f"].map((id, i) => ({
+      ...dayOf(i + 1, [[0, 24 * 60, `i${i + 1}`, 0]]),
+      channel: createLineupChannel({
+        id: channelId(`custom:${id}`),
+        defaultNumber: null,
+        numberOverride: i + 1,
+        nameOverride: null,
+        state: id === "f" ? "on" : "off",
+        source: customSource(rules([Src.genre("drama")], {})),
+        onSinceMs: 5n,
+      }),
+    }));
+    const run = {
+      days,
+      daysAt: () => days,
+      describe: () => null,
+      lineup: { catalogVersion: 12, channels: days.map((d) => d.channel) },
+    } as unknown as LineupResult;
+    const { source, pending } = fakePlayback();
+    mount(source, {
+      run,
+      kidsLock: { enabled: false, cap: "teen", pinSet: true },
+    });
+    expect(pending).toHaveLength(0);
+    expect(JSON.stringify(mounted?.toJSON())).not.toContain("Family Mode");
   });
 
   describe("Kids Mode: the channel actually picked is asked, with its own floor (#403)", () => {

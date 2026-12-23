@@ -1922,9 +1922,14 @@ export function LiveScreen(props: LiveScreenProps) {
         }
       } else {
         // None to open on: the lock refuses every channel there is (then it opening again opens one), or there are none.
+        // A channel locked without Pro is not Family Mode's: it does not count.
         const locked =
-          kidsLockRef.current !== null &&
-          firstChannel(rawDaysRef.current) !== null;
+          kidsLockActive(kidsLockRef.current) &&
+          firstChannel(
+            rawDaysRef.current.filter(
+              (d) => !proLocked.has(d.channel.id.value),
+            ),
+          ) !== null;
         heldByLock.current = locked;
         setStatus(
           locked ? { kind: "card", text: CARD_TEXT.locked } : NO_CHANNELS,
@@ -2318,8 +2323,9 @@ export function LiveScreen(props: LiveScreenProps) {
     const on = onAirNow.current;
     // A programme on air is asked by its channel's id (a renumbering since cannot make this approve another channel); a slate or an
     // off-air channel has no programme, so it is asked by its number.
+    // Only an active lock refuses here: a channel newly locked without Pro is left to the new lineup's own reopening.
     const refused =
-      kidsLockRef.current !== null &&
+      kidsLockActive(kidsLockRef.current) &&
       (on !== null
         ? !airAllowed(on)
         : number !== null &&
