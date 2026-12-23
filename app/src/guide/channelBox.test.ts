@@ -263,4 +263,35 @@ describe("channelIdentityOf", () => {
     )!;
     expect(channelTagsOf(identity)).toEqual(["KIDS · UP TO PG", "CUSTOM"]);
   });
+
+  // Both differ from the recipe's own `maxRating`, so the recipe's alone would be wrong.
+  it("gives an edited starter its own ceiling, and one moved into a kids band PG", () => {
+    const recipe = StarterCatalog.recipes.find(
+      (r) => r.band !== "kids" && r.number >= 100 && r.maxRating !== "R",
+    )!;
+    const starter = (edited: boolean, number: number) =>
+      channelIdentityOf(
+        channel(
+          {
+            kind: "starter",
+            recipeKey: recipe.key,
+            edited,
+            rules: { maxRating: "R" },
+          } as LineupChannel["source"],
+          number,
+        ),
+        StarterCatalog,
+      )?.ceiling;
+    expect(starter(true, recipe.number)).toBe("R");
+    expect(starter(false, 40)).toBe("PG");
+  });
+
+  it("gives a retired leftovers key moved into the Family band PG", () => {
+    expect(
+      channelIdentityOf(
+        channel({ kind: "leftovers", recipeKey: "gone", maxRating: "R" }, 40),
+        StarterCatalog,
+      )?.ceiling,
+    ).toBe("PG");
+  });
 });
