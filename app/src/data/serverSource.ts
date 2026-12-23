@@ -269,6 +269,7 @@ function resultOf(
     },
     lineup: planned.lineup,
     days: planned.days,
+    library: planned.library,
     describe: planned.describe,
     daysAt: planned.daysAt,
     prepareDays: planned.prepareDays,

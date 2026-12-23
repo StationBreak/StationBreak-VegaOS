@@ -93,6 +93,11 @@ export interface LineupPort {
  * as `days` did) and then kept. `replanAsync` plans the same snapshot again, with no second look at the library.
  */
 export interface LiveData {
+  /** What this run planned from, for the channel builder's pickers, search and preview (core `catalogPicker`, `previewSteps`). */
+  readonly library: {
+    readonly snapshot: RuleSnapshot;
+    readonly collectionNames: CollectionNames;
+  };
   readonly describe: (itemId: string) => ProgramInfo | null;
   readonly daysAt: DaysAt;
   /**
@@ -495,6 +500,7 @@ function assemble(
     days,
     channels,
     timings: { planMs: t2 - t1, daysMs: t3 - t2 },
+    library: { snapshot, collectionNames: args.collectionNames },
     describe: describerFor(snapshot, names),
     daysAt,
     prepareDays: builds.prepareDays,

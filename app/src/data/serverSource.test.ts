@@ -1,6 +1,7 @@
 import { ALL_LIBRARIES } from "../libraries/librarySelection";
 import {
   AccessToken,
+  pickerCollections,
   serverAddress,
   serverId,
   userId,
@@ -229,6 +230,23 @@ describe("ServerLineupSource", () => {
     expect(tomorrow.length).toBe(run.days.length);
     // The progress and the counts carry no title.
     expect(JSON.stringify(run.counts)).not.toContain("Synthetic Movie");
+  });
+
+  it("hands the builder the library it planned from, also after a replan", async () => {
+    const source = await signedIn(new FakeJellyfin());
+    const result = await source.load({
+      nowMs: NOW_MS,
+      offsetMinutes: 0,
+      clock: ticks(),
+    });
+    if (result.kind !== "ok") throw new Error(result.error.kind);
+    const run = result.value;
+    expect(run.library.snapshot.items.length).toBe(run.counts.items);
+    expect(pickerCollections(run.library.collectionNames).length).toBe(
+      run.counts.collections,
+    );
+    const replanned = await run.replanAsync([], NOW_MS);
+    expect(replanned.library.snapshot).toBe(run.library.snapshot);
   });
 
   it("gives the same lineup for the same library and moment", async () => {
