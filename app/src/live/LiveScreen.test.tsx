@@ -4138,7 +4138,7 @@ describe("LiveScreen", () => {
 
     it("the card of a tune that cannot play is the Dark card with the primary text, in both appearances", async () => {
       for (const stored of [null, "light"]) {
-        const tree = await open(stored, { kind: "none", reason: "noStream" });
+        const tree = await open(stored, { kind: "none", reason: "noSession" });
         const colours = drawn(tree);
         expect(colours).toContain(withAlpha(dark.page, 0.92));
         expect(colours.filter((c) => !allowed.has(c))).toEqual([]);
@@ -4749,23 +4749,42 @@ describe("LiveScreen", () => {
       expect(shown()).toContain("isn't available");
     });
 
-    it("is shown when the server gives no stream, and the next block is tuned by itself (#408)", async () => {
+    const NO_STREAM = { kind: "none", reason: "noStream" } as never;
+
+    it("no stream is retried once, then shows the slate, and a later tune plays by itself (#408)", async () => {
       const { source, pending } = fakePlayback();
       mount(source);
-      await act(async () =>
-        pending[0].answer({ kind: "none", reason: "noStream" } as never),
-      );
+      await act(async () => pending[0].answer(NO_STREAM));
+      expect(pending).toHaveLength(2);
+      expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+      await act(async () => pending[1].answer(NO_STREAM));
       expect(shown()).toContain("TECHNICAL DIFFICULTIES");
       await act(async () => {
         jest.advanceTimersByTime(SLATE_HOLD_MS);
       });
       expect(shown()).toContain("GONE TO BED");
-      expect(pending).toHaveLength(1);
-      await act(async () => {
-        jest.advanceTimersByTime(90 * MIN);
+      // Past the block's end: the next block tunes by itself.
+      act(() => {
+        jest.advanceTimersByTime(80 * MIN);
       });
-      expect(pending.length).toBeGreaterThan(1);
+      expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+      expect(pending.map((p) => p.id)).toEqual(["a", "a", "b"]);
     });
+
+    it.each(["noSession", "refused"])(
+      "%s keeps the card, with no retry and the source not released",
+      async (reason) => {
+        const { source, pending } = fakePlayback();
+        const release = jest.fn();
+        mount({ ...source, release });
+        await act(async () =>
+          pending[0].answer({ kind: "none", reason } as never),
+        );
+        expect(shown()).toContain("isn't available");
+        expect(pending).toHaveLength(1);
+        expect(release).not.toHaveBeenCalled();
+      },
+    );
 
     it("holds the slate 3 s, then (50 min left, no stand-in to name) holds the ident to the block's end, and the next block plays", async () => {
       const { source, pending } = fakePlayback();
@@ -7073,8 +7092,15 @@ describe("LiveScreen", () => {
           reason: "noStream",
         } as unknown as PlaybackTarget),
       );
-      expect(controller().stop).toHaveBeenCalledTimes(1);
-      expect(failed).toHaveBeenCalledTimes(1);
+      // The one retry, which finds nothing either.
+      await act(async () =>
+        pending[1].answer({
+          kind: "none",
+          reason: "noStream",
+        } as unknown as PlaybackTarget),
+      );
+      expect(controller().stop).toHaveBeenCalled();
+      expect(failed).toHaveBeenCalledTimes(2);
       expect(JSON.stringify(mounted?.toJSON())).toContain(
         "TECHNICAL DIFFICULTIES",
       );

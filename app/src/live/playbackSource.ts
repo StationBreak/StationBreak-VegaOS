@@ -15,7 +15,9 @@ export type NoPlaybackReason =
   /** There is no signed-in session to ask the server with. */
   | "noSession"
   /** The server has no stream the device can play for this item, or the describe was overtaken (see `describe`). */
-  | "noStream";
+  | "noStream"
+  /** The server refused the session (401 or 403): signing out is under way, or being checked. */
+  | "refused";
 
 /**
  * How the stream reaches the screen: a re-encode ("transcode"), or a copy of the video ("stream"). A copy carries `pin`, the

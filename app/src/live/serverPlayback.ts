@@ -905,7 +905,8 @@ export class ServerPlaybackSource implements PlaybackSource {
       if (info.error.kind === "SessionExpired") this.expiredFor(session);
       else if (info.error.kind === "HttpForbidden")
         this.confirmRefused(session);
-      return { kind: "none", reason: "noStream" };
+      else return { kind: "none", reason: "noStream" };
+      return { kind: "none", reason: "refused" };
     }
     // The answer came back after a sign-out: nothing from it is used.
     if (this.currentSession() !== session) {
