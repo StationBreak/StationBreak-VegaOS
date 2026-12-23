@@ -108,8 +108,9 @@ export type HiddenReason = (typeof HIDDEN_REASONS)[number];
  * A switched-on channel's broadcast day: its `settings`, the epoch `n`, the day's `pool` (the pool of the epoch with the
  * trim window of the channel's keeps applied), its `films` side map, its `weights`, its `keeps` and the laid-out `day`.
  * `keeps` are there only on a day that plays passes (rules format 7); they are not applied again: only the period
- * reads them. `hidden` is
- * why the day is empty, or null. `ceilingRank` is the tier of the rating ceiling the channel is scheduled under, or null.
+ * reads them. `homed` are the titles of the pool whose home is this channel, as the build's curation placed them; empty when it is
+ * home to none (a custom channel, the leftovers, an empty day). `hidden` is why the day is empty, or null.
+ * `ceilingRank` is the tier of the rating ceiling the channel is scheduled under, or null.
  */
 export interface ChannelDay {
   readonly channel: LineupChannel;
@@ -122,6 +123,7 @@ export interface ChannelDay {
   readonly films: FilmCollections;
   readonly weights: TitleWeights;
   readonly keeps?: TitleKeeps;
+  readonly homed: ReadonlySet<CanonicalId>;
   readonly hidden: HiddenReason | null;
   readonly ceilingRank: number | null;
   readonly day: Day;
@@ -1048,6 +1050,7 @@ class Build {
       hidden,
       TITLE_KEEPS_NONE,
       TITLE_WEIGHTS_NONE,
+      NO_HOMES,
     );
   }
 
@@ -1072,10 +1075,17 @@ class Build {
     let epoch: readonly ScheduleItem[];
     let keeps: TitleKeeps;
     let weights: TitleWeights;
+    let homed: ReadonlySet<CanonicalId>;
     if (own !== null) {
       epoch = buildEpochPool(s.settings, own.items, s.n);
       keeps = own.keeps;
       weights = own.weights;
+      // Of the titles the epoch pool holds, which is every title of the day: a guest spot is not a home.
+      homed = new Set(
+        epoch
+          .map(scheduleItemGroupId)
+          .filter((title) => day.homes?.homeOf(title)?.value === s.channel.id.value),
+      );
     } else {
       // The basis is frozen: the channel is its own home for the titles no basis channel homes and a guest on the
       // rest, until the boundary. A curated day is a starter's, so the channel has a recipe.
@@ -1097,6 +1107,7 @@ class Build {
       epoch = buildEpochPool(s.settings, late.items, s.n);
       keeps = TITLE_KEEPS_NONE;
       weights = weightsIn(late.weights, epoch);
+      homed = late.homed;
     }
     // What the leftovers read: the epoch pool, before the window.
     this.epochPools.set(s, epoch);
@@ -1108,6 +1119,7 @@ class Build {
       hiddenReason(pool, epoch, this.notChosen(rules)),
       keeps,
       weights,
+      homed,
     );
   }
 
@@ -1121,6 +1133,7 @@ class Build {
       "EmptyToday",
       TITLE_KEEPS_NONE,
       TITLE_WEIGHTS_NONE,
+      NO_HOMES,
     );
   }
 
@@ -1138,6 +1151,7 @@ class Build {
       reason,
       TITLE_KEEPS_NONE,
       TITLE_WEIGHTS_NONE,
+      NO_HOMES,
     );
   }
 
@@ -1182,6 +1196,7 @@ class Build {
       hiddenReason(pool, day),
       TITLE_KEEPS_NONE,
       TITLE_WEIGHTS_NONE,
+      NO_HOMES,
     );
   }
 
@@ -1344,6 +1359,7 @@ class Build {
     hidden: HiddenReason | null,
     keeps: TitleKeeps,
     weights: TitleWeights,
+    homed: ReadonlySet<CanonicalId>,
   ): ChannelDay {
     const dayPool = dayPoolOf(pool, s.n, keeps);
     return madeDay(
@@ -1355,9 +1371,22 @@ class Build {
       hidden,
       weightsIn(weights, dayPool),
       keeps,
+      homedIn(homed, dayPool),
       false,
     );
   }
+}
+
+const NO_HOMES: ReadonlySet<CanonicalId> = new Set();
+
+// `homed` of the titles `pool` (the windowed day pool) holds only, as `weightsIn` does for the weights.
+function homedIn(
+  homed: ReadonlySet<CanonicalId>,
+  pool: readonly ScheduleItem[],
+): ReadonlySet<CanonicalId> {
+  if (homed.size === 0) return homed;
+  const titles = new Set(pool.map(scheduleItemGroupId));
+  return new Set([...homed].filter((title) => titles.has(title)));
 }
 
 // The day of `s` laid out from its day pool (already windowed) and its weights (already narrowed to the pool): the one
@@ -1373,6 +1402,7 @@ function madeDay(
   hidden: HiddenReason | null,
   dayWeights: TitleWeights,
   keeps: TitleKeeps,
+  homed: ReadonlySet<CanonicalId>,
   lazy: boolean,
 ): ChannelDay {
   // The pool is already the day's pool, so the layout does not window it again; the keeps are for the period of a
@@ -1391,6 +1421,7 @@ function madeDay(
     films,
     weights: dayWeights,
     ...(playsPasses(s.settings.curatedPolicy) ? { keeps } : {}),
+    homed,
     hidden,
     ceilingRank: ratingRank(ceilings.of(s.channel)),
   };
@@ -1414,6 +1445,7 @@ export interface StoredDay {
   readonly films: FilmCollections;
   readonly weights: TitleWeights;
   readonly keeps: TitleKeeps;
+  readonly homed: ReadonlySet<CanonicalId>;
   readonly hidden: HiddenReason | null;
 }
 
@@ -1438,6 +1470,7 @@ export function dayRestorer(
       stored.hidden,
       stored.weights,
       stored.keeps,
+      stored.homed,
       true,
     );
 }

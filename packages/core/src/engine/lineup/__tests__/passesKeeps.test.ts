@@ -115,6 +115,7 @@ const stored = {
   weights: TITLE_WEIGHTS_NONE,
   keeps,
   hidden: null,
+  homed: new Set<never>(),
 };
 
 describe("a capped series in curated passes", () => {

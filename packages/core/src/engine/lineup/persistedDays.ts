@@ -62,7 +62,7 @@ import { CurationTables } from "./curationTables";
 // - A file's name is `<earliest>_<latest>_<number of cut-offs>`, no hash; the store lists its names in an index.
 
 /** The format of the file this code writes and the only one it reads. */
-export const DAY_FILE_VERSION = 2;
+export const DAY_FILE_VERSION = 3;
 
 /**
  * The holds a kid and a grown-up channel's pools are narrowed by (ADR-0019, ADR-0020), the extras, and the curation that cuts
@@ -378,6 +378,8 @@ interface DayLine {
   readonly films?: readonly (readonly [number, number])[];
   readonly weights?: readonly (readonly [number, number])[];
   readonly keeps?: readonly (readonly [number, string])[];
+  /** The titles at home on the channel, as rows of the title table, ascending by title ID. */
+  readonly homes?: readonly number[];
 }
 
 /**
@@ -464,6 +466,11 @@ export function* encodeDaysSteps(
                 ([title, cap]) =>
                   [rowFor(titleRows, title), cap.toString()] as const,
               ),
+          }),
+      ...(day.homed.size === 0
+        ? {}
+        : {
+            homes: [...day.homed].sort().map((id) => rowFor(titleRows, id)),
           }),
     };
     dayLines.push(JSON.stringify(line));
@@ -617,6 +624,25 @@ function keepsOfLine(
   return titleKeepsOf(map);
 }
 
+// The day's home set: each a title of the table, once, that the day airs.
+function homesOfLine(
+  line: Record<string, unknown>,
+  titles: readonly CanonicalId[],
+  pool: readonly ScheduleItem[],
+): ReadonlySet<CanonicalId> {
+  const rows = line["homes"];
+  if (rows === undefined) return new Set();
+  if (!isArray(rows)) return bad();
+  const aired = new Set<CanonicalId>(pool.map(scheduleItemGroupId));
+  const homed = new Set<CanonicalId>();
+  for (const row of rows) {
+    const title = titles[rowIn(row, titles.length)];
+    if (!aired.has(title) || homed.has(title)) return bad();
+    homed.add(title);
+  }
+  return homed;
+}
+
 // The map of a day: every entry is a movie of the day's own pool, once, under a collection of the table. Anything else is a
 // fault, so a file whose checksum is right still never schedules a film the channel does not hold.
 function filmsOfLine(
@@ -652,6 +678,7 @@ const DAY_KEYS = new Set([
   "films",
   "weights",
   "keeps",
+  "homes",
 ]);
 
 function poolOfLine(
@@ -731,6 +758,7 @@ export function* readBodySteps(
         films: filmsOfLine(line, items, pool, collections),
         weights: weightsOfLine(line, titles, pool),
         keeps: keepsOfLine(line, titles),
+        homed: homesOfLine(line, titles, pool),
         hidden:
           hidden === undefined
             ? null
