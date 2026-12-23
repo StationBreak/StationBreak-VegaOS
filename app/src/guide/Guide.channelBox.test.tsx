@@ -282,57 +282,40 @@ describe("Guide first cell's Left hint", () => {
 });
 
 describe("a custom channel's line under its name", () => {
-  const source = {
-    kind: "custom",
-    rules: runEngine({
-      librarySize: 400,
-      nowMs: BigInt(Date.UTC(2026, 10, 12, 20, 0, 0)),
-      offsetMinutes: 0,
-      clock: () => 0,
-    }).lineup.channels.flatMap((c) =>
-      c.source.kind === "starter" ? [c.source.rules] : [],
-    )[0],
-  };
+  const starterRules = runEngine({
+    librarySize: 400,
+    nowMs: BigInt(Date.UTC(2026, 10, 12, 20, 0, 0)),
+    offsetMinutes: 0,
+    clock: () => 0,
+  }).lineup.channels.flatMap((c) =>
+    c.source.kind === "starter" ? [c.source.rules] : [],
+  );
+  const custom = (i: number) => ({ kind: "custom", rules: starterRules[i] });
   const lines = (tree: ReactTestRenderer) =>
     tree.root
       .findAll((n) => (n.type as unknown) === "Text")
       .map((n) => [n.props.children].flat(Infinity).join(""))
       .filter((t) => /^(Genres|Tags|Shows|Titles|Never|Years): /.test(t));
 
-  it("says the first thing it plays, and drops it on another channel", async () => {
-    const first = dayOf(40, [[0, 60, "a", 0]]);
-    const second = dayOf(41, [[0, 60, "b", 0]]);
-    let tree!: ReactTestRenderer;
-    act(() => {
-      tree = create(
-        <Guide
-          days={
-            [
-              { ...first, channel: { ...first.channel, source } },
-              {
-                ...second,
-                channel: {
-                  ...second.channel,
-                  source,
-                },
-              },
-            ] as unknown as React.ComponentProps<typeof Guide>["days"]
-          }
-          nowMs={DAY_START + 10 * MIN}
-          describe={() => null}
-          onTune={jest.fn()}
-          onClose={jest.fn()}
-          dayEndMs={DAY_START + 1440 * MIN}
-        />,
-      );
+  it("says the first thing it plays, never the last channel's", async () => {
+    const onDay = (number: number, source: unknown) => {
+      const day = dayOf(number, [[0, 60, "a", 0]]);
+      return { ...day, channel: { ...day.channel, source } };
+    };
+    const tree = onChannel(undefined, {
+      days: [
+        onDay(40, custom(0)),
+        onDay(41, custom(1)),
+      ] as unknown as React.ComponentProps<typeof Guide>["days"],
     });
-    press("left");
     await act(async () => {});
-    expect(lines(tree)).toEqual(["Genres: Preschool, Pre-school"]);
+    const first = lines(tree);
+    expect(first).toEqual(["Genres: Preschool, Pre-school"]);
     // Before the second channel's own names are read, the first one's line is already gone.
     press("down");
     expect(lines(tree)).toEqual([]);
     await act(async () => {});
-    mounted.push(tree);
+    expect(lines(tree)).toHaveLength(1);
+    expect(lines(tree)).not.toEqual(first);
   });
 });
