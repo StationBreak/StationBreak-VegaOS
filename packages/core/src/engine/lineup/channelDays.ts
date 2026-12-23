@@ -610,7 +610,7 @@ export function policyRules(
 
 /**
  * The epoch `n` pool of `channel` under `rules`, as a day that is not curated airs it, with its film collections: the
- * one composition the lineup's days and the builder's preview share (the reference's `ruledDayOf`).
+ * one composition the lineup's days and the builder's preview share.
  */
 export function* ruledPoolSteps(
   ceilings: Ceilings,
