@@ -3616,6 +3616,37 @@ describe("LiveScreen", () => {
         expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
       });
 
+      it.each(["rejects", "finds nothing"])(
+        "holds too when the fallback's describe %s",
+        async (how) => {
+          const { source, pending } = fakePlayback();
+          mount(source);
+          await act(async () =>
+            pending[0].answer({
+              kind: "hlsMse",
+              tag: "copy",
+              route: "stream",
+              pin: "src00002",
+            } as unknown as PlaybackTarget),
+          );
+          act(() => controller().deps.onPlaying());
+          press("playpause");
+          act(() => controller().deps.onError("stream"));
+          await act(async () => {
+            if (how === "rejects") pending[1].reject();
+            else
+              pending[1].answer({
+                kind: "none",
+                reason: "NotAvailable",
+              } as never);
+          });
+          expect(shown()).toContain("Paused");
+          expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+          press("playpause");
+          expect(pending).toHaveLength(3);
+        },
+      );
+
       it("a step moves the place and tunes nothing; a step still pending at Play is folded in, with one tune", async () => {
         const { pending } = await broken("timeout");
         press("rewind");

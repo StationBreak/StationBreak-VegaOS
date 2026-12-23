@@ -653,6 +653,8 @@ export function LiveScreen(props: LiveScreenProps) {
   const pictured = useRef<LiveTransport | null>(null);
   // Gives the failed programme up: the trouble card, then the stand-ins or the move on. Set below.
   const loseRef = useRef<() => void>(() => undefined);
+  // Holds a paused picture that failed; false when the failure is not one to hold. Set below.
+  const holdRef = useRef<() => boolean>(() => false);
   // Retunes the block that failed, once; set below where the schedule is in reach. False: no retry (taken, or the block is over).
   const retryRef = useRef<() => boolean>(() => false);
   // Describes the neighbour channels ahead of a flip (the source's look-ahead); set below, where the days are in reach.
@@ -765,31 +767,8 @@ export function LiveScreen(props: LiveScreenProps) {
           return;
         // A switch's new choice that did not play: the previous one is tuned again, not the block retried (Fire `retuneTo`).
         if (retreatRef.current(tuneToken.current)) return;
-        // A paused picture that fails shows no card and is not retuned (Fire `heldBroken`): the strip keeps "Paused", steps move
-        // the place and Play tunes it. The copy's one fallback and a switch's way back come first, above.
-        const t = transport.current;
-        if (
-          t?.paused === true &&
-          pictured.current === t &&
-          onAirNow.current !== null
-        ) {
-          heldBroken.current = tuneToken.current;
-          t.hold(vnow());
-          attempt.current = null;
-          pendingSeek.current = null;
-          bannerAtPlay.current = null;
-          snowFrom.current = null;
-          // A banner or picker up goes: nothing on it can be chosen now.
-          clearBanner();
-          reporting.current?.failed();
-          controller.current?.dropPosition();
-          controller.current?.stop();
-          latest.current.playback.release?.();
-          setStatus({ kind: "playing" });
-          setTransportLine(t.line(vnow(), null));
-          setStripUp(true);
-          return;
-        }
+        // The copy's one fallback and a switch's way back come first, above.
+        if (holdRef.current()) return;
         // One retry for a failed play, from the clock and under the snow; none after a timeout (it would only cost another
         // 20 s), none once the block's retry is taken (Fire's Sitting: `!retries.take() || outcome.timedOut`).
         if (kind !== "timeout" && retryRef.current()) return;
@@ -1372,7 +1351,7 @@ export function LiveScreen(props: LiveScreenProps) {
       // (`describe` records the new transcode before the parts that can throw), as for a failed stream (#181).
       const failed = () => {
         // A switch's new choice that did not play is undone and the previous one tuned again (Fire `Switched.FellBack`).
-        if (retreatRef.current(token)) return;
+        if (retreatRef.current(token) || holdRef.current()) return;
         airing.current = null;
         transport.current = null;
         setTransportLine("");
@@ -1412,7 +1391,7 @@ export function LiveScreen(props: LiveScreenProps) {
               return;
             }
             if (target.kind === "none") {
-              if (retreatRef.current(token)) return;
+              if (retreatRef.current(token) || holdRef.current()) return;
               // Debug builds only: why nothing plays (a fixed word of the source's reason), the one thing a log cannot otherwise
               // tell a "not available" card from a dead tune's slate by.
               trace("play:none", target.reason.toLowerCase());
@@ -2256,6 +2235,35 @@ export function LiveScreen(props: LiveScreenProps) {
       b === null ? b : { ...b, row: { ...row, focus: first } },
     );
     armBanner(ACTIONS_MS);
+  };
+
+  // A paused picture that fails, the player or the describe of its new stream, shows no card and is not retuned (Fire
+  // `heldBroken`): the strip keeps "Paused", steps move the place and Play tunes it.
+  holdRef.current = () => {
+    const t = transport.current;
+    if (
+      t?.paused !== true ||
+      pictured.current !== t ||
+      onAirNow.current === null
+    ) {
+      return false;
+    }
+    heldBroken.current = tuneToken.current;
+    t.hold(vnow());
+    attempt.current = null;
+    pendingSeek.current = null;
+    bannerAtPlay.current = null;
+    snowFrom.current = null;
+    // A banner or picker up goes: nothing on it can be chosen now.
+    clearBanner();
+    reporting.current?.failed();
+    controller.current?.dropPosition();
+    controller.current?.stop();
+    latest.current.playback.release?.();
+    setStatus({ kind: "playing" });
+    setTransportLine(t.line(vnow(), null));
+    setStripUp(true);
+    return true;
   };
 
   loseRef.current = () => {
