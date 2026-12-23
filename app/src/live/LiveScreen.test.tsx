@@ -8449,6 +8449,23 @@ describe("LiveScreen", () => {
       expect(buttons()).toEqual([]);
     });
 
+    it("Live seeks the same player where it can, and plays a paused one on (#735)", async () => {
+      const { pending } = await open(false, true);
+      const before = pending.length;
+      controller().seek.mockReturnValue(true);
+      controller().seek.mockClear();
+      const goLive = jest
+        .spyOn(LiveTransport.prototype, "goLive")
+        .mockReturnValue([{ kind: "goLive", resume: true }]);
+      const resumes = controller().resume.mock.calls.length;
+      press("select");
+      press("select");
+      expect(controller().seek).toHaveBeenCalledTimes(1);
+      expect(controller().resume.mock.calls.length).toBe(resumes + 1);
+      expect(pending.length).toBe(before);
+      goLive.mockRestore();
+    });
+
     it("Back closes the buttons and the banner, and is the buttons' alone; the next Back is the guide's", async () => {
       await open(true);
       press("select");

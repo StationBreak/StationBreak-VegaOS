@@ -21,7 +21,8 @@ describe("LiveTransport", () => {
     const t = new LiveTransport(block());
     expect(kinds(t.goLive())).toEqual([]);
     t.pause(now, 20 * MIN);
-    expect(kinds(t.goLive())).toEqual(["goLive"]);
+    // A paused picture is to be played on.
+    expect(t.goLive()).toEqual([{ kind: "goLive", resume: true }]);
     expect(t.paused).toBe(false);
     expect(t.behind).toBe(false);
     expect(kinds(t.goLive())).toEqual([]);

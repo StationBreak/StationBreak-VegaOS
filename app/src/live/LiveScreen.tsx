@@ -1655,7 +1655,6 @@ export function LiveScreen(props: LiveScreenProps) {
   );
   playAirRef.current = playAir;
 
-  // Carries out what the transport asked for, then shows what it is (`LiveTransport.line`).
   // Seeks the player where its stream is this item's and playing (Fire `play.control.seekTo`): no stand-by card, and a paused
   // picture stays paused. False where the stream must be described again.
   const seekInPlace = useCallback(
@@ -1689,6 +1688,7 @@ export function LiveScreen(props: LiveScreenProps) {
     [airAllowed],
   );
 
+  // Carries out what the transport asked for, then shows what it is (`LiveTransport.line`).
   // `anew`: a seek that must describe the stream again (a track choice, and going back from one that failed).
   const applyTransport = useCallback(
     (actions: TransportAction[], anew = false) => {
