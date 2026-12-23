@@ -189,10 +189,6 @@ export class LiveTransport {
     this.shownUntilMs = nowMs + BANNER_MS;
   }
 
-  /**
-   * Fire's strip words: "Paused", "Paused, 20 seconds behind", "1 minute 10 seconds behind". Pending steps say where they will land. ""
-   * while live, caught up and playing, or playing behind once the strip has lingered.
-   */
   /** Whether the strip is up at all (Fire `TransportView.visible`): paused, a step pending, or the linger after `show` not run out. */
   visible(nowMs: number): boolean {
     return (
@@ -200,11 +196,15 @@ export class LiveTransport {
     );
   }
 
+  /**
+   * Fire's strip words: "Paused", "Paused, 20 seconds behind", "1 minute 10 seconds behind". Pending steps say where they will land. ""
+   * while live, caught up and playing, or playing behind once the strip has lingered.
+   */
   line(nowMs: number, playerMs: number | null): string {
     const pending = this.settle.target;
     if (pending === null) {
       if (this.mode !== "behind") return "";
-      if (!this.pausedNow && nowMs >= this.shownUntilMs) return "";
+      if (!this.visible(nowMs)) return "";
     }
     const behind = offsetText(
       pending === null
