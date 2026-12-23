@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { addBackListener } from "../stan/openingGate";
-import { isStepsCancelled, type ChannelEdit } from "@stationbreak/core";
+import {
+  isStepsCancelled,
+  type ChannelEdit,
+  type Lineup,
+} from "@stationbreak/core";
 import React, {
   useCallback,
   useEffect,
@@ -29,8 +33,11 @@ import {
 
 export type { ChoicesKeeper };
 
-// Every `run.edit` handed in so far, over all openings of the screen: each starts after the one before, and a replan after all.
+// Every `run.edit` and reset handed in so far, over all openings of the screen: each edit starts after what is before it,
+// and a replan or a newly opened screen after all of them.
 let edits: Promise<unknown> = Promise.resolve();
+// The stored lineup as last saved from a screen over `run`, which stays behind it until the replan lands.
+const saved = new WeakMap<LineupResult, Lineup>();
 
 // The Channels screen over a loaded lineup (issue #89): stores each change as it is made, and on close hands back the
 // lineup planned again with them (and the channel to watch, if the viewer chose Watch). A run with `edit` saves each change
@@ -63,9 +70,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const { run, onDone, onReplanning, mustStore } = props;
   // Changes go to the stored lineup, so the viewer's choices are neither read nor written.
   const stored = run.edit !== undefined;
-  const [opened, setOpened] = useState<ViewerChoices | null>(
-    stored ? NO_CHOICES : null,
-  );
+  const [opened, setOpened] = useState<ViewerChoices | null>(null);
   const latest = useRef<ViewerChoices>([]);
   const changed = useRef(false);
   // The "Use my collections" switch once the viewer has turned it on this screen; undefined while they have not.
@@ -103,8 +108,16 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   const fromStored = useRef(stored);
   useEffect(() => {
-    if (fromStored.current) return undefined;
     let live = true;
+    if (fromStored.current) {
+      // Not before every change is in, so the screen never opens behind one.
+      edits.then(() => {
+        if (live) setOpened(NO_CHOICES);
+      });
+      return () => {
+        live = false;
+      };
+    }
     const keeper = opening.current;
     // After every change an earlier opening of the screen handed in, so this one never reads an older list.
     let slow = false;
@@ -138,12 +151,13 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   const ctx: ChannelsContext = useMemo(
     () => ({
-      lineup: run.lineup,
+      lineup: saved.get(run) ?? run.lineup,
       hidden: hiddenReasons(run.days),
       nowMs: BigInt(Date.now()),
       boundaryMs: run.boundaryMs,
     }),
-    [run],
+    // `opened`: the screen is made once the changes before it are in.
+    [run, opened],
   );
 
   const onSave = useCallback(
@@ -162,6 +176,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         .then((outcome) => {
           if (outcome.kind !== "saved")
             throw new Error("The edit was not saved");
+          saved.set(run, outcome.lineup);
           savedChange.current = true;
         })
         .catch(() => setFailed("save"));
@@ -174,8 +189,16 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     (reset: boolean) => {
       const plan = (choices: ViewerChoices | null) =>
         replanned(run, choices, BigInt(Date.now()), household.current, reset);
-      if (run.edit !== undefined) return edits.then(() => plan(null));
-      return plan(reset ? [] : latest.current);
+      if (run.edit === undefined) return plan(reset ? [] : latest.current);
+      const planned = edits.then(() => plan(null));
+      // A reset writes the stored lineup itself, so it takes its place among the changes.
+      if (reset) {
+        edits = planned.then(
+          (p) => saved.set(run, p.lineup),
+          () => undefined,
+        );
+      }
+      return planned;
     },
     [run],
   );

@@ -20,6 +20,7 @@ let mockScreen: {
   notice?: string | null;
   readOnly?: string | null;
   about?: string | null;
+  ctx?: { lineup: unknown };
 } | null = null;
 jest.mock("./ChannelsScreen", () => ({
   ChannelsScreen: (props: typeof mockScreen) => {
@@ -538,7 +539,7 @@ describe("ChannelsRoute reset", () => {
 
 describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
   const change = { kind: "switchOff", id: { value: "starter:example-one" } };
-  function openStored(edit: jest.Mock) {
+  async function openStored(edit: jest.Mock) {
     const store = {
       read: jest.fn(() => Promise.resolve(ON)),
       write: jest.fn(() => Promise.resolve(true)),
@@ -546,6 +547,7 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     };
     const run = { ...RUN, edit } as unknown as LineupResult;
     open(store, { run });
+    await settle();
     return { store, run };
   }
   const settle = () =>
@@ -557,7 +559,7 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
 
   it("saves each change with edit, leaves the choices alone, and plans from the stored lineup on close", async () => {
     const edit = jest.fn(() => Promise.resolve({ kind: "saved" }));
-    const { store, run } = openStored(edit);
+    const { store, run } = await openStored(edit);
     await act(async () => {
       screen()?.onSave(ON, change);
       screen()?.onClose();
@@ -576,7 +578,7 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
   });
 
   it("says a change that was not saved", async () => {
-    openStored(jest.fn(() => Promise.resolve({ kind: "failed" })));
+    await openStored(jest.fn(() => Promise.resolve({ kind: "failed" })));
     await act(async () => screen()?.onSave(ON, change));
     await settle();
     expect(screen()?.notice).toBe("Couldn't save that change. Try again.");
@@ -586,7 +588,7 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     mockReplanned.mockImplementationOnce(() =>
       Promise.reject(new Error("synthetic")),
     );
-    const { store, run } = openStored(jest.fn());
+    const { store, run } = await openStored(jest.fn());
     await act(async () => screen()?.onReset());
     await settle();
     expect(mockReplanned).toHaveBeenCalledWith(
@@ -598,5 +600,37 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     );
     expect(store.forget).not.toHaveBeenCalled();
     expect(screen()?.notice).toBe("Couldn't save that change. Try again.");
+  });
+
+  it("holds the next edit, the replan and a newly opened screen until the edit before is in, then opens on what was saved", async () => {
+    const lineup = { channels: [] };
+    let land = () => {};
+    const edit = jest
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            land = () => resolve({ kind: "saved", lineup });
+          }),
+      )
+      .mockImplementation(() => Promise.resolve({ kind: "saved", lineup }));
+    const { store, run } = await openStored(edit);
+    await act(async () => {
+      screen()?.onSave(ON, change);
+      screen()?.onSave(ON, change);
+      screen()?.onClose();
+    });
+    act(() => tree?.unmount());
+    mockScreen = null;
+    open(store, { run });
+    await settle();
+    expect(edit).toHaveBeenCalledTimes(1);
+    expect(mockReplanned).not.toHaveBeenCalled();
+    expect(screen()).toBeNull();
+    await act(async () => land());
+    await settle();
+    expect(edit).toHaveBeenCalledTimes(2);
+    expect(mockReplanned).toHaveBeenCalledTimes(1);
+    expect(screen()?.ctx?.lineup).toBe(lineup);
   });
 });
