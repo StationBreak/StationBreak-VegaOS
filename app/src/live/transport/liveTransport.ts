@@ -189,6 +189,11 @@ export class LiveTransport {
     this.shownUntilMs = nowMs + BANNER_MS;
   }
 
+  /** Takes down words still lingering; a pause or a pending step keeps the strip (Fire hides it for a track switch's retune). */
+  hide(): void {
+    this.shownUntilMs = 0;
+  }
+
   /** Whether the strip is up at all (Fire `TransportView.visible`): paused, a step pending, or the linger after `show` not run out. */
   visible(nowMs: number): boolean {
     return (

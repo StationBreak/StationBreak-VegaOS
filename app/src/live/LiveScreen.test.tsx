@@ -3513,9 +3513,27 @@ describe("LiveScreen", () => {
       expect(shown()).not.toContain("Seeking");
     });
 
+    it("a paused player that fails keeps Paused with no card; a step tunes nothing and Play tunes the place (Fire heldBroken)", async () => {
+      const { pending } = await playing();
+      press("playpause");
+      act(() => controller().deps.onError("stream"));
+      expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+      expect(shown()).toContain("Paused");
+      const described = pending.length;
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(1500);
+      });
+      expect(pending).toHaveLength(described);
+      expect(shown()).toContain("Paused,");
+      const resumes = controller().resume.mock.calls.length;
+      press("playpause");
+      expect(pending).toHaveLength(described + 1);
+      expect(controller().resume.mock.calls.length).toBe(resumes);
+    });
+
     it("a player that fails for good takes the strip with it: no Paused over the card", async () => {
       await playing();
-      press("playpause");
       act(() => controller().deps.onError("timeout"));
       expect(shown()).toContain("TECHNICAL DIFFICULTIES");
       expect(shown()).not.toContain("Paused");
@@ -8795,6 +8813,16 @@ describe("LiveScreen", () => {
         await wait(2 * BANNER_MS);
         await picture(pending, 2);
         expect(shown()).toContain("seconds behind");
+      });
+
+      it("a switch takes lingering strip words down at once (Fire Switching)", async () => {
+        const { pending } = await open();
+        press("rewind");
+        await wait(1600);
+        await picture(pending, 1);
+        expect(shown()).toContain("seconds behind");
+        choose(1, 1);
+        expect(shown()).not.toContain("seconds behind");
       });
 
       it("the Switching banner says how far in the switch was made, as well as the minutes left (Fire retuneAt: joined at the place)", async () => {
