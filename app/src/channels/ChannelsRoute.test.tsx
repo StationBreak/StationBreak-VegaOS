@@ -687,4 +687,24 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
       false,
     );
   });
+
+  it("forgets a switch whose replan was rejected with the screen up", async () => {
+    mockReplanned.mockImplementationOnce(() =>
+      Promise.reject(new Error("synthetic")),
+    );
+    const { store, run } = await openStored(jest.fn());
+    await act(async () => {
+      screen()?.onHousehold(false);
+      screen()?.onWatch("starter:example-one");
+      screen()?.onClose();
+    });
+    await settle();
+    act(() => tree?.unmount());
+    mockScreen = null;
+    open(store, { run });
+    await settle();
+    expect(screen()?.ctx?.lineup).not.toMatchObject({
+      useMyCollections: false,
+    });
+  });
 });

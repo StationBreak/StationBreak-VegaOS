@@ -302,6 +302,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
           return;
         }
         // Only the switch, which was not kept.
+        switched.delete(run);
         household.current = undefined;
         changed.current = false;
         watchId.current = null;
