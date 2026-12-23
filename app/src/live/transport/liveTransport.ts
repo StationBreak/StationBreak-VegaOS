@@ -20,7 +20,7 @@ export type TransportAction =
   | { readonly kind: "pause" }
   | { readonly kind: "resume" }
   | { readonly kind: "seek"; readonly toMs: number }
-  | { readonly kind: "goLive" }
+  | { readonly kind: "goLive"; readonly wasPaused?: true }
   | { readonly kind: "catchUp" };
 
 const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
@@ -123,9 +123,12 @@ export class LiveTransport {
   goLive(): TransportAction[] {
     if (this.mode === "live" && !this.pausedNow) return [];
     this.settle.take();
+    const wasPaused = this.pausedNow;
     this.mode = "live";
     this.pausedNow = false;
-    return [{ kind: "goLive" }];
+    // Fire takes the strip down at once (`publishTransport(null)`).
+    this.hide();
+    return [wasPaused ? { kind: "goLive", wasPaused } : { kind: "goLive" }];
   }
 
   /** A Back or Ahead press (`repeat` for a held key's repeat). Ahead while live and playing does nothing. */
@@ -226,9 +229,10 @@ export class LiveTransport {
   private settleNow(nowMs: number): TransportAction[] {
     const target = this.settle.take();
     if (target === null) return [];
-    if (target.live) {
+    // A paused picture stepped to live stays paused there (Fire `settle`: `!paused && toLive && goLive()`).
+    if (target.live && !this.pausedNow) {
       this.mode = "live";
-      this.pausedNow = false;
+      this.hide();
       return [{ kind: "goLive" }];
     }
     this.mode = "behind";

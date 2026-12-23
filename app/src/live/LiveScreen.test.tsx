@@ -7008,6 +7008,55 @@ describe("LiveScreen", () => {
       words.mockRestore();
     });
 
+    const settle = () =>
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+
+    it("stepping ahead to live seeks the same player, with no new stream and no card (#735)", async () => {
+      const { pending } = await playing();
+      controller().seek.mockReturnValue(true);
+      press("rewind");
+      settle();
+      act(() => controller().deps.onSeeked());
+      press("fastforward");
+      settle();
+      expect(pending).toHaveLength(1);
+      expect(controller().seek).toHaveBeenCalledTimes(2);
+      expect(controller().resume).not.toHaveBeenCalled();
+      expect(JSON.stringify(mounted?.toJSON())).not.toContain("Tuning");
+    });
+
+    it("a paused picture stepped to live stays paused (#735)", async () => {
+      const s = spies();
+      await playing();
+      controller().seek.mockReturnValue(true);
+      press("playpause");
+      press("fastforward");
+      press("fastforward");
+      settle();
+      expect(controller().resume).not.toHaveBeenCalled();
+      expect(s.unpaused).not.toHaveBeenCalled();
+    });
+
+    it("the copy fallback's new player is held paused for a paused viewer, with no seek pending (#731)", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      const copy = {
+        kind: "hlsMse",
+        route: "stream",
+        pin: "src00002",
+      } as unknown as PlaybackTarget;
+      await act(async () => pending[0].answer(copy));
+      act(() => controller().deps.onPlaying());
+      press("playpause");
+      await act(async () => controller().deps.onError("player"));
+      await act(async () => pending[1].answer(TARGET));
+      const pauses = controller().pause.mock.calls.length;
+      act(() => controller().deps.onPlaying());
+      expect(controller().pause).toHaveBeenCalledTimes(pauses + 1);
+    });
+
     it("a fallback after a seek in place starts where the viewer now is (#486)", async () => {
       // Only a copy has a fallback.
       const { source, pending } = fakePlayback();
@@ -8379,6 +8428,36 @@ describe("LiveScreen", () => {
       act(() => controller().deps.onPlaying());
       press("select");
       expect(buttons()).toEqual([]);
+    });
+
+    it("Select on Live seeks the playing picture to its live place, with nothing described (#735)", async () => {
+      const unpaused = jest.spyOn(LiveReporting.prototype, "unpaused");
+      const { pending } = await open(false, true);
+      controller().seek.mockClear();
+      controller().seek.mockReturnValue(true);
+      const before = pending.length;
+      press("select");
+      press("select");
+      expect(controller().seek).toHaveBeenCalledTimes(1);
+      expect(pending).toHaveLength(before);
+      expect(unpaused).not.toHaveBeenCalled();
+    });
+
+    it("Select on Live on a paused picture seeks it and plays (#735)", async () => {
+      const unpaused = jest.spyOn(LiveReporting.prototype, "unpaused");
+      const { pending } = await open(false, false);
+      controller().seek.mockReturnValue(true);
+      press("select");
+      press("playpause");
+      expect(controller().pause).toHaveBeenCalledTimes(1);
+      await wait(BANNER_MS / 2);
+      const before = pending.length;
+      press("select");
+      press("select");
+      press("select");
+      expect(pending).toHaveLength(before);
+      expect(unpaused).toHaveBeenCalledTimes(1);
+      expect(controller().resume).toHaveBeenCalledTimes(1);
     });
 
     it("Back closes the buttons and the banner, and is the buttons' alone; the next Back is the guide's", async () => {
