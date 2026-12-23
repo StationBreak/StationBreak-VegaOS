@@ -1051,6 +1051,8 @@ const AppScreens = ({
     readonly stale: WeakSet<LineupResult>;
     fetched: LineupResult | null;
     edits: number;
+    replans: number;
+    held: LineupResult | null;
     busy: boolean;
     librariesChanged: boolean;
     readonly fetch: () => Promise<void>;
@@ -1104,16 +1106,17 @@ const AppScreens = ({
           trace("refresh:failed", "empty");
           return;
         }
-        const before = state.fetched;
         state.fetched = fresh;
         const now = screenNow.current;
         if (
           // An edit that landed during this fetch is not surely in it: the next one has it.
           state.edits === edits &&
           now.kind === "channels" &&
-          (now.view !== "manage" || edits > 0) &&
-          // The stored lineup, a replan of it, or what an earlier fetch put up: an edit dropped meanwhile is in this one.
-          (state.stale.has(now.run) || now.run === before)
+          // Under another panel, only with no edit's replan still out: that one lands there, and a lineup swapped in here would
+          // keep the next fetch off the screen. It is held for a replan that fails.
+          (now.view === "live" ||
+            (now.view === "manage" ? edits > 0 : state.replans === 0)) &&
+          state.stale.has(now.run)
         ) {
           setScreen({
             ...now,
@@ -1122,6 +1125,7 @@ const AppScreens = ({
           });
           trace("refresh:swapped", undefined, fresh.channels.length);
         } else {
+          if (state.edits === edits && state.replans > 0) state.held = fresh;
           trace("refresh:kept");
         }
         setTimeout(() => {
@@ -1139,6 +1143,8 @@ const AppScreens = ({
       stale: new WeakSet([shown]),
       fetched: null,
       edits: 0,
+      replans: 0,
+      held: null,
       busy: true,
       librariesChanged: false,
       fetch,
@@ -1413,6 +1419,12 @@ const AppScreens = ({
                   // It also overtakes an update still out, which planned without the change.
                   const mine = ++newestBuild.current;
                   alsoChanging(replanning.catch(() => undefined));
+                  const asked = behind.current;
+                  if (asked !== null) asked.replans++;
+                  const over = () => {
+                    if (asked !== null) asked.replans--;
+                  };
+                  replanning.then(over, over);
                   replanning.then(
                     (fresh) => {
                       const state = behind.current;
@@ -1435,11 +1447,29 @@ const AppScreens = ({
                           : now,
                       );
                       if (stale) {
+                        state.held = null;
                         state.edits++;
                         if (!state.busy) state.fetch();
                       }
                     },
-                    () => undefined,
+                    () => {
+                      // The last edit still out failed: the fetch held back for it goes up (#778).
+                      const state = behind.current;
+                      const held = state?.held;
+                      if (!state || !held || state.replans > 0) return;
+                      state.held = null;
+                      setScreen((now) =>
+                        now.kind === "channels" &&
+                        now.view !== "manage" &&
+                        state.stale.has(now.run)
+                          ? {
+                              ...now,
+                              run: held,
+                              liveKey: now.liveKey ?? String(now.run.nowMs),
+                            }
+                          : now,
+                      );
+                    },
                   );
                 }}
                 onDone={(next, watch) => {
