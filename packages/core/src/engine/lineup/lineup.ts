@@ -469,6 +469,14 @@ export function isViewerMade(channel: LineupChannel): boolean {
   return channel.source.kind === "custom" || LineupIds.isCustom(channel.id);
 }
 
+/**
+ * A readable custom channel with a `custom:` ID (Fire `isViewerCustom`): narrower than `isViewerMade`, so neither a
+ * retired starter kept as custom nor an unreadable one counts.
+ */
+export function isViewerCustom(channel: LineupChannel): boolean {
+  return channel.source.kind === "custom" && LineupIds.isCustom(channel.id);
+}
+
 /** How many channels the viewer made. */
 export function viewerCustomCount(lineup: Lineup): number {
   return lineup.channels.filter((c) => LineupIds.isCustom(c.id)).length;

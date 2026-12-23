@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { channelId, isOptIn } from "@stationbreak/core";
-import { proLockedIds } from "../kids/proGate";
+import { channelId, isOptIn, isViewerCustom } from "@stationbreak/core";
+import { PRO_ENTITLED, proLockedIds } from "../kids/proGate";
 import {
   channelNumber,
   type Lineup,
@@ -1029,6 +1029,16 @@ function applyEdit(
 }
 
 /**
+ * Whether a swap is offered for the number the channel `holder` has (Fire `swapOffered`): without Pro only a custom
+ * channel the viewer made swaps, so a number any other holds, or one that is not listed, is just taken.
+ */
+function swapOffered(screen: ChannelsScreen, holder: string): boolean {
+  if (rowById(screen.rows, holder) === null) return false;
+  const channel = channelOf(screen.lineup, holder);
+  return PRO_ENTITLED || (channel !== null && isViewerCustom(channel));
+}
+
+/**
  * A refused edit: the consent question, the swap question, or the copy for why nothing changed. A refusal changes
  * nothing else and has no effects.
  */
@@ -1046,10 +1056,9 @@ function refused(
       picker: null,
     });
   }
-  // A channel that is not listed holds it: nothing to offer a swap with.
   if (
     refusal.kind === "numberTaken" &&
-    rowById(screen.rows, refusal.holder.value) !== null
+    swapOffered(screen, refusal.holder.value)
   ) {
     const holder = refusal.holder.value;
     const toDefault = edit.kind === "clearNumber";

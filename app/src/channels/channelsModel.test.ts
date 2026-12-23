@@ -1132,11 +1132,23 @@ describe("channelsKey changing a number", () => {
     expect(rowOfScreen(closed.screen, "leftovers:one").number).toBe(100);
   });
 
-  it("asks before taking a number another channel holds, then swaps", () => {
-    const { ctx, screen } = twoOn();
+  it("asks before taking a number a channel the viewer made holds, then swaps", () => {
+    const mine = createLineupChannel({
+      id: channelId("custom:mine"),
+      defaultNumber: 200,
+      numberOverride: null,
+      nameOverride: null,
+      state: "on",
+      source: customSource(rulesOf(kidRecipe())),
+      onSinceMs: NOW_MS - 3_600_000n,
+      chosenByViewer: true,
+    });
+    const lineup = lineupOf([leftoversChannel("leftovers:one", 100), mine]);
+    const ctx = context(lineup);
     const asked = askNumber(
       ctx,
-      channelsKey(choose(ctx, screen, "changeNumber"), "OK", ctx).screen,
+      channelsKey(choose(ctx, openChannels(ctx, []), "changeNumber"), "OK", ctx)
+        .screen,
       200,
     );
     expect(asked.effects).toEqual([]);
@@ -1144,15 +1156,78 @@ describe("channelsKey changing a number", () => {
       kind: "swap",
       id: "leftovers:one",
       number: 200,
-      holder: "leftovers:two",
-      holderName: "example-200",
+      holder: "custom:mine",
       toDefault: false,
     });
     expect(asked.screen.choice).toBe(0);
     const swapped = channelsKey(asked.screen, "OK", ctx);
     expect(swapped.effects).toHaveLength(1);
     expect(rowOfScreen(swapped.screen, "leftovers:one").number).toBe(200);
-    expect(rowOfScreen(swapped.screen, "leftovers:two").number).toBe(100);
+    expect(rowOfScreen(swapped.screen, "custom:mine").number).toBe(100);
+  });
+
+  it("says a number a channel the viewer did not make holds is taken, with no swap", () => {
+    const { ctx, screen } = twoOn();
+    const asked = askNumber(
+      ctx,
+      channelsKey(choose(ctx, screen, "changeNumber"), "OK", ctx).screen,
+      200,
+    );
+    expect(asked.effects).toEqual([]);
+    expect(asked.screen.panel).toBeNull();
+    expect(asked.screen.message).toBe("That number is taken. Choose another.");
+  });
+
+  const holderOf = (
+    id: string,
+    source: LineupChannel["source"],
+  ): LineupChannel =>
+    createLineupChannel({
+      id: channelId(id),
+      defaultNumber: 200,
+      numberOverride: null,
+      nameOverride: null,
+      state: "on",
+      source,
+      onSinceMs: NOW_MS - 3_600_000n,
+      chosenByViewer: true,
+    });
+
+  it.each([
+    [
+      "a retired built-in kept as custom",
+      holderOf("leftovers:two", customSource(rulesOf(kidRecipe()))),
+    ],
+    [
+      "a custom channel that cannot be read",
+      holderOf("custom:odd", unusableSource("{}")),
+    ],
+  ])("offers no swap with %s", (_name, holder) => {
+    const lineup = lineupOf([leftoversChannel("leftovers:one", 100), holder]);
+    const ctx = context(lineup);
+    const asked = askNumber(
+      ctx,
+      channelsKey(choose(ctx, openChannels(ctx, []), "changeNumber"), "OK", ctx)
+        .screen,
+      200,
+    );
+    expect(asked.screen.panel).toBeNull();
+    expect(asked.screen.message).toBe("That number is taken. Choose another.");
+  });
+
+  it("offers no swap for a default number a channel the viewer did not make holds", () => {
+    const lineup = lineupOf([
+      leftoversChannel("leftovers:one", 200, { numberOverride: 100 }),
+      leftoversChannel("leftovers:two", 300, { numberOverride: 200 }),
+    ]);
+    const ctx = context(lineup);
+    const asked = channelsKey(
+      choose(ctx, openChannels(ctx, []), "defaultNumber"),
+      "OK",
+      ctx,
+    );
+    expect(asked.screen.panel).toBeNull();
+    expect(asked.screen.message).toBe("That number is taken.");
   });
 
   it("refuses a number in the Kids band for a grown-up channel", () => {
