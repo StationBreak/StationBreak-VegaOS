@@ -313,7 +313,7 @@ describe("a custom channel's line under its name", () => {
                 ...second,
                 channel: {
                   ...second.channel,
-                  source: { kind: "leftovers", recipeKey: "gone" },
+                  source,
                 },
               },
             ] as unknown as React.ComponentProps<typeof Guide>["days"]
@@ -329,8 +329,10 @@ describe("a custom channel's line under its name", () => {
     press("left");
     await act(async () => {});
     expect(lines(tree)).toEqual(["Genres: Preschool, Pre-school"]);
+    // Before the second channel's own names are read, the first one's line is already gone.
     press("down");
     expect(lines(tree)).toEqual([]);
+    await act(async () => {});
     mounted.push(tree);
   });
 });

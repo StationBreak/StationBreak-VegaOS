@@ -857,8 +857,10 @@ export function Guide(props: GuideProps) {
   } | null>(null);
   useEffect(() => {
     if (boxDay === undefined) return undefined;
-    const kind = boxDay.channel.source.kind;
-    if (kind !== "custom" && kind !== "starter") return undefined;
+    // Nothing is looked up for a channel that has its line already (Fire skips them too).
+    const identity = identities.get(boxDay.channel.id.value);
+    if (identity === undefined || tagLineOf(identity) !== null)
+      return undefined;
     let live = true;
     channelPropertiesOf(
       boxDay.channel,
@@ -866,7 +868,6 @@ export function Guide(props: GuideProps) {
       sheetWords(boxDay, describe),
     ).then(
       (properties) => {
-        // A personality still wins (`tagLineOf`).
         if (live) {
           setShownPlays({ day: boxDay, line: playsLine(properties) });
         }
@@ -877,7 +878,7 @@ export function Guide(props: GuideProps) {
     return () => {
       live = false;
     };
-  }, [boxDay, catalog, describe]);
+  }, [boxDay, catalog, describe, identities]);
 
   // The next day is wanted once the guide's window (Fire's 6 h, from now or the viewport start, whichever is later) reaches
   // today's day end, whatever the focus or keys, and asked for once (#292).
