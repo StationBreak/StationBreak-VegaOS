@@ -58,7 +58,7 @@ it("draws New channel and hands OK on it to onNew, without closing", async () =>
           ctx={{
             lineup: RUN.lineup,
             hidden: new Map(),
-            nowMs: RUN.nowMs,
+            nowMs: BigInt(Date.UTC(2026, 10, 12, 20, 0, 0)),
             boundaryMs: RUN.boundaryMs,
             canCopy: true,
           }}
