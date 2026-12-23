@@ -235,7 +235,8 @@ describe("the setup flow", () => {
     it("a redraw during the launch check neither drops the answer nor asks again", async () => {
       let answer: (o: ProbeOutcome) => void = () => undefined;
       const probe = jest.fn(
-        () => new Promise<ProbeOutcome>((resolve) => (answer = resolve)),
+        (_typed: string) =>
+          new Promise<ProbeOutcome>((resolve) => (answer = resolve)),
       );
       const element = () => (
         <SetupFlow
