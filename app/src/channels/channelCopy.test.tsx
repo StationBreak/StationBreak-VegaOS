@@ -416,7 +416,7 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
     collectionNames: { ids: [], get: () => null },
   };
 
-  async function openEdit(fromGuide = false, onDone = jest.fn()) {
+  async function openEdit(fromGuide = false) {
     const { id, lineup } = made();
     let stored = lineup;
     const edit = jest.fn((e: LineupEdit) => {
@@ -440,7 +440,7 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
           }
           store={null}
           mustStore={true}
-          onDone={onDone}
+          onDone={jest.fn()}
           about={fromGuide ? id : undefined}
         />,
       );
@@ -592,16 +592,6 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
       mockSheet!.onSave({ ...mockSheet!.draft, name: "Ours" }),
     );
     expect(mockList).toMatchObject({ about: id });
-  });
-
-  it("goes back to the guide on deleting the channel its About sheet showed", async () => {
-    const onDone = jest.fn();
-    await openEdit(true, onDone);
-    mockList = null;
-    await act(async () => mockSheet!.onDelete());
-    await act(async () => undefined);
-    expect(mockList).toBeNull();
-    expect(onDone).toHaveBeenCalledWith(expect.anything(), null);
   });
 
   it("stores a new order, and a new seed on Reshuffle while staying", async () => {

@@ -492,7 +492,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   // A save or a delete of the channel being edited: the list comes back once it is stored.
   const storeEdit = useCallback(
-    (plan: BuildPlan, deleted = false) => {
+    (plan: BuildPlan) => {
       if (editing === null || saving.current) return;
       if (plan.kind === "refused") {
         setCopyProblem(refusalLine(plan.reason));
@@ -500,12 +500,10 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       }
       store(plan.edit, editing.draft.tier, () => {
         saving.current = false;
-        // The About sheet of a deleted channel has nothing to come back to: the guide does.
-        if (deleted && props.about !== undefined) onClose();
-        else setEditing(null);
+        setEditing(null);
       });
     },
-    [editing, store, onClose, props.about],
+    [editing, store],
   );
 
   const onNew = useCallback(() => {
@@ -626,8 +624,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
                 onSave: (draft: ChannelDraft) =>
                   storeEdit(savePlan(lineup(), editing.id, draft)),
                 onReshuffle,
-                onDelete: () =>
-                  storeEdit(deletePlan(lineup(), editing.id), true),
+                onDelete: () => storeEdit(deletePlan(lineup(), editing.id)),
               }
             : {
                 onSave: (draft: ChannelDraft) =>
