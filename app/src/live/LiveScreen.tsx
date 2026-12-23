@@ -1395,10 +1395,16 @@ export function LiveScreen(props: LiveScreenProps) {
               return;
             }
             if (target.kind === "none") {
-              if (retreatRef.current(token) || holdRef.current()) return;
               // Debug builds only: why nothing plays (a fixed word of the source's reason), the one thing a log cannot otherwise
               // tell a "not available" card from a dead tune's slate by.
               trace("play:none", target.reason.toLowerCase());
+              // No stream (the server did not answer, or has none for this device) is a dead tune, as Fire's: the slate, then
+              // on to the next show or stand-ins, so the channel comes back without a key press (#408).
+              if (target.reason === "noStream") {
+                failed();
+                return;
+              }
+              if (retreatRef.current(token) || holdRef.current()) return;
               airing.current = null;
               transport.current = null;
               setTransportLine("");
