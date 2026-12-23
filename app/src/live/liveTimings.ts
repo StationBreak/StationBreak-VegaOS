@@ -46,7 +46,7 @@ export const STAND_IN_ATTEMPTS = 2;
 export const SETTLE_MS = 400;
 /**
  * How long a tune may go without a first picture before it is a timeout (the Fire's PLAYING_TIMEOUT, 20 s; not retried). Every tune
- * has it but the first of the app process (`COLD_PLAY_TIMEOUT_MS`); a seek, a resume and a retry are later tunes, so 20 s too.
+ * has it but the first of the app process (`COLD_PLAY_TIMEOUT_MS`); a seek, a resume and a retry come later, so 20 s too.
  */
 export const PLAY_TIMEOUT_MS = 20_000;
 /**

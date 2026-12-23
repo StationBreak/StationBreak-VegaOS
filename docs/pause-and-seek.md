@@ -16,12 +16,10 @@ watched-time ledger and nowhere else.
   a paused place for 60 minutes after the screen stops. On Vega the app releases the player and the server transcode when
   it goes to the background (`BackgroundGate`, #165), as Amazon's media-app rules require, and a return tunes the channel
   again live (the proposal in #164). The default stays live; Boss may revisit it.
-- **A seek re-describes the item from the new offset; it does not use the player's native seek (decision 6).** The
-  reference seeks inside the existing HLS playlist. Here a seek asks the source to describe the item again from the target
-  (`startAt`), which starts a new transcode and a new player, so it is slower than a native seek. Whether a native seek in
-  the Shaka and `VideoPlayer` playlist works on a stick is unverified. A consequence: a seek made while paused plays from
-  the new place (the new player starts playing), where the reference stays paused. The reporter is told the truth (the
-  resume is reported before the landing), and the transport's own "paused" state is the part that still disagrees.
+- **A seek of the playing tune moves the same player, as the reference does (#486).** A paused picture stays paused. When
+  there is no playing tune (it failed or ended, or is still loading), and for a track choice, the item is described again
+  from the target (`startAt`). A seek in place that shows nothing within the play timeout is described again too. Whether
+  the native seek in the Shaka and `VideoPlayer` playlist works on a stick is unverified.
 
 Also covered: a seek made before the first picture has played (no visit is open yet) moves where the block counts from, so
 the ledger stays in the player's coordinates; and a pause by the platform's audio focus (#199) is a pause for the ledger,

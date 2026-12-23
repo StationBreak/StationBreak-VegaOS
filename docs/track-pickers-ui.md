@@ -41,7 +41,7 @@ live screen. The chips, the overlay, the keys and the look are the UI's. This no
 A choice plays by the same action a seek key does (`applyTransport` with a `seek` at the current position), so: the screen
 goes to its loading state (`startAt`); playback reporting is told the seek began (`seeking`) and landed when the new picture
 plays (`seeked`, with the place it was described from), so the watched time does not count the gap; a choice made while
-paused plays from the new describe and reports the resume, as a seek does (tests in `LiveScreen.test.tsx`). One difference,
+paused stays paused on the new describe (tests in `LiveScreen.test.tsx`). One difference,
 not a defect: a key seek goes through the transport's step logic, a choice does not, so the transport's own bookkeeping of
 "how far behind" is not touched; the transport reads the player's position when it has one, and a stream described at the
 current place is where it already was.

@@ -6655,6 +6655,20 @@ describe("LiveScreen", () => {
       expect(s.seeked).toHaveBeenCalledTimes(1);
     });
 
+    it("a seek in place that shows nothing is made again with a new player, not ended on the trouble card (#486)", async () => {
+      const { pending } = await playing();
+      controller().seek.mockReturnValue(true);
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      await act(async () => controller().deps.onError("timeout"));
+      expect(pending).toHaveLength(2);
+      expect(pending[1].offsetMs).toBe(controller().seek.mock.calls[0][0]);
+      // The trouble card would have stopped the player.
+      expect(controller().stop).not.toHaveBeenCalled();
+    });
+
     it("a step while a new tune is being described is not made on the old player (#486)", async () => {
       const { pending } = await playing();
       controller().seek.mockReturnValue(false);

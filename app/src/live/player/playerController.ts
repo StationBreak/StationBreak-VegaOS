@@ -111,7 +111,7 @@ export interface PlayerControllerDeps<P extends PlayerLike> {
   /**
    * The first tune's own limit (the Fire's COLD_PLAYING_TIMEOUT, 45 s) and the claim that says whether this tune is that one: the
    * claim is called once per tune that arms a timeout, and true only for the first of the process; a true claim is spent whatever
-   * the tune's outcome (`getAndSet(false)`), so a retry, a seek or a resume (each a later tune) gets `playTimeoutMs`. Unset: every
+   * the tune's outcome (`getAndSet(false)`), so a retry, a seek or a resume (each later than it) gets `playTimeoutMs`. Unset: every
    * tune gets `playTimeoutMs`.
    */
   readonly coldPlay?: {

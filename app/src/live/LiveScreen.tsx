@@ -594,6 +594,10 @@ export function LiveScreen(props: LiveScreenProps) {
   } | null>(null);
   // Called where a tune fails: true when it was a switch's new choice and the previous one is tuned again instead; set below.
   const retreatRef = useRef<(token: number) => boolean>(() => false);
+  // A seek in place that has not landed, and the way to make it again with a new player: the element's seek is not
+  // proven on every stream, so one that shows nothing is described instead of ending on the trouble card.
+  const seekingInPlace = useRef(false);
+  const seekAnewRef = useRef<(toMs: number) => void>(() => undefined);
   const crashRef = useRef(useLiveCrash());
   // Called when the picture of tune `token` plays: ends a switch that was waiting for it; set below.
   const landedRef = useRef<(token: number) => void>(() => undefined);
@@ -723,6 +727,11 @@ export function LiveScreen(props: LiveScreenProps) {
         // Only a failure of the current tune's player counts: asking for the next stream stops the old one's transcode, so
         // that player fails, and acting on it would undo the describe that is about to recover.
         if (playerToken.current !== tuneToken.current) return;
+        const seekTo = pendingSeek.current;
+        if (kind === "timeout" && seekingInPlace.current && seekTo !== null) {
+          seekAnewRef.current(seekTo);
+          return;
+        }
         // The tune's one fallback first (a failed copy goes to a forced transcode of the same version); the policy refuses a
         // timeout, a 401 or a 403 (the session's), so those go on to the retry below like any other failure.
         if (fallbackRef.current({ kind: "error", failure: kind, httpStatus }))
@@ -1295,6 +1304,8 @@ export function LiveScreen(props: LiveScreenProps) {
       token: number,
       options?: DescribeOptions,
     ) => {
+      // Whatever is described now, a seek in place is no longer awaited.
+      seekingInPlace.current = false;
       // Kids Mode: every describe, a seek's, a track choice's and the fallback's included, goes through here.
       if (!airAllowed(air)) {
         // Debug builds only: why a describe was not made.
@@ -1663,6 +1674,7 @@ export function LiveScreen(props: LiveScreenProps) {
             ) {
               reporting.current?.seeking(fromMs, action.toMs);
               pendingSeek.current = action.toMs;
+              seekingInPlace.current = true;
               // A fallback of this stream starts at this seek's target.
               attempt.current = { ...was, offsetMs: action.toMs };
               driftTraced.current = was.token;
@@ -2026,6 +2038,8 @@ export function LiveScreen(props: LiveScreenProps) {
   // A switch's new choice did not play (the describe failed or found nothing, the player failed or timed out, even after the tune's one
   // fallback): the choice is undone and the previous one is tuned again at the same place (Fire `Switching.kt` `retuneTo`). If that does not
   // play either the play is lost, as any failed tune is: nothing is left waiting, and the screen's own failure path runs.
+  seekAnewRef.current = (toMs) =>
+    applyTransport([{ kind: "seek", toMs }], true);
   retreatRef.current = (token) => {
     const sw = switching.current;
     if (sw === null || sw.token !== token) return false;
