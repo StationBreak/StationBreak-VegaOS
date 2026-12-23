@@ -3,6 +3,7 @@
 // "Copy to customise" (#90), from the row's action to the stored copy. Synthetic data: the recipes are picked by band and
 // flag, never by name, over made-up server and user IDs and no library.
 
+import { GUIDE_COLORS } from "../layout/guideTheme";
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import {
@@ -239,6 +240,12 @@ describe("Copy to customise", () => {
   });
 });
 
+// Whether the builder page is drawn over an opaque page ground.
+const coverOf = (drawn: ReactTestRenderer) =>
+  JSON.stringify(drawn.toJSON()).includes(
+    `"backgroundColor":"${GUIDE_COLORS.dark.page}"`,
+  );
+
 describe("ChannelsRoute copying", () => {
   let tree: ReactTestRenderer | null = null;
   afterEach(() => act(() => tree?.unmount()));
@@ -313,7 +320,7 @@ describe("ChannelsRoute copying", () => {
     expect(mockList!.ctx.canCopy).toBe(true);
     await act(async () => mockList!.onCopy(ID.value));
     await settle();
-    expect(JSON.stringify(tree!.toJSON())).toContain("backgroundColor");
+    expect(coverOf(tree!)).toBe(true);
     await act(async () => mockNaming!.onSave("Mine"));
     await settle();
     expect(onDone).toHaveBeenCalledWith("planned", 700);
@@ -569,6 +576,16 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
     const { nameOf } = await openEdit();
     await act(async () => mockSheet!.onDelete());
     expect(nameOf()).toBeUndefined();
+  });
+
+  it("covers the guide while editing, and returns to the sheet on Save", async () => {
+    const { id } = await openEdit(true);
+    expect(coverOf(tree!)).toBe(true);
+    mockList = null;
+    await act(async () =>
+      mockSheet!.onSave({ ...mockSheet!.draft, name: "Ours" }),
+    );
+    expect(mockList).toMatchObject({ about: id });
   });
 
   it("goes back to the guide on deleting the channel its About sheet showed", async () => {

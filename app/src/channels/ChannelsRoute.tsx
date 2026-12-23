@@ -691,7 +691,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 }
 
 // The route has no ground of its own: the live screen under it paints the page colour and keeps the picture's hole clear (#473), so
-// an opaque fill here would cover the picture. The loading line is the viewer's primary text. (The could-not-be-saved note is drawn by the
+// an opaque fill here would cover the picture. The exception is `cover`, under a builder page over the guide (#825). The loading line is the viewer's primary text. (The could-not-be-saved note is drawn by the
 // screen, under its title.)
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
