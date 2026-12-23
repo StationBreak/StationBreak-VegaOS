@@ -43,6 +43,7 @@ import {
 } from "./channelsModel";
 import { ChannelPropertiesSheet } from "./ChannelPropertiesSheet";
 import { formatClock } from "../guide/guideDetails";
+import { useOkRepeat } from "../guide/okRepeat";
 import { dpUnit } from "../layout/designScale";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import { useSafeInsets } from "../layout/ScreenFitContext";
@@ -85,6 +86,8 @@ export interface ChannelsScreenProps {
   readonly choosing?: boolean;
   /** A row's actions were opened, which takes the last save warning down (Fire's `select`). */
   readonly onSelectRow?: () => void;
+  /** Open on this channel's properties sheet alone, over what is behind (the guide's About). */
+  readonly about?: string | null;
 }
 
 const DESIGN_WIDTH = 1920;
@@ -584,7 +587,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const insets = useSafeInsets();
 
   const [screen, setScreen] = useState<ChannelsScreenState>(() =>
-    openChannels(ctx, props.choices, readOnly !== null),
+    openChannels(ctx, props.choices, readOnly !== null, props.about),
   );
   // The handler always reads the screen of the last press, never one from a render it has not seen yet.
   const latest = useRef(screen);
@@ -618,11 +621,21 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     ],
   );
 
-  // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1).
+  // The guide asked about a channel that is no longer there: end the screen (Fire `ChannelsDestination`), never the list.
+  const gone = props.about != null && !screen.toGuide;
+  useEffect(() => {
+    if (gone) onClose();
+  }, [gone, onClose]);
+
+  // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1), and a held OK only once:
+  // from the guide, the press that opened the sheet may still be down.
+  const okRepeat = useOkRepeat(props.about != null);
   useTVEventHandler(
     unlessOpening((event) => {
       const key = channelKeyOf(event.eventType);
-      if (key !== null && event.eventKeyAction !== 1) press(key);
+      const released = event.eventKeyAction === 1;
+      if (okRepeat(key === "OK", released) || released) return;
+      if (key !== null) press(key);
     }),
   );
   // Back goes through the platform's back handler, which this consumes so the app does not exit under the screen.
@@ -699,6 +712,36 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     right: insets.right,
     maxHeight: Math.max(0, height - underTop - gap - insets.bottom),
   };
+
+  const overlays = (
+    <>
+      {screen.about !== null && (
+        <ChannelPropertiesSheet
+          screen={screen}
+          planned={ctx.lineup}
+          notes={[readOnly, props.notice, screen.message]}
+          s={s}
+          choiceStyle={(focused) => focusStyle(palette, s, focused, 6)}
+        />
+      )}
+      {(screen.panel !== null || screen.confirmingReset) && (
+        <PanelView
+          key={screen.panel?.kind ?? "reset"}
+          screen={screen}
+          s={s}
+          place={panelPlace}
+        />
+      )}
+    </>
+  );
+  if (gone) return <View />;
+  if (screen.toGuide) {
+    return (
+      <View style={styles.fill} accessible={false} pointerEvents="box-none">
+        {overlays}
+      </View>
+    );
+  }
 
   return (
     <View style={styles.fill} accessible={false} pointerEvents="box-none">
@@ -794,23 +837,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
           contentContainerStyle={{ paddingLeft: insets.left }}
         />
       </View>
-      {screen.about !== null && (
-        <ChannelPropertiesSheet
-          screen={screen}
-          planned={ctx.lineup}
-          notes={[readOnly, props.notice, screen.message]}
-          s={s}
-          choiceStyle={(focused) => focusStyle(palette, s, focused, 6)}
-        />
-      )}
-      {(screen.panel !== null || screen.confirmingReset) && (
-        <PanelView
-          key={screen.panel?.kind ?? "reset"}
-          screen={screen}
-          s={s}
-          place={panelPlace}
-        />
-      )}
+      {overlays}
     </View>
   );
 }

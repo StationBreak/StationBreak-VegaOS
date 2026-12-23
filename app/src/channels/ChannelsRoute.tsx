@@ -47,6 +47,8 @@ export interface ChannelsRouteProps {
   readonly onDone: (run: LineupResult, watch: number | null) => void;
   /** A replan has started (at a reset, or on close): the lineup under the screen takes it when it lands. */
   readonly onReplanning?: (replanning: Promise<LineupResult>) => void;
+  /** The channel whose properties sheet to open on, from the guide; the screen closes when the sheet does. */
+  readonly about?: string;
 }
 
 export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
@@ -259,6 +261,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   }, [opened, onDone, run]);
 
   if (opened === null) {
+    // Over the guide nothing is said while the choices are read.
+    if (props.about !== undefined) return <View />;
     return (
       <View style={styles.screen}>
         <Text
@@ -298,6 +302,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
               : null
         }
         onSelectRow={clearFailed}
+        about={props.about}
       />
     </View>
   );

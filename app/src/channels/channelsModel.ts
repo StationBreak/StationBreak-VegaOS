@@ -128,6 +128,8 @@ export interface ChannelsScreen {
   readonly panel: Panel | null;
   /** The channel whose properties sheet is open over the list (Fire `ChannelsUi.about`), or null. A panel opens over it. */
   readonly about: string | null;
+  /** Opened from the guide on one channel's sheet (Fire `sheetOnly`): leaving the sheet leaves the screen. */
+  readonly toGuide: boolean;
   /** The focused choice of the open panel, of the properties sheet, or of the reset question. */
   readonly choice: number;
   readonly picker: Picker | null;
@@ -649,18 +651,21 @@ export function openChannels(
   ctx: ChannelsContext,
   choices: ViewerChoices,
   readOnly = false,
+  about: string | null = null,
 ): ChannelsScreen {
   const rows = rowsOf(ctx.lineup, ctx);
   const first = rows[0];
+  const opened = about === null ? null : rowById(rows, about);
   return {
     lineup: ctx.lineup,
     rows,
     rowIndex: rowIndexOf(rows),
     choices,
-    focus: first === undefined ? "reset" : first.id,
+    focus: opened?.id ?? first?.id ?? "reset",
     household: ctx.lineup.useMyCollections,
     panel: null,
-    about: null,
+    about: opened?.id ?? null,
+    toGuide: opened !== null,
     choice: 0,
     picker: null,
     message: "",
@@ -792,10 +797,14 @@ function sheetKey(
   key: ChannelKey,
   ctx: ChannelsContext,
 ): KeyOutcome {
-  if (key === "back") {
-    return unchanged({ ...screen, about: null, choice: 0 });
-  }
+  if (key === "back") return leaveSheet(screen);
   return choicesKey(screen, key, ctx);
+}
+
+// Off the sheet: to the list, or out of the screen when the sheet is all of it.
+function leaveSheet(screen: ChannelsScreen): KeyOutcome {
+  if (screen.toGuide) return unchanged(screen, [{ kind: "close" }]);
+  return unchanged({ ...screen, about: null, choice: 0 });
 }
 
 // Up and down among the choices, clamped; OK takes the focused one.
@@ -864,14 +873,8 @@ function choiceKey(
   if (id === null || name === null) return unchanged(screen);
   if (name === "cancel") {
     // Over the sheet it closes the panel only; on the sheet itself, the sheet.
-    const about = screen.panel === null ? null : screen.about;
-    return unchanged({
-      ...screen,
-      about,
-      panel: null,
-      choice: 0,
-      picker: null,
-    });
+    if (screen.panel === null) return leaveSheet(screen);
+    return unchanged({ ...screen, panel: null, choice: 0, picker: null });
   }
   if (name === "about") {
     return unchanged({ ...screen, about: id, panel: null, choice: 0 });

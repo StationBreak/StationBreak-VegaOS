@@ -46,6 +46,8 @@ export type Screen =
       // TV, in the same slot): `stored` is the choice it opened over (null: none to show).
       readonly view: "live" | "results" | "manage" | "libraries";
       readonly stored?: ReadonlySet<string> | null;
+      /** With `manage`: the channel whose properties sheet it opens on alone, from the guide's About (#504). */
+      readonly about?: string;
       /** The channel the live screen tunes first: Watch on the Channels screen. */
       readonly startChannel?: number | null;
       /**

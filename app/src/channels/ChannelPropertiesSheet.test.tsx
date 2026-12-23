@@ -2,7 +2,9 @@
 
 import React from "react";
 import { act, create } from "react-test-renderer";
-import { withTheme } from "../layout/testing";
+import * as quietGate from "../input/quietGate";
+import { marginsAt, TEST_WINDOW, withFit, withTheme } from "../layout/testing";
+import { scaleFor } from "../layout/designScale";
 import { runEngine } from "../runEngine";
 import { ChannelPropertiesSheet, statusLine } from "./ChannelPropertiesSheet";
 import { ChannelsScreen } from "./ChannelsScreen";
@@ -196,6 +198,125 @@ describe("the Channels screen", () => {
     expect(sheet()).toHaveLength(0);
     press("select");
     expect(sheet().length).toBeGreaterThan(0);
+    act(() => tree.unmount());
+  });
+});
+
+describe("the sheet opened from the guide", () => {
+  async function open(
+    onClose: () => void,
+    onWatch: () => void,
+    about = openChannels(CTX, []).rows[0].id,
+    fit: "edge" | null = null,
+  ) {
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(
+        withFit(
+          <ChannelsScreen
+            ctx={CTX}
+            choices={[]}
+            about={about}
+            onSave={jest.fn()}
+            onReset={jest.fn()}
+            onHousehold={jest.fn()}
+            onWatch={onWatch}
+            onClose={onClose}
+          />,
+          fit,
+        ),
+      );
+    });
+    return tree;
+  }
+  const send = (eventType: string, eventKeyAction = 0) =>
+    act(() => mockKeys[mockKeys.length - 1]({ eventType, eventKeyAction }));
+
+  it("is drawn alone, and says Back returns to the guide", async () => {
+    const tree = await open(jest.fn(), jest.fn());
+    const texts = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    expect(texts).toContain("BACK  Return to the guide");
+    expect(texts).not.toContain("Channels");
+    act(() => tree.unmount());
+  });
+
+  it("ignores the repeats of the OK that opened it, and takes the next press", async () => {
+    let at = 0;
+    jest.spyOn(quietGate, "monotonicMs").mockImplementation(() => at);
+    const onWatch = jest.fn();
+    const tree = await open(jest.fn(), onWatch);
+    for (at = 500; at <= 2000; at += 500) send("select");
+    expect(onWatch).not.toHaveBeenCalled();
+    send("select", 1);
+    send("select");
+    expect(onWatch).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it("ends the screen when the channel is no longer there", async () => {
+    const onClose = jest.fn();
+    const tree = await open(onClose, jest.fn(), "no:such");
+    expect(onClose).toHaveBeenCalled();
+    expect(tree.root.findAll((n) => (n.type as unknown) === "Text")).toEqual(
+      [],
+    );
+    act(() => tree.unmount());
+  });
+
+  // Fire `sheetGround`: the safe inset, never under the 16 dp gutter, on a sheet of 364 dp outside it, with its edge line.
+  it.each([
+    [null, 0.05],
+    ["edge", 0.015],
+  ] as const)("keeps Fire's width under the %s fit", async (fit, share) => {
+    const s = scaleFor(TEST_WINDOW.width);
+    const outer = Math.max(marginsAt(share)[0], s(32));
+    const tree = await open(jest.fn(), jest.fn(), undefined, fit);
+    const root = tree.root.find(
+      (n) =>
+        (n.type as unknown) === "View" &&
+        n.props.testID === "channel-properties",
+    );
+    const sheet = Object.assign(
+      {},
+      ...[(root.children[0] as typeof root).props.style].flat(2),
+    );
+    expect(sheet.width).toBe(s(728) + outer);
+    expect(sheet.paddingRight).toBe(outer);
+    expect(sheet.paddingLeft).toBe(s(32));
+    expect(sheet.borderLeftWidth).toBe(s(2));
+    act(() => tree.unmount());
+  });
+
+  it("on the list too, a held OK opens the sheet and takes none of the choices it opened", async () => {
+    let at = 0;
+    jest.spyOn(quietGate, "monotonicMs").mockImplementation(() => at);
+    const onWatch = jest.fn();
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(
+        withTheme(
+          <ChannelsScreen
+            ctx={CTX}
+            choices={[]}
+            onSave={jest.fn()}
+            onReset={jest.fn()}
+            onHousehold={jest.fn()}
+            onWatch={onWatch}
+            onClose={jest.fn()}
+          />,
+          null,
+        ),
+      );
+    });
+    for (at = 0; at <= 2000; at += 500) send("select");
+    const texts = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    // The row's panel is up, its first choice (Watch) not taken.
+    expect(texts).toContain("Watch");
+    expect(onWatch).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
 });

@@ -135,6 +135,7 @@ let mockGuideProps: {
   currentChannel: number | null;
   onTune: (number: number) => void;
   onMenu: (item: "channels" | "settings" | "signOut") => void;
+  onAbout?: (channelId: string) => void;
   onClose: () => void;
   disabled?: boolean;
   nowMs?: number;
@@ -1007,6 +1008,42 @@ describe("LiveScreen", () => {
           width: expect.any(Number),
         });
         expect((flat as Record<string, unknown>).right).toBeUndefined();
+      });
+
+      it("About opens the slot on that channel over a guide still in view; the menu's Channels covers it again", async () => {
+        const onChannels = jest.fn();
+        const { source, pending } = fakePlayback();
+        mount(source, { run: KRUN, startChannel: 41, kidsLock: null });
+        await act(async () => pending[0].answer(TARGET));
+        openGuideNow();
+        const show = () =>
+          act(() => {
+            mounted!.update(
+              <LiveScreen
+                run={KRUN}
+                playback={source}
+                onExit={jest.fn()}
+                kidsLock={null}
+                startChannel={41}
+                onChannels={onChannels}
+                channelsSlot={<View testID="channels-slot" />}
+              />,
+            );
+          });
+        const covered = () =>
+          mounted!.root.findAll(
+            (n) =>
+              (n.type as unknown) === "View" &&
+              n.props.pointerEvents === "none" &&
+              StyleSheet.flatten(n.props.style)?.opacity === 0,
+          ).length > 0;
+        show();
+        expect(covered()).toBe(true);
+        act(() => mockGuideProps?.onAbout?.("some-channel"));
+        expect(onChannels).toHaveBeenLastCalledWith("some-channel");
+        expect(covered()).toBe(false);
+        act(() => mockGuideProps?.onMenu("channels"));
+        expect(covered()).toBe(true);
       });
 
       it("a screen opened over the guide from the Settings sheet (Libraries) leaves the sheet open under it, taking no keys or Back, and gives them back when it closes", async () => {

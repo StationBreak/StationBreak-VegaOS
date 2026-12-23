@@ -242,7 +242,7 @@ const LiveRoute = (props: {
   /** The first sync's cheer, held over live TV until it stops standing by (`CheerCover`); `onPicture` is that. */
   cover?: React.ReactNode;
   onPicture?: () => void;
-  onChannels: () => void;
+  onChannels: (about?: string) => void;
   /** The Channels screen, over the guide while it is open (`LiveScreen`'s `channelsSlot`). */
   channelsSlot?: React.ReactNode;
   /** The Settings sheet's Libraries row (a server lineup): the library picker, which replaces the live screen. Absent for the demo data. */
@@ -1373,15 +1373,16 @@ const AppScreens = ({
           }
           onPicture={() => setCheerCover(null)}
           key={`${screen.liveKey ?? String(run.nowMs)}:${screen.startChannel ?? ""}`}
-          onChannels={() => {
+          onChannels={(about) => {
             // The Channels screen lists every channel: switched off while Family Mode is on.
             if (lockOnRef.current) return;
-            setScreen({ ...live, view: "manage" });
+            setScreen({ ...live, view: "manage", about });
           }}
           channelsSlot={
             live.view === "manage" ? (
               <ChannelsRoute
                 run={run}
+                about={live.about}
                 store={choicesKeeperFor(run, holder)}
                 mustStore={run.source === "server"}
                 // A replan runs behind the live screen, which keeps playing: when it lands the lineup is swapped in (no re-key), unless the
