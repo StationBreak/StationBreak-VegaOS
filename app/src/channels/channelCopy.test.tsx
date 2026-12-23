@@ -45,6 +45,7 @@ jest.mock("../kids/pbkdfPort", () => ({
 
 let mockList: {
   onCopy: (id: string) => void;
+  onEdit: (id: string) => void;
   onClose: () => void;
   onHousehold: (on: boolean) => void;
   onWatch: (id: string) => void;
@@ -63,6 +64,7 @@ let mockNaming: {
   problem: string | null;
   onSave: (name: string) => void;
   onBack: () => void;
+  onDelete?: () => void;
 } | null = null;
 jest.mock("./CopyChannelScreen", () => ({
   CopyChannelScreen: (props: typeof mockNaming) => {
@@ -349,5 +351,83 @@ describe("ChannelsRoute copying", () => {
     await act(async () => mockNaming!.onSave("Mine"));
     await settle();
     expect(mockNaming!.problem).toBe("Couldn't save the channel. Try again.");
+  });
+});
+
+describe("ChannelsRoute editing a channel of the viewer's own", () => {
+  let tree: ReactTestRenderer | null = null;
+  afterEach(() => act(() => tree?.unmount()));
+
+  const made = () => {
+    const copy = draftCopy(LINEUP, ID, RANDOM)!;
+    const plan = copyPlan(LINEUP, copy, "Mine");
+    if (plan.kind !== "edit") throw new Error(plan.reason.kind);
+    return { id: plan.id.value, lineup: apply(plan.edit) };
+  };
+
+  async function openEdit() {
+    const { id, lineup } = made();
+    let stored = lineup;
+    const edit = jest.fn((e: LineupEdit) => {
+      const out = LineupEdits.apply(stored, e, 1n, 2n);
+      if (out.kind !== "applied") throw new Error(out.kind);
+      stored = out.lineup;
+      return Promise.resolve({ kind: "saved", lineup: stored });
+    });
+    mockNaming = null;
+    await act(async () => {
+      tree = create(
+        <ChannelsRoute
+          run={
+            {
+              lineup,
+              days: [],
+              boundaryMs: 2n,
+              edit,
+            } as unknown as LineupResult
+          }
+          store={null}
+          mustStore={true}
+          onDone={jest.fn()}
+        />,
+      );
+    });
+    await act(async () => mockList!.onEdit(id));
+    const nameOf = () =>
+      rowsOf(stored, { ...CTX, lineup: stored }).find((r) => r.id === id)?.name;
+    return { id, edit, nameOf };
+  }
+
+  it("is offered for a channel of the viewer's own only", () => {
+    const { id, lineup } = made();
+    const rows = rowsOf(lineup, { ...CTX, lineup });
+    expect(
+      actionsOf(
+        rows.find((r) => r.id === id)!,
+        true,
+      ),
+    ).toContain("edit");
+    expect(
+      actionsOf(
+        rows.find((r) => r.id === ID.value)!,
+        true,
+      ),
+    ).not.toContain("edit");
+  });
+
+  it("saves a new name and goes back to the list", async () => {
+    const { edit, nameOf } = await openEdit();
+    expect(mockNaming!.name).toBe("Mine");
+    mockList = null;
+    await act(async () => mockNaming!.onSave("Ours"));
+    expect(edit).toHaveBeenCalledTimes(1);
+    expect(nameOf()).toBe("Ours");
+    expect(mockList).not.toBeNull();
+  });
+
+  it("removes the channel on Delete", async () => {
+    const { nameOf } = await openEdit();
+    await act(async () => mockNaming!.onDelete!());
+    expect(nameOf()).toBeUndefined();
   });
 });

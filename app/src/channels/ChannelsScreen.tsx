@@ -77,6 +77,8 @@ export interface ChannelsScreenProps {
   readonly onSave: (choices: ViewerChoices, edit: ChannelEdit) => void;
   /** The viewer asked to copy this built-in (`ctx.canCopy`). */
   readonly onCopy?: (channelId: string) => void;
+  /** The viewer asked to edit this channel of their own (`ctx.canCopy`). */
+  readonly onEdit?: (channelId: string) => void;
   /** The row to start on. */
   readonly focus?: string | null;
   readonly onReset: () => void;
@@ -588,7 +590,16 @@ const noteType = (width: number) => {
 export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const palette = useChannelsPalette();
   const styles = useThemedStyles(stylesFor);
-  const { ctx, onSave, onReset, onHousehold, onWatch, onClose, onCopy } = props;
+  const {
+    ctx,
+    onSave,
+    onReset,
+    onHousehold,
+    onWatch,
+    onClose,
+    onCopy,
+    onEdit,
+  } = props;
   const { readOnly = null, onSelectRow, choosing = false } = props;
   const { width, height } = useWindowDimensions();
   const s = useMemo(() => scaleFor(width), [width]);
@@ -640,6 +651,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         else if (effect.kind === "scrollSheet") {
           sheetScroll.current?.(effect.down);
         } else if (effect.kind === "copy") onCopy?.(effect.channelId);
+        else if (effect.kind === "edit") onEdit?.(effect.channelId);
         else onClose();
       }
     },
@@ -652,6 +664,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
       onWatch,
       onClose,
       onCopy,
+      onEdit,
       onSelectRow,
     ],
   );

@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { deletePlan, draftEdit, renamePlan } from "./channelEdit";
 import { addBackListener } from "../stan/openingGate";
 import {
   isStepsCancelled,
   type ChannelEdit,
   type Lineup,
   channelId,
+  type BuildPlan,
+  type BuildRefusal,
+  type LineupEdit,
+  type ChannelDraft,
+  type ChannelId,
 } from "@stationbreak/core";
 import React, {
   useCallback,
@@ -91,6 +97,15 @@ function withSwitch(lineup: Lineup, run: LineupResult): Lineup {
   return on === undefined ? lineup : { ...lineup, useMyCollections: on };
 }
 
+// What the name step says of a change the builder refuses.
+function refusalLine(reason: BuildRefusal): string {
+  if (reason.kind === "invalid") {
+    if (reason.problem === "nameEmpty") return "Give the channel a name.";
+    if (reason.problem === "nameTooLong") return "That name is too long.";
+  }
+  return "Couldn't save the channel. Try again.";
+}
+
 export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // The loading line and the could-not-be-saved note keep to the safe area of the viewer's screen fit (S3b).
   const insets = useSafeInsets();
@@ -145,6 +160,10 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   // The copy being named, over the list; then the row it was asked from.
   const [copying, setCopying] = useState<ChannelCopy | null>(null);
+  const [editing, setEditing] = useState<{
+    readonly id: ChannelId;
+    readonly draft: ChannelDraft;
+  } | null>(null);
   const [copyProblem, setCopyProblem] = useState<string | null>(null);
   const copiedFrom = useRef<string | null>(null);
 
@@ -201,9 +220,9 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       // Not from the guide's About sheet: the name step would be drawn over the guide, which stays up behind it.
       canCopy: run.edit !== undefined && props.about === undefined,
     }),
-    // `copying`: the list is drawn afresh after the name step, over the lineup as it is now.
+    // `copying`, `editing`: the list is drawn afresh after the name step, over the lineup as it is now.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [run, opened, copying, props.about],
+    [run, opened, copying, editing, props.about],
   );
 
   const onSave = useCallback(
@@ -309,7 +328,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     }
     // Fire's Back takes the line down first; the next one closes.
     // Not over the name step, whose save closes through here.
-    if (failed === "replan" && copying === null) {
+    if (failed === "replan" && copying === null && editing === null) {
       setFailed(null);
       return;
     }
@@ -346,7 +365,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         setFailed("replan");
       },
     );
-  }, [run, onDone, onReplanning, failed, planAgain, copying]);
+  }, [run, onDone, onReplanning, failed, planAgain, copying, editing]);
 
   const onCopy = useCallback(
     (id: string) => {
@@ -370,29 +389,15 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     [run, clearFailed],
   );
 
-  const onSaveCopy = useCallback(
-    (name: string) => {
+  // One stored change of the name step, after every earlier one: `done` once it is in, else why not on the step.
+  const store = useCallback(
+    (edit: LineupEdit, tier: ChannelDraft["tier"], done: () => void) => {
       const save = run.edit;
-      // Once only: a second press would ask for the same new ID, which is then taken.
-      if (copying === null || save === undefined || saving.current) return;
-      const plan = copyPlan(saved.get(run) ?? run.lineup, copying, name);
-      if (plan.kind === "refused") {
-        setCopyProblem(
-          plan.reason.kind !== "invalid"
-            ? "Couldn't save the channel. Try again."
-            : plan.reason.problem === "nameEmpty"
-              ? "Give the channel a name."
-              : plan.reason.problem === "nameTooLong"
-                ? "That name is too long."
-                : "Couldn't save the channel. Try again.",
-        );
-        return;
-      }
+      if (save === undefined) return;
       saving.current = true;
-      // Up until the replan lands, so say why.
       setCopyProblem("Saving…");
       const stored = edits.then(async () => {
-        const outcome = await save(plan.edit, BigInt(Date.now()));
+        const outcome = await save(edit, BigInt(Date.now()));
         if (outcome.kind === "saved") saved.set(run, outcome.lineup);
         return outcome;
       });
@@ -410,7 +415,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
             failed(
               outcome.kind === "refused" &&
                 outcome.refusal.kind === "noFreeNumber"
-                ? noNumberLine(copying.draft.tier)
+                ? noNumberLine(tier)
                 : "Couldn't save the channel. Try again.",
             );
             return;
@@ -418,18 +423,74 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
           if (!mounted.current) return;
           changed.current = true;
           savedChange.current = true;
-          watchId.current = plan.id.value;
-          onClose();
+          done();
         },
         () => failed("Couldn't save the channel. Try again."),
       );
     },
-    [run, copying, onClose],
+    [run],
+  );
+
+  const onSaveCopy = useCallback(
+    (name: string) => {
+      // Once only: a second press would ask for the same new ID, which is then taken.
+      if (copying === null || saving.current) return;
+      const plan = copyPlan(saved.get(run) ?? run.lineup, copying, name);
+      if (plan.kind === "refused") {
+        setCopyProblem(refusalLine(plan.reason));
+        return;
+      }
+      // Up until the replan lands, so say why.
+      store(plan.edit, copying.draft.tier, () => {
+        watchId.current = plan.id.value;
+        onClose();
+      });
+    },
+    [run, copying, onClose, store],
+  );
+
+  const onEdit = useCallback(
+    (id: string) => {
+      clearFailed();
+      copiedFrom.current = id;
+      const wanted = wantedCopy.current;
+      // Not before every change is in.
+      edits.then(() => {
+        if (wanted !== wantedCopy.current) return;
+        const target = channelId(id);
+        const draft = draftEdit(saved.get(run) ?? run.lineup, target);
+        if (draft === null) {
+          setFailed("save");
+          return;
+        }
+        setCopyProblem(null);
+        setEditing({ id: target, draft });
+      });
+    },
+    [run, clearFailed],
+  );
+
+  // A save or a delete of the channel being edited: the list comes back once it is stored.
+  const storeEdit = useCallback(
+    (plan: BuildPlan) => {
+      if (editing === null || saving.current) return;
+      if (plan.kind === "refused") {
+        setCopyProblem(refusalLine(plan.reason));
+        return;
+      }
+      store(plan.edit, editing.draft.tier, () => {
+        saving.current = false;
+        setEditing(null);
+      });
+    },
+    [editing, store],
   );
 
   // Not while it saves: the copy would then be made and tuned after the viewer had backed out of it.
   const onLeaveCopy = useCallback(() => {
-    if (!saving.current) setCopying(null);
+    if (saving.current) return;
+    setCopying(null);
+    setEditing(null);
   }, []);
 
   // Back while the stored choices are read closes the screen with nothing changed (the screen itself is not up yet).
@@ -455,6 +516,23 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         >
           Loading channels...
         </Text>
+      </View>
+    );
+  }
+  if (editing !== null) {
+    const lineup = () => saved.get(run) ?? run.lineup;
+    return (
+      <View style={styles.screen}>
+        <CopyChannelScreen
+          name={editing.draft.name}
+          number={editing.draft.number}
+          problem={copyProblem}
+          onSave={(name) =>
+            storeEdit(renamePlan(lineup(), editing.id, editing.draft, name))
+          }
+          onDelete={() => storeEdit(deletePlan(lineup(), editing.id))}
+          onBack={onLeaveCopy}
+        />
       </View>
     );
   }
@@ -501,6 +579,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         }
         onSelectRow={clearFailed}
         onCopy={onCopy}
+        onEdit={onEdit}
         focus={copiedFrom.current}
         about={props.about}
       />
