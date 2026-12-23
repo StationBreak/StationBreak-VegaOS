@@ -470,17 +470,18 @@ export function isViewerMade(channel: LineupChannel): boolean {
   return (
     source.kind === "custom" ||
     LineupIds.isCustom(channel.id) ||
-    (source.kind === "unusable" && saysCustom(source.rawJson))
+    (source.kind === "unusable" && kindOf(source.rawJson) === "custom")
   );
 }
 
-// Fire `kindOf(rawJson) == CUSTOM_KIND`.
-function saysCustom(rawJson: string): boolean {
+/** The "kind" a stored channel's raw JSON names, or null when it names none. */
+export function kindOf(rawJson: string): string | null {
   try {
     const value: unknown = JSON.parse(rawJson);
-    return (value as { kind?: unknown } | null)?.kind === "custom";
+    const kind = (value as { kind?: unknown } | null)?.kind;
+    return typeof kind === "string" ? kind : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
