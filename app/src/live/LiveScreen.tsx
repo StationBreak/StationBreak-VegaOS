@@ -1699,6 +1699,8 @@ export function LiveScreen(props: LiveScreenProps) {
         );
         switch (action.kind) {
           case "pause":
+            // A viewer who pauses has left Go to live: a seek still out is made again at its own target.
+            goingLive.current = false;
             // The player's position goes to the ledger only; the server is told the safe position (ADR-0018).
             reporting.current?.paused(controller.current?.positionMs() ?? null);
             controller.current?.pause();

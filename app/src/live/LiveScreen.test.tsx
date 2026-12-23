@@ -8546,6 +8546,21 @@ describe("LiveScreen", () => {
       );
     });
 
+    it("a pause during a Go to live seek keeps the viewer at its target, not thrown to live (#735)", async () => {
+      const { pending } = await open(false, true);
+      controller().seek.mockClear();
+      controller().seek.mockReturnValue(true);
+      const before = pending.length;
+      press("select");
+      press("select");
+      press("playpause");
+      press("playpause");
+      jest.setSystemTime(Date.now() + 20_000);
+      await act(async () => controller().deps.onError("timeout"));
+      expect(pending).toHaveLength(before + 1);
+      expect(pending[before].offsetMs).toBe(controller().seek.mock.calls[0][0]);
+    });
+
     it("Back closes the buttons and the banner, and is the buttons' alone; the next Back is the guide's", async () => {
       await open(true);
       press("select");
