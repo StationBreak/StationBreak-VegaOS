@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { channelId } from "@stationbreak/core";
 import { ScrollView } from "react-native";
 import React from "react";
 import { act, create } from "react-test-renderer";
@@ -225,6 +226,7 @@ describe("the sheet opened from the guide", () => {
     about = openChannels(CTX, []).rows[0].id,
     fit: "edge" | null = null,
     live = false,
+    days = () => RUN.days,
   ) {
     let tree!: ReturnType<typeof create>;
     await act(async () => {
@@ -234,7 +236,7 @@ describe("the sheet opened from the guide", () => {
             ctx={CTX}
             choices={[]}
             about={about}
-            days={live ? () => RUN.days : undefined}
+            days={live ? days : undefined}
             describe={live ? describeAny : undefined}
             onSave={jest.fn()}
             onReset={jest.fn()}
@@ -419,6 +421,23 @@ describe("the sheet opened from the guide", () => {
       .map((n) => [n.props.children].flat(Infinity).join(""));
     expect(texts).toContain("WHAT IT HOLDS");
     expect(texts.join()).toContain("A synthetic title");
+    act(() => tree.unmount());
+  });
+
+  it("tells no holdings of a channel that is off", async () => {
+    const off = openChannels(CTX, []).rows.find((r) => r.group !== "on")!.id;
+    const day = RUN.days.find((d) => d.hidden === null && d.pool.length > 0)!;
+    // Handed a day under its own ID, as one built before it was switched off.
+    const days = () => [
+      { ...day, channel: { ...day.channel, id: channelId(off) } },
+    ];
+    const tree = await open(jest.fn(), jest.fn(), off, null, true, days);
+    await act(async () => undefined);
+    const texts = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    expect(texts).toContain("WHAT IT PLAYS");
+    expect(texts).not.toContain("WHAT IT HOLDS");
     act(() => tree.unmount());
   });
 });
