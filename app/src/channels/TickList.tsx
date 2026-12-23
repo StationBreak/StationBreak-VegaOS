@@ -4,21 +4,21 @@
 // whose titles change by themselves (all but a single film) says so.
 
 import React from "react";
-import { StyleSheet } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import type { DraftSource } from "@stationbreak/core";
 import { Text } from "../layout/Text";
-import { SetupButton } from "../setup/SetupFrame";
+import { SetupRow } from "../setup/SetupFrame";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import { sameSource, toggled, type sourceRows } from "./channelSources";
+
+const UPDATES = "Updates itself";
 
 export function TickList(props: {
   readonly rows: ReturnType<typeof sourceRows>;
   readonly ticked: readonly DraftSource[];
   readonly onChange: (ticked: readonly DraftSource[]) => void;
-  /** What the log calls a row: its label names library content. */
-  readonly logAs: string;
   /** False where the rows are not sources, so none is marked as updating itself. */
   readonly live?: boolean;
   /** Says there is nothing to list when there are no rows. */
@@ -37,20 +37,27 @@ export function TickList(props: {
         // The ticks are not in the rows.
         extraData={ticked}
         keyExtractor={(row) => `${row.source.kind}:${row.source.key}`}
-        renderItem={({ item }) => (
-          <SetupButton
-            logAs={props.logAs}
-            label={[
-              ticked.some((s) => sameSource(s, item.source)) ? "✓" : "○",
-              item.text,
-              // Genres on the Only include page are a filter, not a source.
-              ...(props.live === false || item.source.kind === "pick"
-                ? []
-                : ["· Updates itself"]),
-            ].join(" ")}
-            onPress={() => props.onChange(toggled(ticked, item.source))}
-          />
-        )}
+        renderItem={({ item }) => {
+          const on = ticked.some((s) => sameSource(s, item.source));
+          // Genres on the Only include page are a filter, not a source.
+          const live = props.live !== false && item.source.kind !== "pick";
+          return (
+            // It carries the name and the tick itself, so the marks are not read out, and nothing of it is logged.
+            <SetupRow
+              role="checkbox"
+              checked={on}
+              label={live ? `${item.text}, ${UPDATES}` : item.text}
+              hint="Select to tick or untick"
+              onPress={() => props.onChange(toggled(ticked, item.source))}
+            >
+              <View style={styles.line}>
+                <Text style={[styles.text, styles.mark]}>{on ? "✓" : "○"}</Text>
+                <Text style={[styles.text, styles.name]}>{item.text}</Text>
+                {live ? <Text style={styles.marker}>{UPDATES}</Text> : null}
+              </View>
+            </SetupRow>
+          );
+        }}
       />
     </>
   );
@@ -60,4 +67,8 @@ const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
     list: { flex: 1 },
     text: { color: c.textPrimary, fontSize: 32 },
+    line: { flexDirection: "row", columnGap: 16 },
+    mark: { width: 40 },
+    name: { flex: 1 },
+    marker: { color: c.textSecondary, fontSize: 28 },
   });

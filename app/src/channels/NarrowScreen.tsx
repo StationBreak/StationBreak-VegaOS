@@ -70,7 +70,6 @@ export function NarrowScreen(props: {
         onChange={(picked) =>
           onChange({ ...filters, genres: picked.map((s) => s.key) })
         }
-        logAs="genre"
         live={false}
         sayEmpty
       />

@@ -6,11 +6,14 @@ import React, * as mockReact from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { DraftFilters } from "@stationbreak/core";
 import { runEngine } from "../runEngine";
-import { SetupButton } from "../setup/SetupFrame";
+import { SetupButton, SetupRow } from "../setup/SetupFrame";
 import { sourceRows } from "./channelSources";
 import { NarrowScreen } from "./NarrowScreen";
 
-jest.mock("../setup/SetupFrame", () => ({ SetupButton: () => null }));
+jest.mock("../setup/SetupFrame", () => ({
+  SetupButton: () => null,
+  SetupRow: () => null,
+}));
 jest.mock("@shopify/flash-list", () => ({
   FlashList: (props: {
     data: readonly unknown[];
@@ -43,6 +46,8 @@ const FILTERS: DraftFilters = {
 describe("NarrowScreen", () => {
   let tree: ReactTestRenderer | null = null;
   afterEach(() => act(() => tree?.unmount()));
+  const row = (label: string) =>
+    tree!.root.findAllByType(SetupRow).find((r) => r.props.label === label)!;
   const button = (label: string) =>
     tree!.root.findAllByType(SetupButton).find((b) => b.props.label === label)!;
 
@@ -60,14 +65,13 @@ describe("NarrowScreen", () => {
       );
     });
     const genre = sourceRows(RUN.library, "genre", "")[0];
-    // Names from the library never reach the log.
-    expect(button(`○ ${genre.text}`).props.logAs).toBe("genre");
-    act(() => button(`○ ${genre.text}`).props.onPress());
+    expect(row(genre.text).props.checked).toBe(false);
+    act(() => row(genre.text).props.onPress());
     expect(onChange).toHaveBeenLastCalledWith({
       ...FILTERS,
       genres: ["Gone", genre.source.key],
     });
-    act(() => button("✓ Gone").props.onPress());
+    act(() => row("Gone").props.onPress());
     expect(onChange).toHaveBeenLastCalledWith({ ...FILTERS, genres: [] });
     act(() => button("Rating limit: G").props.onPress());
     // The next of the kids ladder, not of the grown-up one.

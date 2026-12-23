@@ -75,7 +75,6 @@ export function SourcesScreen(props: {
             rows={rows}
             ticked={sources}
             onChange={props.onChange}
-            logAs="source"
             sayEmpty={tab !== "title"}
           />
         </View>
