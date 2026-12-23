@@ -22,7 +22,11 @@ import {
   KeplerVideoSurfaceView,
   type VideoPlayer,
 } from "@amazon-devices/react-native-w3cmedia";
-import { trackPickers, type TrackPickerChoice } from "@stationbreak/core";
+import {
+  trackPickers,
+  type TrackPickerChoice,
+  lockedCustomIds,
+} from "@stationbreak/core";
 import { Guide } from "../guide/Guide";
 import { LiveReporting } from "./report/liveReporting";
 import type { PlaybackReporter } from "./report/playbackReporter";
@@ -178,6 +182,7 @@ import {
 } from "./bannerLabel";
 import { TransportStrip } from "./TransportStrip";
 import { TuneBanner } from "./TuneBanner";
+import { PRO_ENTITLED } from "../kids/proGate";
 import { markKeyOfChannel } from "../marks/markKey";
 import { episodeLine } from "../guide/guideDetails";
 
@@ -410,11 +415,22 @@ export function LiveScreen(props: LiveScreenProps) {
       ChannelFloors.of(channel, StarterCatalog, (c) => ceilingsOf().of(c)),
     [ceilingsOf],
   );
+  // The custom channels locked without Pro (Fire `ProLock.kt`): kept in the lineup, never shown or tuned.
+  const proLocked = useMemo<ReadonlySet<string>>(
+    () => (PRO_ENTITLED ? new Set() : lockedCustomIds(run.lineup)),
+    [run],
+  );
   // Whether `lock` lets `channel` (the one actually picked) be shown; `undefined` is a channel that is not there.
   const allowedUnder = useCallback(
     (lock: KidsLockState | null, channel: LineupChannel | undefined) =>
-      lock === null || kidsAllowsChannel(lock, channel, floorOf),
-    [floorOf],
+      !(channel !== undefined && proLocked.has(channel.id.value)) &&
+      (lock === null || kidsAllowsChannel(lock, channel, floorOf)),
+    [floorOf, proLocked],
+  );
+  // Nothing to refuse: no lock and no locked channel, so the days are read as they are.
+  const unfiltered = useCallback(
+    (lock: KidsLockState | null) => lock === null && proLocked.size === 0,
+    [proLocked],
   );
   // The same under the committed lock, for callbacks and effects.
   const channelAllowed = useCallback(
@@ -424,17 +440,17 @@ export function LiveScreen(props: LiveScreenProps) {
   );
   const visibleOf = useCallback(
     (all: LineupResult["days"]) =>
-      kidsLockRef.current === null
+      unfiltered(kidsLockRef.current)
         ? all
         : all.filter((d) => channelAllowed(d.channel)),
-    [channelAllowed],
+    [channelAllowed, unfiltered],
   );
   const days = useMemo(
     () =>
-      kidsLock === null
+      unfiltered(kidsLock)
         ? rawDays
         : rawDays.filter((d) => allowedUnder(kidsLock, d.channel)),
-    [rawDays, kidsLock, allowedUnder],
+    [rawDays, kidsLock, allowedUnder, unfiltered],
   );
   // Whether a first picture has played: the next days are not built before there is one.
   const [hasPlayed, setHasPlayed] = useState(false);
@@ -1034,12 +1050,12 @@ export function LiveScreen(props: LiveScreenProps) {
   // Whether the lock allows the channel `air` is on, asked of the channel with that id (not of a number).
   const airAllowed = useCallback(
     (air: { readonly channelId: string }) =>
-      kidsLockRef.current === null ||
+      unfiltered(kidsLockRef.current) ||
       channelAllowed(
         rawDaysRef.current.find((d) => d.channel.id.value === air.channelId)
           ?.channel,
       ),
-    [channelAllowed],
+    [channelAllowed, unfiltered],
   );
 
   // Kids Mode refuses what is on: nothing is tuned or fed from it, the player is stopped and the source released, no banner stays, and a
@@ -1609,7 +1625,7 @@ export function LiveScreen(props: LiveScreenProps) {
                   air.channel,
                   air.kind === "offAir" ? 0 : air.blockEndMs,
                 )
-              : afterBlock(refreshDays(now), air, now);
+              : afterBlock(refreshDaysRef.current(now), air, now);
           if (next !== null) playAirRef.current(next, true, true);
           // The lock refuses the channel this block was on (it turned on or changed): the old player must not run on.
           else if (!airAllowed(air)) holdForLock();
@@ -1622,7 +1638,6 @@ export function LiveScreen(props: LiveScreenProps) {
       cardFor,
       clearBanner,
       clearBannerOf,
-      refreshDays,
       startAt,
       endAir,
       remember,
@@ -1813,6 +1828,10 @@ export function LiveScreen(props: LiveScreenProps) {
 
   refreshDaysRef.current = refreshDays;
 
+  // The settler is built once: it tunes with the latest `tune`, so a new lineup's lock and days apply to a settled flip.
+  const tuneRef = useRef(tune);
+  tuneRef.current = tune;
+
   if (settler.current === null) {
     settler.current = new FlipSettler(
       realTimers,
@@ -1823,7 +1842,7 @@ export function LiveScreen(props: LiveScreenProps) {
         // Debug builds only (the stamps are read by the first-frame line alone): this tune was made by a settled flip, the press to now.
         pendingKk.current = keyAt.current > 0 ? Date.now() - keyAt.current : -1;
         try {
-          tune(number);
+          tuneRef.current(number);
         } finally {
           pendingKk.current = -1;
         }
@@ -1879,6 +1898,9 @@ export function LiveScreen(props: LiveScreenProps) {
     reporting.current?.start();
   }, []);
 
+  // The last open found no channel: a new lineup is opened again.
+  const noneOn = useRef(false);
+
   // Tunes the channel the screen opens on: the wanted one when it is on the air, else the first.
   const openChannel = useCallback(() => {
     const wanted = props.startChannel ?? null;
@@ -1891,6 +1913,7 @@ export function LiveScreen(props: LiveScreenProps) {
       const queued = earlyFlips.current;
       earlyFlips.current = [];
       if (tuneToken.current !== openedAt) return;
+      noneOn.current = first === null;
       if (first !== null) {
         tune(first);
         // Only when the tune started (it does not in the background, while signing out, or for a channel with nothing on air): a press
@@ -1906,10 +1929,19 @@ export function LiveScreen(props: LiveScreenProps) {
         }
       } else {
         // None to open on: the lock refuses every channel there is (then it opening again opens one), or there are none.
+        // A channel locked without Pro is not Family Mode's: it does not count.
         const locked =
-          kidsLockRef.current !== null &&
-          firstChannel(rawDaysRef.current) !== null;
+          kidsLockActive(kidsLockRef.current) &&
+          firstChannel(
+            rawDaysRef.current.filter(
+              (d) => !proLocked.has(d.channel.id.value),
+            ),
+          ) !== null;
         heldByLock.current = locked;
+        // A new lineup can leave none while a channel plays (#748): it does not play on under the card.
+        dropTune();
+        latest.current.playback.release?.();
+        clearBanner();
         setStatus(
           locked ? { kind: "card", text: CARD_TEXT.locked } : NO_CHANNELS,
         );
@@ -2285,15 +2317,27 @@ export function LiveScreen(props: LiveScreenProps) {
     latest.current.days = visibleOf(run.days);
     setRawDays(run.days);
     const number = latest.current.channel;
+    // The channel playing is now locked without Pro (another may have taken its number): it stops at once, so nothing plays on while
+    // one is picked and no lock check reads it as Family Mode's.
+    const on = onAirNow.current;
+    const stopped = on !== null && proLocked.has(on.channelId);
+    if (stopped) {
+      dropTune();
+      latest.current.playback.release?.();
+      clearBanner();
+      latest.current.channel = null;
+    }
     if (
-      number !== null &&
-      dayOfChannel(latest.current.days, number) === undefined
+      stopped ||
+      (noneOn.current && on === null) ||
+      (number !== null &&
+        dayOfChannel(latest.current.days, number) === undefined)
     ) {
       // Away, nothing is tuned: with no channel on, the return opens one.
       if (gate.current?.inBackground) latest.current.channel = null;
       else openChannel();
     }
-  }, [run, visibleOf, openChannel]);
+  }, [run, visibleOf, openChannel, proLocked, dropTune, clearBanner]);
 
   // The lock changed (turned on, its cap moved, the hours put the TV off the air): the channel on is asked again. Refused, it is stopped
   // and its source released; a lock that lets it back tunes it again (or opens a channel, when none was open).
@@ -2302,8 +2346,9 @@ export function LiveScreen(props: LiveScreenProps) {
     const on = onAirNow.current;
     // A programme on air is asked by its channel's id (a renumbering since cannot make this approve another channel); a slate or an
     // off-air channel has no programme, so it is asked by its number.
+    // Only an active lock refuses here: a channel newly locked without Pro was stopped by the new lineup, above.
     const refused =
-      kidsLockRef.current !== null &&
+      kidsLockActive(kidsLockRef.current) &&
       (on !== null
         ? !airAllowed(on)
         : number !== null &&
@@ -3006,10 +3051,10 @@ export function LiveScreen(props: LiveScreenProps) {
   const [rawNextDays, setRawNextDays] = useState<typeof rawDays | null>(null);
   const nextDays = useMemo(
     () =>
-      rawNextDays === null || kidsLock === null
+      rawNextDays === null || unfiltered(kidsLock)
         ? rawNextDays
         : rawNextDays.filter((d) => allowedUnder(kidsLock, d.channel)),
-    [rawNextDays, kidsLock, allowedUnder],
+    [rawNextDays, kidsLock, allowedUnder, unfiltered],
   );
   const [nextDayWanted, setNextDayWanted] = useState(false);
   useEffect(() => {
