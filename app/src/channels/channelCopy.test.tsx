@@ -237,8 +237,11 @@ describe("Copy to customise", () => {
   it("takes its ID and seed from the platform's random bytes", async () => {
     await expect(copyRandom()).resolves.toEqual({
       newId: "ab".repeat(16),
-      seed: BigInt.asIntN(64, BigInt(`0x${"ab".repeat(8)}`)),
+      seed: BigInt(`0x${"ab".repeat(8)}`),
     });
+    // The top bit set is still a seed stored rules can be read with.
+    const all = await copyRandom(async (n) => new Uint8Array(n).fill(0xff));
+    expect(all.seed).toBe(18446744073709551615n);
   });
 });
 

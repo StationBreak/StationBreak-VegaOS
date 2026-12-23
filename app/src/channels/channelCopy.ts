@@ -46,7 +46,8 @@ export async function copyRandom(
   );
   return {
     newId: hex.slice(0, 32),
-    seed: BigInt.asIntN(64, BigInt(`0x${hex.slice(32)}`)),
+    // Unsigned, as stored rules are read: a signed one is saved and then cannot be read back.
+    seed: BigInt.asUintN(64, BigInt(`0x${hex.slice(32)}`)),
   };
 }
 
