@@ -20,7 +20,15 @@ import { hiddenReasons } from "../data/plan";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
+import { channelId } from "@stationbreak/core";
 import { ChannelsScreen } from "./ChannelsScreen";
+import {
+  copyPlan,
+  copyRandom,
+  draftCopy,
+  type ChannelCopy,
+} from "./channelCopy";
+import { CopyChannelScreen } from "./CopyChannelScreen";
 import { failedText, type ChannelsContext } from "./channelsModel";
 import { numberOfChannel, replanned } from "./replanned";
 import type { ViewerChoices } from "./viewerChoices";
@@ -117,6 +125,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     setFailed((was) => (was === "save" || was === "replan" ? null : was));
   }, []);
 
+  // The copy being named, over the list; then the row it was asked from.
+  const [copying, setCopying] = useState<ChannelCopy | null>(null);
+  const [copyProblem, setCopyProblem] = useState<string | null>(null);
+  const copiedFrom = useRef<string | null>(null);
+
   const fromStored = useRef(stored);
   useEffect(() => {
     let live = true;
@@ -167,8 +180,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       hidden: hiddenReasons(run.days),
       nowMs: BigInt(Date.now()),
       boundaryMs: run.boundaryMs,
+      canCopy: run.edit !== undefined,
     }),
-    [run, opened],
+    // `copying`: the list is drawn afresh after the name step, over the lineup as it is now.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [run, opened, copying],
   );
 
   const onSave = useCallback(
@@ -311,6 +327,58 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     );
   }, [run, onDone, onReplanning, failed, planAgain]);
 
+  const onCopy = useCallback(
+    (id: string) => {
+      clearFailed();
+      copiedFrom.current = id;
+      // Not before every change is in, so the free number is free.
+      Promise.all([copyRandom(), edits])
+        .then(([random]) => {
+          const lineup = saved.get(run) ?? run.lineup;
+          const copy = draftCopy(lineup, channelId(id), random);
+          if (copy === null) throw new Error("The channel cannot be copied");
+          setCopyProblem(null);
+          setCopying(copy);
+        })
+        .catch(() => setFailed("save"));
+    },
+    [run, clearFailed],
+  );
+
+  const onSaveCopy = useCallback(
+    (name: string) => {
+      const save = run.edit;
+      if (copying === null || save === undefined) return;
+      const plan = copyPlan(saved.get(run) ?? run.lineup, copying, name);
+      if (plan.kind === "refused") {
+        setCopyProblem(
+          plan.reason.kind === "invalid"
+            ? "Give the channel a name of up to 100 characters."
+            : "Couldn't save the channel. Try again.",
+        );
+        return;
+      }
+      const stored = edits.then(async () => {
+        const outcome = await save(plan.edit, BigInt(Date.now()));
+        if (outcome.kind !== "saved") throw new Error("The copy was not saved");
+        saved.set(run, outcome.lineup);
+      });
+      edits = stored.catch(() => undefined);
+      stored.then(
+        () => {
+          changed.current = true;
+          savedChange.current = true;
+          watchId.current = plan.id.value;
+          onClose();
+        },
+        () => setCopyProblem("Couldn't save the channel. Try again."),
+      );
+    },
+    [run, copying, onClose],
+  );
+
+  const onLeaveCopy = useCallback(() => setCopying(null), []);
+
   // Back while the stored choices are read closes the screen with nothing changed (the screen itself is not up yet).
   useEffect(() => {
     if (opened !== null) return undefined;
@@ -334,6 +402,19 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         >
           Loading channels...
         </Text>
+      </View>
+    );
+  }
+  if (copying !== null) {
+    return (
+      <View style={styles.screen}>
+        <CopyChannelScreen
+          name={copying.draft.name}
+          number={copying.draft.number}
+          problem={copyProblem}
+          onSave={onSaveCopy}
+          onBack={onLeaveCopy}
+        />
       </View>
     );
   }
@@ -363,6 +444,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
               : null
         }
         onSelectRow={clearFailed}
+        onCopy={onCopy}
+        focus={copiedFrom.current}
         about={props.about}
       />
     </View>
