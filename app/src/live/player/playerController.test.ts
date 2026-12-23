@@ -1908,6 +1908,44 @@ describe("the first tune of the process waits longer for its first picture (Fire
     await t.controller.stop();
   });
 
+  it("refuses to seek once a stop or a new tune is asked for, before the player is released", async () => {
+    const t = setup();
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.players[0].emit("playing");
+    const stopped = t.controller.stop();
+    expect(t.controller.seek(30_000)).toBe(false);
+    await stopped;
+  });
+
+  it("a seek paused and resumed before it lands is still timed", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target());
+    await tick(1_000);
+    t.players[0].emit("playing");
+    t.controller.seek(30_000);
+    t.players[0].emit("pause");
+    Object.assign(t.players[0], { seeking: true });
+    t.controller.resume();
+    await tick(20_100);
+    expect(t.errors).toEqual(["player"]);
+    await t.controller.stop();
+  });
+
+  it("a seek before the landing check is judged ends that check: it is not a missed landing", async () => {
+    const t = setup();
+    t.controller.start(t.target(60_000));
+    await tick(1_000);
+    // The player cannot say its position at the first picture, so the check is still out.
+    t.players[0].currentTime = Number.NaN;
+    t.players[0].emit("playing");
+    t.controller.seek(30_000);
+    t.players[0].currentTime = 60;
+    t.players[0].emit("timeupdate");
+    expect(t.misses()).toBe(0);
+    await t.controller.stop();
+  });
+
   // The element's own seek after the first picture, armed by its `seeking` event.
   it("a seek of the element that shows no picture in 20 s fails as a player error, not before", async () => {
     const t = setup({ playTimeoutMs: 20_000 });

@@ -6629,7 +6629,6 @@ describe("LiveScreen", () => {
       const s = spies();
       const { pending } = await playing();
       controller().seek.mockReturnValue(true);
-      const drawn = JSON.stringify(mounted?.toJSON());
       press("rewind");
       act(() => {
         jest.advanceTimersByTime(5000);
@@ -6637,11 +6636,13 @@ describe("LiveScreen", () => {
       expect(controller().seek).toHaveBeenCalledTimes(1);
       expect(pending).toHaveLength(1);
       expect(controller().dropPosition).toHaveBeenCalledTimes(1);
-      expect(JSON.stringify(mounted?.toJSON())).not.toContain("Tuning");
-      expect(drawn).not.toContain("Tuning");
+      const shown = () => JSON.stringify(mounted?.toJSON());
+      expect(shown()).not.toContain("Tuning");
+      expect(shown()).toContain("Seeking");
       expect(s.seeking).toHaveBeenCalledTimes(1);
       expect(s.seeked).not.toHaveBeenCalled();
       act(() => controller().deps.onSeeked());
+      expect(shown()).not.toContain("Seeking");
       expect(s.seeked).toHaveBeenCalledWith(controller().seek.mock.calls[0][0]);
       // Once: a later seeked is not another landing.
       act(() => controller().deps.onSeeked());
@@ -7799,6 +7800,22 @@ describe("LiveScreen", () => {
         expect(seeked).not.toHaveBeenCalled();
         act(() => controller().deps.onPlaying());
         expect(seeked).toHaveBeenCalledWith(toMs);
+      });
+
+      it("a choice describes the stream again though the player could seek in place, and so does going back from it (#486)", async () => {
+        const { source, pending } = choosable("applied");
+        mountChoosing(source);
+        await act(async () => pending[0].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        controller().seek.mockReturnValue(true);
+        act(() => {
+          chooserRef.current?.choose(CHOICE);
+        });
+        expect(pending).toHaveLength(2);
+        // The new choice does not play: the previous one is described again, not sought on the player being stopped.
+        await act(async () => pending[1].reject());
+        expect(pending).toHaveLength(3);
+        expect(controller().seek).not.toHaveBeenCalled();
       });
 
       it("a choice made while paused stays paused on the new describe, as a seek does", async () => {

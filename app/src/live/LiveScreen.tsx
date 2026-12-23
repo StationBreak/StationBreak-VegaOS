@@ -1626,8 +1626,9 @@ export function LiveScreen(props: LiveScreenProps) {
   playAirRef.current = playAir;
 
   // Carries out what the transport asked for, then shows what it is (`LiveTransport.line`).
+  // `anew`: a seek that must describe the stream again (a track choice, and going back from one that failed).
   const applyTransport = useCallback(
-    (actions: TransportAction[]) => {
+    (actions: TransportAction[], anew = false) => {
       for (const action of actions) {
         // Debug builds only: which transport action ran, and a seek's target in whole seconds (#125).
         trace(
@@ -1653,6 +1654,7 @@ export function LiveScreen(props: LiveScreenProps) {
             const was = attempt.current;
             const fromMs = controller.current?.positionMs() ?? null;
             if (
+              !anew &&
               was !== null &&
               was.token === tuneToken.current &&
               playerToken.current === was.token &&
@@ -1666,6 +1668,8 @@ export function LiveScreen(props: LiveScreenProps) {
               attempt.current = { ...was, offsetMs: action.toMs };
               driftTraced.current = was.token;
               bannerAtPlay.current = null;
+              // No switch is on its way: the strip says "Seeking" for this one.
+              switchToken.current = 0;
               break;
             }
             const token = ++tuneToken.current;
@@ -1742,7 +1746,7 @@ export function LiveScreen(props: LiveScreenProps) {
       switching.current?.settle(false);
       const { chip, label } = switchOf(choice.kind);
       const air = onAirNow.current;
-      applyTransport([{ kind: "seek", toMs: at }]);
+      applyTransport([{ kind: "seek", toMs: at }], true);
       switchToken.current = tuneToken.current;
       // The tune banner says what is being switched, over the snow, and the Select banner reopens on the chip at the picture.
       if (air !== null) {
@@ -2035,7 +2039,7 @@ export function LiveScreen(props: LiveScreenProps) {
     sw.chosen.revert();
     sw.phase = "back";
     controller.current?.stop();
-    applyTransport([{ kind: "seek", toMs: sw.atMs }]);
+    applyTransport([{ kind: "seek", toMs: sw.atMs }], true);
     sw.token = tuneToken.current;
     switchToken.current = tuneToken.current;
     return true;

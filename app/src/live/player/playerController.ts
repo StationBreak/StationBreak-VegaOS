@@ -375,6 +375,9 @@ export class PlayerController<P extends PlayerLike> {
    * has loaded is idle in the chain, so its release runs at once, in the documented order.
    */
   private interrupt(): void {
+    // A stop or a new tune is asked for: the player is on its way out, though not released yet, and is not to be seeked.
+    this.armSeekStall = null;
+    this.seeking = false;
     const engine = this.loading;
     if (engine === null) return;
     engine.destroy().catch(() => {
@@ -949,7 +952,8 @@ export class PlayerController<P extends PlayerLike> {
       }, stallMs);
     };
     // Fire's resume timer: a stall that began while paused sends no new `waiting` when play() is called again, so `resume` arms it.
-    this.armResumeStall = () => armStall();
+    // A seek still out when Play comes is timed again (the pause stopped its timer).
+    this.armResumeStall = () => armStall(this.seeking);
     onAny("waiting", () => {
       trace("play:waiting");
       armStall();
@@ -1041,7 +1045,13 @@ export class PlayerController<P extends PlayerLike> {
     }
     const onPlaying = (): void => {
       playing = true;
-      if (!stale()) this.armSeekStall = () => armStall(true);
+      if (!stale()) {
+        this.armSeekStall = () => {
+          // The landing check was for the start: the viewer has moved on from it.
+          landingSaid = true;
+          armStall(true);
+        };
+      }
       if (this.watchdog !== null) clearTimeout(this.watchdog);
       this.watchdog = null;
       if (this.playTimeout !== null) clearTimeout(this.playTimeout);
