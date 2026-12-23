@@ -1,60 +1,15 @@
 import { forgetViewerState } from "./deviceLineups";
 
-const SERVER = "a".repeat(32);
-const USER = "b".repeat(32);
-
-describe("forgetViewerState (Reset channels)", () => {
-  it("forgets the choices and the stored lineup", async () => {
-    const calls: string[] = [];
-    const ok = await forgetViewerState(
-      async () => {
-        calls.push("choices");
-        return true;
-      },
-      {
-        forget: async (s, u) => {
-          calls.push(`lineup ${s} ${u}`);
-          return true;
-        },
-      },
-      SERVER,
-      USER,
-    );
-    expect(ok).toBe(true);
-    expect(calls).toEqual(["choices", `lineup ${SERVER} ${USER}`]);
+describe("forgetViewerState (Reset channels where the stored lineup cannot be written)", () => {
+  it("forgets the choices on a device that keeps no lineup", async () => {
+    const forget = jest.fn(async () => true);
+    expect(await forgetViewerState(forget, null)).toBe(true);
+    expect(forget).toHaveBeenCalledTimes(1);
   });
 
-  it("tries both when the first fails, and says false", async () => {
-    let lineup = false;
-    const ok = await forgetViewerState(
-      async () => false,
-      {
-        forget: async () => {
-          lineup = true;
-          return true;
-        },
-      },
-      SERVER,
-      USER,
-    );
-    expect(ok).toBe(false);
-    expect(lineup).toBe(true);
-  });
-
-  it("a lineup that cannot be forgotten is a failed reset", async () => {
-    expect(
-      await forgetViewerState(
-        async () => true,
-        { forget: async () => false },
-        SERVER,
-        USER,
-      ),
-    ).toBe(false);
-  });
-
-  it("a device with no stored lineup forgets the choices alone", async () => {
-    expect(await forgetViewerState(async () => true, null, SERVER, USER)).toBe(
-      true,
-    );
+  it("is refused, and removes nothing, on a device that keeps one", async () => {
+    const forget = jest.fn(async () => true);
+    expect(await forgetViewerState(forget, { start: jest.fn() })).toBe(false);
+    expect(forget).not.toHaveBeenCalled();
   });
 });

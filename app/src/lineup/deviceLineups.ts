@@ -94,16 +94,13 @@ export function deviceLibraryCache(): { clear(): Promise<unknown> } | null {
 }
 
 /**
- * Reset channels forgets what the viewer chose: the v1 choices and, with them, the stored lineup that carries the same choices as
- * its marks. True when neither remains. A sign-out forgets neither, as before. Both are tried even when the first fails.
+ * Reset channels on a run that cannot write a stored lineup. With none kept on the device, the v1 choices are what the viewer
+ * chose, and they are forgotten. With one kept, the reset is refused (false), as Fire refuses it for a lineup it cannot write:
+ * deleting the file would lose the viewer's own channels.
  */
-export async function forgetViewerState(
+export function forgetViewerState(
   forgetChoices: () => Promise<boolean>,
-  lineups: Pick<LineupKeeper, "forget"> | null,
-  server: string,
-  user: string,
+  lineups: Pick<LineupKeeper, "start"> | null,
 ): Promise<boolean> {
-  const choices = await forgetChoices();
-  const lineup = lineups === null ? true : await lineups.forget(server, user);
-  return choices && lineup;
+  return lineups === null ? forgetChoices() : Promise.resolve(false);
 }
