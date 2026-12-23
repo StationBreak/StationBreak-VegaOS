@@ -3,6 +3,7 @@
 // "Copy to customise" (#90), from the row's action to the stored copy. Synthetic data: the recipes are picked by band and
 // flag, never by name, over made-up server and user IDs and no library.
 
+import { GUIDE_COLORS } from "../layout/guideTheme";
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import {
@@ -239,6 +240,12 @@ describe("Copy to customise", () => {
   });
 });
 
+// Whether the builder page is drawn over an opaque page ground.
+const coverOf = (drawn: ReactTestRenderer) =>
+  JSON.stringify(drawn.toJSON()).includes(
+    `"backgroundColor":"${GUIDE_COLORS.dark.page}"`,
+  );
+
 describe("ChannelsRoute copying", () => {
   let tree: ReactTestRenderer | null = null;
   afterEach(() => act(() => tree?.unmount()));
@@ -273,6 +280,12 @@ describe("ChannelsRoute copying", () => {
     await settle();
   }
 
+  it("leaves the picture showing under a builder page from Channels", async () => {
+    await openRoute(jest.fn());
+    expect(mockNaming).not.toBeNull();
+    expect(coverOf(tree!)).toBe(false);
+  });
+
   it("saves the copy once on Save and watch, however often pressed, and watches it", async () => {
     const edit = jest.fn((e: LineupEdit) =>
       Promise.resolve({ kind: "saved", lineup: apply(e) }),
@@ -304,9 +317,19 @@ describe("ChannelsRoute copying", () => {
     await act(async () => answer({ kind: "failed" }));
   });
 
-  it("offers no copy from the guide's About sheet", async () => {
-    await openRoute(jest.fn(), jest.fn(), ID.value, false);
-    expect(mockList!.ctx.canCopy).toBe(false);
+  it("copies from the guide's About sheet, over a ground that covers the guide", async () => {
+    const edit = jest.fn((e: LineupEdit) =>
+      Promise.resolve({ kind: "saved", lineup: apply(e) }),
+    );
+    const onDone = jest.fn();
+    await openRoute(edit, onDone, ID.value, false);
+    expect(mockList!.ctx.canCopy).toBe(true);
+    await act(async () => mockList!.onCopy(ID.value));
+    await settle();
+    expect(coverOf(tree!)).toBe(true);
+    await act(async () => mockNaming!.onSave("Mine"));
+    await settle();
+    expect(onDone).toHaveBeenCalledWith("planned", 700);
   });
 
   it("still closes after the save when an earlier replan was rejected under the name step", async () => {
@@ -393,7 +416,7 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
     collectionNames: { ids: [], get: () => null },
   };
 
-  async function openEdit() {
+  async function openEdit(fromGuide = false) {
     const { id, lineup } = made();
     let stored = lineup;
     const edit = jest.fn((e: LineupEdit) => {
@@ -418,6 +441,7 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
           store={null}
           mustStore={true}
           onDone={jest.fn()}
+          about={fromGuide ? id : undefined}
         />,
       );
     });
@@ -558,6 +582,16 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
     const { nameOf } = await openEdit();
     await act(async () => mockSheet!.onDelete());
     expect(nameOf()).toBeUndefined();
+  });
+
+  it("covers the guide while editing, and returns to the sheet on Save", async () => {
+    const { id } = await openEdit(true);
+    expect(coverOf(tree!)).toBe(true);
+    mockList = null;
+    await act(async () =>
+      mockSheet!.onSave({ ...mockSheet!.draft, name: "Ours" }),
+    );
+    expect(mockList).toMatchObject({ about: id });
   });
 
   it("stores a new order, and a new seed on Reshuffle while staying", async () => {
