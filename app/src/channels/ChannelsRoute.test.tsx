@@ -24,6 +24,7 @@ let mockScreen: {
   describe?: unknown;
   ctx?: { lineup: unknown };
 } | null = null;
+jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
 jest.mock("./ChannelsScreen", () => ({
   ChannelsScreen: (props: typeof mockScreen) => {
     mockScreen = props;

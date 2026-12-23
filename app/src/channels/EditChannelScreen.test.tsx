@@ -7,6 +7,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { draftProblem, type ChannelDraft } from "@stationbreak/core";
 import { SetupButton } from "../setup/SetupFrame";
 import { EditChannelScreen } from "./EditChannelScreen";
+import { SourcesScreen } from "./SourcesScreen";
 
 let mockBack: (() => boolean) | null = null;
 jest.mock("../stan/openingGate", () => ({
@@ -15,6 +16,7 @@ jest.mock("../stan/openingGate", () => ({
     return { remove: () => undefined };
   },
 }));
+jest.mock("./SourcesScreen", () => ({ SourcesScreen: () => null }));
 jest.mock("../setup/SetupFrame", () => ({
   SetupButton: () => null,
   SetupField: () => null,
@@ -163,6 +165,43 @@ describe("the edit sheet", () => {
     act(() => void mockBack!());
     expect(saving.onBack).not.toHaveBeenCalled();
     expect(calls.onBack).not.toHaveBeenCalled();
+  });
+
+  it("opens the Sources page, keeps what is ticked, and saves it", () => {
+    const calls = {
+      onSave: jest.fn(),
+      onReshuffle: jest.fn(),
+      onDelete: jest.fn(),
+      onBack: jest.fn(),
+    };
+    act(() => {
+      tree = create(
+        <EditChannelScreen
+          draft={DRAFT}
+          library={{} as never}
+          message={null}
+          {...calls}
+        />,
+      );
+    });
+    // The row's label names library content, so the log gets a fixed word.
+    expect(
+      tree!.root
+        .findAllByType(SetupButton)
+        .find((b) => b.props.label === "Sources: ")!.props.logAs,
+    ).toBe("sources");
+    press("Sources: ");
+    const page = tree!.root.findByType(SourcesScreen);
+    act(() => page.props.onChange([UNCAPPED.sources[0]]));
+    // Back leaves the page, not the channel.
+    act(() => void mockBack!());
+    expect(calls.onBack).not.toHaveBeenCalled();
+    expect(labels()).toContain("Sources: Western");
+    expect(labels()).not.toContain("Reshuffle");
+    press("Save");
+    expect(calls.onSave.mock.calls[0][0].sources).toEqual([
+      UNCAPPED.sources[0],
+    ]);
   });
 
   it("asks before Delete; Cancel and Back keep the channel", () => {

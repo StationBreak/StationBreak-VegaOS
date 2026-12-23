@@ -20,10 +20,12 @@ import { Text } from "../layout/Text";
 import { SetupButton, SetupField } from "../setup/SetupFrame";
 import { addBackListener } from "../stan/openingGate";
 import type { GuideColors } from "../layout/guideTheme";
-import { useSafeInsets } from "../layout/ScreenFitContext";
+import { useScreenPadding } from "../layout/ScreenFitContext";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import { SAVING } from "./channelEdit";
 import { ORDER_NAMES } from "./channelSheetText";
+import { sourcesText, type ChannelLibrary } from "./channelSources";
+import { SourcesScreen } from "./SourcesScreen";
 
 const NEXT_ORDER: Record<PlayOrder, PlayOrder> = {
   shuffle: "rotation",
@@ -48,11 +50,10 @@ function capsTurned(
 }
 
 // What the sheet can change, compared by value (Fire's `draft != opened`).
+const editable = (d: ChannelDraft) =>
+  JSON.stringify([d.name, d.order, d.seriesCap, d.filmCap, d.sources]);
 const changed = (a: ChannelDraft, b: ChannelDraft) =>
-  a.name !== b.name ||
-  a.order !== b.order ||
-  a.seriesCap !== b.seriesCap ||
-  a.filmCap !== b.filmCap;
+  editable(a) !== editable(b);
 
 const orderName = (draft: ChannelDraft): string => {
   if (draft.order !== null) return ORDER_NAMES[draft.order];
@@ -63,6 +64,8 @@ const orderName = (draft: ChannelDraft): string => {
 export function EditChannelScreen(props: {
   /** The channel as stored. */
   readonly draft: ChannelDraft;
+  /** What the Sources page lists; the row is left out without it. */
+  readonly library?: ChannelLibrary;
   /** What happened to the last change: why it was not made, or that it was. */
   readonly message: string | null;
   readonly onSave: (draft: ChannelDraft) => void;
@@ -71,10 +74,13 @@ export function EditChannelScreen(props: {
   readonly onBack: () => void;
 }): React.JSX.Element {
   const { onBack } = props;
-  const insets = useSafeInsets();
+  const padding = useScreenPadding();
   const styles = useThemedStyles(stylesFor);
   const [draft, setDraft] = useState(props.draft);
   const [asking, setAsking] = useState<"delete" | "leave" | null>(null);
+  const [picking, setPicking] = useState(false);
+  // The sheet comes back with the focus on the row that opened the page (Fire).
+  const [left, setLeft] = useState(false);
   const dirty = changed(draft, props.draft);
   const saving = props.message === SAVING;
   // What the last change came to says nothing of the draft once it is turned again (Fire clears it).
@@ -84,101 +90,118 @@ export function EditChannelScreen(props: {
     const sub = addBackListener(() => {
       // Back on a question is its way out.
       if (saving) return true;
-      if (asking !== null) setAsking(null);
+      if (picking) setPicking(false);
+      else if (asking !== null) setAsking(null);
       else if (dirty) setAsking("leave");
       else onBack();
       return true;
     });
     return () => sub.remove();
-  }, [onBack, asking, dirty, saving]);
+  }, [onBack, picking, asking, dirty, saving]);
   const change = (next: Partial<ChannelDraft>) => {
     if (!saving) setStale(props.message);
     setDraft((was) => ({ ...was, ...next }));
   };
   const series = shownSeriesCap(draft);
   const films = shownFilmCap(draft);
+  const { library } = props;
 
   return (
-    <View
-      style={[
-        styles.screen,
-        { paddingLeft: insets.left, paddingTop: insets.top },
-      ]}
-    >
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.column}>
-        {asking !== null ? (
-          <>
-            <Text style={styles.text}>
-              {asking === "delete"
-                ? `Delete ${props.draft.name}?`
-                : "Leave without saving?"}
-            </Text>
-            <SetupButton
-              label={asking === "delete" ? "Cancel" : "Keep editing"}
-              preferred
-              onPress={() => setAsking(null)}
-            />
-            <SetupButton
-              label={asking === "delete" ? "Delete" : "Leave"}
-              onPress={() => {
-                setAsking(null);
-                if (asking === "delete") props.onDelete();
-                else onBack();
-              }}
-            />
-          </>
-        ) : (
-          <>
-            <Text style={styles.text}>Edit</Text>
-            <SetupField
-              label="Name"
-              hint="Name"
-              value={draft.name}
-              onChangeText={(name) => change({ name })}
-            />
-            <SetupButton
-              label={`Play order: ${orderName(draft)}`}
-              preferred
-              onPress={() =>
-                // A kept order turns from Shuffle, as Fire's.
-                change({ order: NEXT_ORDER[draft.order ?? "shuffle"] })
-              }
-            />
-            {showsCaps(draft) ? (
-              <>
-                <SetupButton
-                  label={`Episodes in a row: ${series ?? "No limit"}`}
-                  onPress={() => change(capsTurned(draft, "seriesCap"))}
-                />
-                <SetupButton
-                  label={`Films of a collection in a row: ${films ?? "No limit"}`}
-                  onPress={() => change(capsTurned(draft, "filmCap"))}
-                />
-              </>
-            ) : null}
-            {message === null ? null : (
-              <Text aria-live="polite" style={styles.text}>
-                {message}
+    <View style={[styles.screen, padding]}>
+      {picking && library !== undefined ? (
+        <SourcesScreen
+          library={library}
+          sources={draft.sources}
+          onChange={(sources) => change({ sources })}
+          onDone={() => setPicking(false)}
+        />
+      ) : (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.column}>
+          {asking !== null ? (
+            <>
+              <Text style={styles.text}>
+                {asking === "delete"
+                  ? `Delete ${props.draft.name}?`
+                  : "Leave without saving?"}
               </Text>
-            )}
-            <SetupButton
-              label="Save"
-              onPress={() => {
-                setStale(null);
-                props.onSave(draft);
-              }}
-            />
-            {/* A new seed for what is stored: not over changes that are not (Fire). */}
-            {!dirty && canReshuffle(draft) ? (
-              <SetupButton label="Reshuffle" onPress={props.onReshuffle} />
-            ) : null}
-            <SetupButton
-              label="Delete channel"
-              onPress={() => setAsking("delete")}
-            />
-          </>
-        )}
-      </ScrollView>
+              <SetupButton
+                label={asking === "delete" ? "Cancel" : "Keep editing"}
+                preferred
+                onPress={() => setAsking(null)}
+              />
+              <SetupButton
+                label={asking === "delete" ? "Delete" : "Leave"}
+                onPress={() => {
+                  setAsking(null);
+                  if (asking === "delete") props.onDelete();
+                  else onBack();
+                }}
+              />
+            </>
+          ) : (
+            <>
+              <Text style={styles.text}>Edit</Text>
+              <SetupField
+                label="Name"
+                hint="Name"
+                value={draft.name}
+                onChangeText={(name) => change({ name })}
+              />
+              {library === undefined ? null : (
+                <SetupButton
+                  label={`Sources: ${sourcesText(draft.sources)}`}
+                  preferred={left}
+                  logAs="sources"
+                  onPress={() => {
+                    setLeft(true);
+                    setPicking(true);
+                  }}
+                />
+              )}
+              <SetupButton
+                label={`Play order: ${orderName(draft)}`}
+                preferred={!left}
+                onPress={() =>
+                  // A kept order turns from Shuffle, as Fire's.
+                  change({ order: NEXT_ORDER[draft.order ?? "shuffle"] })
+                }
+              />
+              {showsCaps(draft) ? (
+                <>
+                  <SetupButton
+                    label={`Episodes in a row: ${series ?? "No limit"}`}
+                    onPress={() => change(capsTurned(draft, "seriesCap"))}
+                  />
+                  <SetupButton
+                    label={`Films of a collection in a row: ${films ?? "No limit"}`}
+                    onPress={() => change(capsTurned(draft, "filmCap"))}
+                  />
+                </>
+              ) : null}
+              {message === null ? null : (
+                <Text aria-live="polite" style={styles.text}>
+                  {message}
+                </Text>
+              )}
+              <SetupButton
+                label="Save"
+                onPress={() => {
+                  setStale(null);
+                  props.onSave(draft);
+                }}
+              />
+              {/* A new seed for what is stored: not over changes that are not (Fire). */}
+              {!dirty && canReshuffle(draft) ? (
+                <SetupButton label="Reshuffle" onPress={props.onReshuffle} />
+              ) : null}
+              <SetupButton
+                label="Delete channel"
+                onPress={() => setAsking("delete")}
+              />
+            </>
+          )}
+        </ScrollView>
+      )}
     </View>
   );
 }

@@ -296,8 +296,10 @@ const REVIEWED: Record<string, string> = {
   '"server:test"': "a fixed word",
   '"focus", `field-${slug(props.label)}`':
     "a slug of the app's own field label (fixed UI text)",
-  '"press", slug(props.label)': "a slug of the app's own button label",
-  '"focus", slug(props.label)': "a slug of the app's own button label",
+  '"press", slug(props.logAs ?? props.label)':
+    "a slug of the app's own button label, or the fixed word given for one that names library content",
+  '"focus", slug(props.logAs ?? props.label)':
+    "a slug of the app's own button label, or the fixed word given for one that names library content",
   '"signin:discover", reached.kind === "failure" ? reached.error.kind.toLowerCase() : "ok"':
     "an error kind (enum) or a fixed word",
   '"signin:cleartext", needsYes ? (given !== undefined ? "yes-given" : "yes-needed") : "none"':
