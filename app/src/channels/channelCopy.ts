@@ -13,8 +13,7 @@ import {
   type ChannelId,
   type Lineup,
 } from "@stationbreak/core";
-import { namedDraft, orderName } from "./channelEdit";
-import type { ChannelLibrary } from "./channelSources";
+import { ORDER_NAMES } from "./channelSheetText";
 import { PRO_ENTITLED } from "../kids/proGate";
 import { findPbkdfPort } from "../kids/pbkdfPort";
 
@@ -61,7 +60,6 @@ export function draftCopy(
   lineup: Lineup,
   id: ChannelId,
   random: CopyRandom,
-  library?: ChannelLibrary,
 ): ChannelCopy | null {
   const opened = openChannel({
     lineup,
@@ -69,15 +67,12 @@ export function draftCopy(
     copy: true,
     pro: PRO_ENTITLED,
     seed: random.seed,
-    // Names are for the summary line only: they are not part of the rules.
+    // A built-in names its sources by genre and tag, which read as their keys; the names are not part of the rules.
     labelOf: (source) => source.key,
   });
   if (opened.kind !== "opened") return null;
   return {
-    draft: {
-      ...namedDraft(opened.draft, library),
-      name: `${opened.builtInName} (copy)`,
-    },
+    draft: { ...opened.draft, name: `${opened.builtInName} (copy)` },
     origin: opened.origin,
     newId: random.newId,
   };
@@ -88,7 +83,8 @@ const TIER_NAMES = { tots: "Tots", kids: "Kids", teens: "Teens" } as const;
 /** What the name step says it is copying (Fire `summaryOf`): the sources, then the play order and family tier. */
 export function copySummary(draft: ChannelDraft): string {
   const sources = draft.sources.map((s) => s.label).join(", ");
-  const order = orderName(draft);
+  // As Fire: a kept order, which the builder has no name of its own for, reads Shuffle.
+  const order = ORDER_NAMES[draft.order ?? "shuffle"];
   const play =
     draft.tier === null ? order : `${order}, ${TIER_NAMES[draft.tier]} channel`;
   return sources === "" ? play : `From ${sources}. ${play}`;

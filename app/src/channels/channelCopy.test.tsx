@@ -293,7 +293,7 @@ describe("ChannelsRoute copying", () => {
   it("tells the name step what it is copying", async () => {
     await openRoute(jest.fn());
     expect(mockNaming!.summary).toBe(
-      "From Preschool, Pre-school, preschool, toddler. Programmed, Tots channel",
+      "From Preschool, Pre-school, preschool, toddler. Shuffle, Tots channel",
     );
   });
 

@@ -392,7 +392,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         .then(([random]) => {
           if (wanted !== wantedCopy.current) return;
           const lineup = saved.get(run) ?? run.lineup;
-          const copy = draftCopy(lineup, channelId(id), random, run.library);
+          const copy = draftCopy(lineup, channelId(id), random);
           if (copy === null) throw new Error("The channel cannot be copied");
           setCopyProblem(null);
           setCopying(copy);

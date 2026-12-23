@@ -60,7 +60,7 @@ export function CopyChannelScreen(props: {
           preferred
           onPress={() => props.onSave(name)}
         />
-        <Text numberOfLines={3} style={styles.note}>
+        <Text numberOfLines={2} style={styles.note}>
           {props.summary}
         </Text>
       </View>
