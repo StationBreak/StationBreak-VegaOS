@@ -10,7 +10,7 @@ import { hasDeviceStore, type KeyValueStore } from "../storage/deviceStore";
 // otherwise no selection (which shows the picker). Anything that does not read back exactly as written is no selection (fail
 // closed). A stored selection can only NARROW what loads: it is intersected with what the server lists now.
 
-/** The key the selection is kept under (plain, no secret; pinned in `noStorage.test.ts` and `noCustomChannels.test.ts`). */
+/** The key the selection is kept under (plain, no secret; pinned in `noStorage.test.ts` and `storagePins.test.ts`). */
 export const LIBRARY_SELECTION_KEY = "stationbreak.libraries.v1";
 const VERSION = 1;
 const MAX_IDS = MAX_CHOSEN_LIBRARIES;
