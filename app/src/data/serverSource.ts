@@ -33,7 +33,15 @@ import {
 } from "../libraries/librarySelection";
 import { mapBounded } from "./mapBounded";
 import { backgroundYield } from "./yieldNow";
-import { planAndBuildAsync, planFromStoredDays, warmLayouts } from "./plan";
+import {
+  nextBoundary,
+  planAndBuildAsync,
+  planFromStoredDays,
+  warmLayouts,
+  type LineupPort,
+} from "./plan";
+import { LineupEdits, rolled } from "@stationbreak/core";
+import type { LineupKeeper } from "../lineup/lineupKeeper";
 import {
   loadDays,
   saveDays,
@@ -75,6 +83,7 @@ export interface StoredLineups {
     since?: number,
   ): Promise<boolean | "changed">;
   changedSince(server: string, user: string, revision: number): boolean;
+  edit: LineupKeeper["edit"];
 }
 
 /** The kept library snapshot (lineup/snapshotKeeper.ts), handed in so this file names no storage API (noStorage.test.ts). */
@@ -266,6 +275,7 @@ function resultOf(
     // The snapshot stays in hand, so the Channels screen can replan on close without fetching anything again.
     boundaryMs: planned.boundaryMs,
     replanAsync: planned.replanAsync,
+    edit: planned.edit,
     source: "server",
     nowMs,
     counts: {
@@ -326,7 +336,7 @@ export class ServerLineupSource implements LineupSource {
      * The "Use my collections" switch the viewer changed at library setup (`PlanArgs.useMyCollections`); omitted when it was not
      * changed, and then the lineup keeps its own flag.
      */
-    private readonly useMyCollections?: boolean,
+    private useMyCollections?: boolean,
   ) {
     this.session = session;
   }
@@ -615,6 +625,7 @@ export class ServerLineupSource implements LineupSource {
               ? (lineup, meta) =>
                   this.store(serverId, userId, lineup, meta, idle)
               : undefined,
+            port: canSave ? this.port(serverId, userId) : undefined,
             onDays:
               dayContext === null
                 ? undefined
@@ -798,6 +809,7 @@ export class ServerLineupSource implements LineupSource {
         ? (lineup: Lineup, meta: RefreshMeta) =>
             this.store(serverId, userId, lineup, meta)
         : undefined,
+      port: start.writable ? this.port(serverId, userId) : undefined,
     };
     const pacing = { ...this.pacing, isLive: live };
     // The days kept for this lineup and this snapshot (Fire's `PersistedDays`): shown as they are, with no planner run and no pool pass.
@@ -862,6 +874,41 @@ export class ServerLineupSource implements LineupSource {
       // Nothing to do: the next start fetches again.
       return false;
     }
+  }
+
+  // The account's stored lineup as a run's edits and replans use it (`PlanArgs.port`).
+  private port(server: string, user: string): LineupPort | undefined {
+    const lineups = this.lineups;
+    if (lineups === undefined) return undefined;
+    return {
+      read: async () => {
+        const { lineup, meta, revision } = await lineups.start(server, user);
+        return lineup === null ? null : { lineup, meta, revision };
+      },
+      edit: async (edit, nowMs) => {
+        const done = await lineups.edit(
+          server,
+          user,
+          (lineup, moveMarkerMs) => {
+            const now = rolled(lineup, nowMs, moveMarkerMs);
+            return LineupEdits.apply(
+              now,
+              edit,
+              nowMs,
+              nextBoundary(nowMs, now.utcOffsetMinutes, now.serverId),
+            );
+          },
+        );
+        // The stored switch governs from here: a later load must not put the setup one back over it.
+        if (done.kind === "saved" && edit.kind === "useMyCollections") {
+          this.useMyCollections = undefined;
+        }
+        return done;
+      },
+      save: async (lineup, meta, since) =>
+        (await this.store(server, user, lineup, meta, undefined, since)) ??
+        false,
+    };
   }
 
   // Stores what was planned; a refusal or a fault is a lineup not stored (the one in use is the one planned), never a failed load.

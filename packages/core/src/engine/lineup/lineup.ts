@@ -455,4 +455,21 @@ export const LineupIds = {
   /** `leftovers:<key>`. */
   leftovers: (recipeKey: string): ChannelId =>
     channelId(`leftovers:${recipeKey}`),
+  /** `custom:<unique>`: a channel the viewer made. */
+  custom: (unique: string): ChannelId => channelId(`custom:${unique}`),
+  /** Whether `id` is one the viewer made, whether or not this app can read the channel. */
+  isCustom: (id: ChannelId): boolean => id.value.startsWith("custom:"),
 } as const;
+
+/**
+ * A channel the viewer made: a custom source, a retired starter turned custom included (Fire `isTheViewers` in
+ * `LineupService.kt`), or a `custom:` channel this app cannot read. Fire also counts an unreadable one by its stored kind.
+ */
+export function isViewerMade(channel: LineupChannel): boolean {
+  return channel.source.kind === "custom" || LineupIds.isCustom(channel.id);
+}
+
+/** How many channels the viewer made. */
+export function viewerCustomCount(lineup: Lineup): number {
+  return lineup.channels.filter((c) => LineupIds.isCustom(c.id)).length;
+}

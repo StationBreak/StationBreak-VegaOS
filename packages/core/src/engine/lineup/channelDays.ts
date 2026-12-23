@@ -608,6 +608,28 @@ export function policyRules(
   };
 }
 
+/**
+ * The epoch `n` pool of `channel` under `rules`, as a day that is not curated airs it, with its film collections: the
+ * one composition the lineup's days and the builder's preview share (the reference's `ruledDayOf`).
+ */
+export function* ruledPoolSteps(
+  ceilings: Ceilings,
+  rules: ChannelRules,
+  channel: LineupChannel,
+  snapshot: RuleSnapshot,
+  settings: SchedulerSettings,
+  n: bigint,
+): Steps<{
+  readonly pool: Pool;
+  readonly day: readonly ScheduleItem[];
+  readonly films: FilmCollections;
+}> {
+  const { rules: ruled, policy } = policyRules(ceilings, rules, channel);
+  const pool = yield* evaluatePoolSteps(ruled, snapshot, policy);
+  const day = buildEpochPool(settings, pool.items, n);
+  return { pool, day, films: groupCollectionsOf(ruled, snapshot, day) };
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Why a day is empty
 // ---------------------------------------------------------------------------------------------------------------
@@ -1033,14 +1055,14 @@ class Build {
     rules: ChannelRules,
     snapshot: RuleSnapshot,
   ): Steps<ChannelDay> {
-    const { rules: ruled, policy } = policyRules(
+    const { pool, day, films } = yield* ruledPoolSteps(
       this.ceilings,
       rules,
       s.channel,
+      snapshot,
+      s.settings,
+      s.n,
     );
-    const pool = yield* this.evaluate(ruled, s.cut, policy);
-    const day = buildEpochPool(s.settings, pool.items, s.n);
-    const films = groupCollectionsOf(ruled, snapshot, day);
     this.epochPools.set(s, day);
     const hidden = hiddenReason(pool, day, this.notChosen(rules));
     return this.dayOf(
@@ -1084,7 +1106,9 @@ class Build {
       homed = new Set(
         epoch
           .map(scheduleItemGroupId)
-          .filter((title) => day.homes?.homeOf(title)?.value === s.channel.id.value),
+          .filter(
+            (title) => day.homes?.homeOf(title)?.value === s.channel.id.value,
+          ),
       );
     } else {
       // The basis is frozen: the channel is its own home for the titles no basis channel homes and a guest on the

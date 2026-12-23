@@ -4,7 +4,15 @@ import {
   type CanonicalId,
   type RuleSnapshot,
 } from "@stationbreak/core";
-import { channelNumber, createLineup, type Lineup } from "@stationbreak/core";
+import {
+  channelNumber,
+  createLineup,
+  isViewerMade,
+  type Lineup,
+  type LineupChannel,
+  type LineupEdit,
+} from "@stationbreak/core";
+import type { StoredEdit } from "../lineup/lineupKeeper";
 import {
   LineupEdits,
   // Aliased: a name starting with `use` reads as a hook to the hooks lint rule.
@@ -62,6 +70,24 @@ export interface PlanTimings {
   readonly daysMs: number;
 }
 
+/** The account's stored lineup, the one truth for what the viewer chose (Fire's `LineupService`). */
+export interface LineupPort {
+  /** What is stored, or null when there is none to read; `revision` changes with every write. */
+  readonly read: () => Promise<{
+    readonly lineup: Lineup;
+    readonly meta: RefreshMeta;
+    readonly revision: number;
+  } | null>;
+  /** One change applied to the stored lineup at `nowMs`, and stored. */
+  readonly edit: (edit: LineupEdit, nowMs: bigint) => Promise<StoredEdit>;
+  /** Stores a plan; with `since`, "changed" and nothing written when the file was written after that revision. */
+  readonly save: (
+    lineup: Lineup,
+    meta: RefreshMeta,
+    since?: number,
+  ) => Promise<boolean | "changed">;
+}
+
 /**
  * What the screens read besides today's days. `describe` gives the title (and series name) of an item for the screen
  * only. `daysAt` builds the days for any later moment of the same lineup, so the live screen can carry on past the end
@@ -84,16 +110,25 @@ export interface LiveData {
   /** The next broadcast day's start after the moment the lineup was planned for; the channel edits need it. */
   readonly boundaryMs: bigint;
   /**
+   * Saves one change the viewer made (a switch, a number, a builder plan) to the stored lineup. Absent when nothing can be
+   * stored. The days are not rebuilt here: `replanAsync(null, ...)` when the screen closes.
+   */
+  readonly edit?: LineupPort["edit"];
+  /**
    * The same snapshot planned again at `nowMs` with `choices` applied: what the Channels screen asks for on close. The planner and the
    * days are paced (a pause between steps, as the background preparation: the picture keeps playing and keys are answered meanwhile),
    * and give the same lineup and days as `planAndBuild`. `pacing.isLive` false stops it with `StepsCancelled`, and then the saver is
    * not told. `useMyCollections` is the household switch the viewer changed there (as at setup: a finalised lineup takes it at the
    * next boundary); the later replans of this run keep it, and none given leaves the run's flag as it is. `fromNothing` says whether
    * this is Reset channels (plan from nothing); left out, no choices and no switch is a reset, and no choices with a switch is not.
+   * `choices` null plans from the stored lineup, which holds what `edit` saved, and stores the plan itself, again when the file
+   * was written meanwhile; it is a reset only with `fromNothing` true, has no `keep`, and rejects when the file cannot be read
+   * or a reset cannot be stored. A screen that calls `edit` replans with null: passing choices plans from the lineup of the
+   * run's own start.
    * With `fromNothing` true the saver is not told: the caller stores the plan with its `keep`, once the old one is forgotten.
    */
   readonly replanAsync: (
-    choices: ViewerChoices,
+    choices: ViewerChoices | null,
     nowMs: bigint,
     useMyCollections?: boolean,
     fromNothing?: boolean,
@@ -150,6 +185,10 @@ export interface PlanArgs {
   readonly libraries?: readonly string[];
   /** Told the lineup and meta of every replan, so the caller can store it. Not told of the first plan: that is the load's. */
   readonly onReplanned?: (lineup: Lineup, meta: RefreshMeta) => void;
+  /** The account's stored lineup, for edits and the plans that start from it; omitted when nothing can be stored. */
+  readonly port?: LineupPort;
+  /** Channels a plan from nothing keeps: the viewer's own, which Reset channels never deletes (Fire `LineupService.reset`). */
+  readonly keptOnReset?: readonly LineupChannel[];
   /**
    * Told every set of days this plan builds (the first, and any `daysAt` or `prepareDays` builds after it), with the lineup they
    * were built from and the moment: the caller keeps them on disk (Fire's `PersistedDays.save` after a cold build). A throw is
@@ -164,7 +203,7 @@ export interface PlanArgs {
 
 // The next broadcast-day start after `nowMs` for a first setup: the default day at the device's standard offset, by
 // the same epoch arithmetic the days use (as the agreement test does).
-function nextBoundary(
+export function nextBoundary(
   nowMs: bigint,
   offsetMinutes: number,
   server: CanonicalId = canonicalId("0".repeat(32)),
@@ -240,9 +279,11 @@ function basisOf(args: PlanArgs) {
   const current = withSetupSwitch(held, args, boundaryMs);
   // A lineup not yet finalised is chosen afresh, so the viewer's channels in it are kept like a reset's.
   const kept =
-    current === null || current.finalised
-      ? []
-      : current.channels.filter(isTheViewers);
+    current === null
+      ? (args.keptOnReset ?? [])
+      : current.finalised
+        ? []
+        : current.channels.filter(isTheViewers);
   return { current, boundaryMs, kept };
 }
 
@@ -363,6 +404,9 @@ export const daysOptions = (moveMarkerMs: bigint | null = null) => ({
   moveMarkerMs,
 });
 
+// Plans again this many times while the stored lineup keeps being written under it.
+const MAX_REPLAN_ATTEMPTS = 3;
+
 // What `planAndBuild` and `planAndBuildAsync` hand back, once the first day is built.
 function assemble(
   snapshot: RuleSnapshot,
@@ -399,12 +443,51 @@ function assemble(
       ...args,
       choices,
       nowMs: atMs,
+      keptOnReset: undefined,
       // No choices is Reset channels (from nothing), unless the switch came with them: a switch alone leaves the lineup as stored.
       stored:
         (fromNothing ?? (choices.length === 0 && household === undefined))
           ? null
           : args.stored,
     };
+  };
+  // A plan from the stored lineup, stored before it is handed back and never over a later write.
+  const replanStored = async (
+    atMs: bigint,
+    household: boolean | undefined,
+    reset: boolean,
+    pacing: Partial<StepOptions> | undefined,
+  ): Promise<Planned> => {
+    for (let attempt = 1; attempt <= MAX_REPLAN_ATTEMPTS; attempt++) {
+      const from = (await args.port?.read()) ?? null;
+      if (args.port === undefined || from === null) {
+        throw new Error("The stored lineup could not be read");
+      }
+      const planned = await planAndBuildAsync(
+        snapshot,
+        names,
+        {
+          ...replanArgs([], atMs, household, false),
+          // The stored flag governs; only a switch turned just now changes it. A plan from nothing carries it over.
+          useMyCollections:
+            household ?? (reset ? from.lineup.useMyCollections : undefined),
+          stored: reset ? null : from,
+          keptOnReset: reset
+            ? from.lineup.channels.filter(isViewerMade)
+            : undefined,
+        },
+        { budgetMs: BACKGROUND_BUDGET_MS, pause: backgroundYield, ...pacing },
+      );
+      const saved = await args.port.save(
+        planned.lineup,
+        planned.meta,
+        from.revision,
+      );
+      // A refresh that could not be stored is still shown (the edits are in the file); a reset that was not is not made.
+      if (saved === true || (saved === false && !reset)) return planned;
+      if (saved === false) break;
+    }
+    throw new Error("The plan could not be stored");
   };
   return {
     lineup,
@@ -416,7 +499,11 @@ function assemble(
     daysAt,
     prepareDays: builds.prepareDays,
     boundaryMs,
+    edit: args.port?.edit,
     replanAsync: async (choices, atMs, household, fromNothing, pacing) => {
+      if (choices === null) {
+        return replanStored(atMs, household, fromNothing === true, pacing);
+      }
       const replanned = await planAndBuildAsync(
         snapshot,
         names,
