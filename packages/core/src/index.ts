@@ -145,7 +145,7 @@ export type { ChannelHoldings } from "./builder/channelHoldings";
 export { TIER_NUMBERS, keepsKidCeilings, tierOfNumber } from "./builder/familyTier";
 export type { FamilyTier } from "./builder/familyTier";
 export { allowsCeiling, ceilingFor, ratingCeilings, ratingTier } from "./builder/draftChoices";
-export { canReshuffle, draftProblem, draftProblems, hasPool, keepsReplaceable, tierNormalised, withTier } from "./builder/draftProblems";
+export { canReshuffle, draftProblem, draftProblems, hasPool, keepsReplaceable, withTier } from "./builder/draftProblems";
 export type { DraftProblem } from "./builder/draftProblems";
 export { draftToRules } from "./builder/draftRules";
 export type { RulesTarget } from "./builder/draftRules";

@@ -23,7 +23,11 @@ import {
   type Timing,
 } from "../rules/types";
 import { STUDIO_FOLD_2_GATE } from "../rules/studioFold2Gate";
-import { RULES_LIMITS, type OrderingMode } from "../rules/vocabulary";
+import {
+  RULES_LIMITS,
+  RULES_VOCABULARY,
+  type OrderingMode,
+} from "../rules/vocabulary";
 import {
   keepsOrder,
   keepsUncapped,
@@ -50,7 +54,7 @@ export type RulesTarget =
   | { readonly kind: "edit"; readonly previous: ChannelRules };
 
 const EPOCH_HOURS = 24;
-const FORMAT_3 = 3;
+const FORMAT_3 = RULES_VOCABULARY.VERSION_3;
 const NEWEST = RULES_LIMITS.SUPPORTED_FORMAT_VERSION;
 const NO_EXTRAS: JsonObject = new Map();
 

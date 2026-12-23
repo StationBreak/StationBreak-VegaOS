@@ -264,4 +264,40 @@ describe("draftToRules", () => {
       name: "Studio A",
     });
   });
+
+  const curated = read({
+    formatVersion: 3,
+    sources: western,
+    exclusions: [{ type: "studio", name: "Studio B" }],
+    ordering: { mode: "curated", repeatGapMinutes: 240, pairUpToMinutes: 60 },
+  });
+
+  it("keeps the curated tunables and a left-out studio with their mode", () => {
+    const rules = draftToRules(from(curated), 60, edit(curated));
+    // A studio feature is written at 4 once that gate has passed.
+    expect(text(rules)).toEqual(text({ ...curated, formatVersion: 4 }));
+  });
+
+  it("lowers a version 3 carry once nothing in it needs 3", () => {
+    const own = draftToRules({ ...from(curated), order: "shuffle" }, 60, {
+      kind: "edit",
+      previous: curated,
+    });
+    expect(own.ordering).toMatchObject({
+      mode: "shuffle",
+      repeatGapMinutes: null,
+      pairUpToMinutes: null,
+    });
+    const plain = read({
+      formatVersion: 3,
+      sources: western,
+      ordering: { mode: "curated" },
+    });
+    const lowered = draftToRules(
+      { ...from(plain), order: "shuffle" },
+      60,
+      edit(plain),
+    );
+    expect(lowered.formatVersion).toBe(2);
+  });
 });
