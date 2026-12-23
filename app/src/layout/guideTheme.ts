@@ -139,7 +139,7 @@ export function withAlpha(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${clamped})`;
 }
 
-/** The key the choice is kept under (plain, no secret; pinned in `noCustomChannels.test.ts`). */
+/** The key the choice is kept under (plain, no secret; pinned in `storagePins.test.ts`). */
 export const GUIDE_THEME_KEY = "stationbreak.guidetheme.v1";
 
 /** The viewer's theme, kept in the plain key-value store (a preference, no secret, never tied to a session). */

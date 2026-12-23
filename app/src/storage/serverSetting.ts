@@ -16,7 +16,7 @@ import type { KeyValueStore } from "./deviceStore";
 // that does not read back as an address is no address (fail closed to the empty field). The decode is strict and rejects extra
 // keys, so a downgrade to a build that wrote a different shape drops the saved address: acceptable for a convenience field.
 
-/** The key the server address is kept under: plain, no secret. The literal is pinned in `noStorage.test.ts` and `noCustomChannels.test.ts`. */
+/** The key the server address is kept under: plain, no secret. The literal is pinned in `noStorage.test.ts` and `storagePins.test.ts`. */
 export const SERVER_SETTING_KEY = "stationbreak.server.v1";
 const VERSION = 1;
 
