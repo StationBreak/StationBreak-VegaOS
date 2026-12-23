@@ -4893,6 +4893,16 @@ describe("LiveScreen", () => {
       expect(pending[1].offsetMs).toBe(0);
     });
 
+    it("with 30 min or less left and no stream from the server: the retry, the slate, then the next show (#408)", async () => {
+      const { pending } = open(40);
+      const none = { kind: "none", reason: "noStream" } as never;
+      await act(async () => pending[0].answer(none));
+      await act(async () => pending[1].answer(none));
+      await wait(SLATE_HOLD_MS);
+      expect(pending.map((p) => p.id)).toEqual(["a", "a", "b"]);
+      expect(pending[2].offsetMs).toBe(0);
+    });
+
     it("the drift then carries on: the show after is asked when the sitting's block ends, not the clock's", async () => {
       const { pending } = open(40, [
         [0, 60, "a", 0],
