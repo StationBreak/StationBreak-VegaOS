@@ -277,6 +277,8 @@ export const SignInScreen = ({
     if (busy || !available.password) return;
     onNoticeDone?.();
     if (username.trim() === "") {
+      // What a Quick Connect ended with goes too: this is the one thing to say now (Fire `InvalidInput`).
+      stopQuickConnect();
       setProblem({
         ...blankCopy(SIGNIN_TEXT.blankUsername),
         retypePassword: true,

@@ -17,6 +17,7 @@ import type {
   SignInOutcome,
 } from "../session";
 import { QUICK_CONNECT_OFF } from "../session/sessionService";
+import { QUICK_CONNECT_TEXT } from "../setup/setupText";
 import { copyFor } from "../setup/errorCopy";
 import { FIT_CASES, flatStyle, marginsAt, withFit } from "../layout/testing";
 import type { ConnectedServer } from "../setup/ServerScreen";
@@ -566,6 +567,36 @@ describe("the sign-in step", () => {
       expect(preferred(tree)).toEqual(["Edit address"]);
       typeInto(tree, "Username", "t");
       expect(buttons(tree)).not.toContain("Edit address");
+      act(() => tree.unmount());
+    });
+
+    it("a Quick Connect that timed out leaves the focus on Password, with Edit address offered", () => {
+      const q = quick();
+      const tree = mount(element({ onQuickConnect: q.onQuickConnect }));
+      press(tree, "Quick Connect");
+      q.emit({
+        kind: "Ended",
+        message: "x",
+        error: { kind: "Timeout", causes: [] },
+        needsCleartextConfirmation: false,
+      });
+      expect(preferred(tree)).toEqual(["Password"]);
+      expect(buttons(tree)).toContain("Edit address");
+      act(() => tree.unmount());
+    });
+
+    it("a blank username clears what a Quick Connect ended with", async () => {
+      const q = quick();
+      const tree = mount(element({ onQuickConnect: q.onQuickConnect }));
+      press(tree, "Quick Connect");
+      q.emit({
+        kind: "Ended",
+        message: QUICK_CONNECT_TEXT.expired,
+        needsCleartextConfirmation: false,
+      });
+      await signIn(tree);
+      expect(drawn(tree)).not.toContain(QUICK_CONNECT_TEXT.expired);
+      expect(drawn(tree)).toContain("Type your username, then choose Sign in.");
       act(() => tree.unmount());
     });
 
