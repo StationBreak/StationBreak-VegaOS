@@ -193,7 +193,7 @@ function Holds(props: {
 
 export function ChannelPropertiesSheet(props: {
   readonly screen: ChannelsScreen;
-  /** The lineup the screen opened over, the one today's days were planned from. */
+  /** The lineup the screen opened over. It can be newer than the one today's days were planned from, until the replan lands. */
   readonly planned: Lineup;
   /** Why the last change did nothing or was not saved: the screen's own lines, which the sheet's scrim would hide. */
   readonly notes: readonly (string | null | undefined)[];
