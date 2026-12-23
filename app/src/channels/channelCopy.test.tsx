@@ -30,6 +30,7 @@ import type { ChannelLibrary } from "./channelSources";
 import type { LineupResult } from "../data/lineupSource";
 import {
   copyPlan,
+  copySummary,
   copyRandom,
   copyRefusalText,
   draftCopy,
@@ -236,6 +237,21 @@ describe("Copy to customise", () => {
       newId: "ab".repeat(16),
       seed: BigInt.asIntN(64, BigInt(`0x${"ab".repeat(8)}`)),
     });
+  });
+});
+
+describe("copySummary", () => {
+  const copied = draftCopy(LINEUP, ID, { newId: "a".repeat(32), seed: 5n })!;
+
+  it("names the sources, the order and the family tier, as Fire does", () => {
+    const draft = {
+      ...copied.draft,
+      sources: [{ kind: "genre" as const, key: "Western", label: "Western" }],
+      order: "rotation" as const,
+      tier: "tots" as const,
+    };
+    expect(copySummary(draft)).toBe("From Western. Rotation, Tots channel");
+    expect(copySummary({ ...draft, tier: null, sources: [] })).toBe("Rotation");
   });
 });
 

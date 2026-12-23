@@ -18,6 +18,8 @@ export function CopyChannelScreen(props: {
   readonly problem: string | null;
   readonly onSave: (name: string) => void;
   readonly onBack: () => void;
+  /** What is being copied, under the button (`copySummary`). */
+  readonly summary: string;
 }): React.JSX.Element {
   const { onBack } = props;
   const insets = useSafeInsets();
@@ -58,6 +60,7 @@ export function CopyChannelScreen(props: {
           preferred
           onPress={() => props.onSave(name)}
         />
+        <Text style={styles.text}>{props.summary}</Text>
       </View>
     </View>
   );

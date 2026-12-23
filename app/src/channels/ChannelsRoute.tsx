@@ -41,6 +41,7 @@ import { ChannelsScreen } from "./ChannelsScreen";
 import {
   copyPlan,
   copyRandom,
+  copySummary,
   draftCopy,
   type ChannelCopy,
 } from "./channelCopy";
@@ -391,7 +392,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         .then(([random]) => {
           if (wanted !== wantedCopy.current) return;
           const lineup = saved.get(run) ?? run.lineup;
-          const copy = draftCopy(lineup, channelId(id), random);
+          const copy = draftCopy(lineup, channelId(id), random, run.library);
           if (copy === null) throw new Error("The channel cannot be copied");
           setCopyProblem(null);
           setCopying(copy);
@@ -637,6 +638,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         <CopyChannelScreen
           name={copying.draft.name}
           number={copying.draft.number}
+          summary={copySummary(copying.draft)}
           problem={copyProblem}
           onSave={onSaveCopy}
           onBack={onLeaveCopy}

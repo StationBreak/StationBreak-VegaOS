@@ -18,6 +18,7 @@ import {
   type Lineup,
 } from "@stationbreak/core";
 import { PRO_ENTITLED } from "../kids/proGate";
+import { ORDER_NAMES } from "./channelSheetText";
 import type { ChannelLibrary } from "./channelSources";
 
 /** What the edit and name steps say while a change is stored. */
@@ -38,9 +39,16 @@ export function draftEdit(
     seed: 0n,
     labelOf: (source) => source.key,
   });
-  if (opened.kind !== "opened") return null;
-  if (library === undefined) return opened.draft;
-  const { sources, leaveOut } = opened.draft;
+  return opened.kind === "opened" ? namedDraft(opened.draft, library) : null;
+}
+
+/** `draft` with its sources named by `library`, where there is one; a source it does not list keeps its key. */
+export function namedDraft(
+  draft: ChannelDraft,
+  library?: ChannelLibrary,
+): ChannelDraft {
+  if (library === undefined) return draft;
+  const { sources, leaveOut } = draft;
   const names = sourceLabelsOf(
     library.snapshot,
     library.collectionNames,
@@ -50,7 +58,7 @@ export function draftEdit(
   const named = (list: readonly DraftSource[]) =>
     list.map((s) => ({ ...s, label: names.get(s) ?? s.key }));
   return {
-    ...opened.draft,
+    ...draft,
     sources: named(sources),
     leaveOut: named(leaveOut),
   };
@@ -106,4 +114,11 @@ export function createPlan(
     newId,
     pro: PRO_ENTITLED,
   });
+}
+
+/** The play order's name; a draft with no order of the builder's own names the one it keeps. */
+export function orderName(draft: ChannelDraft): string {
+  if (draft.order !== null) return ORDER_NAMES[draft.order];
+  const kept = draft.kept.find((item) => item.kind === "order");
+  return ORDER_NAMES[kept?.kind === "order" ? kept.mode : "shuffle"];
 }

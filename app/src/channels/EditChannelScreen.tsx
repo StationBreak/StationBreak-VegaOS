@@ -23,8 +23,7 @@ import { addBackListener } from "../stan/openingGate";
 import type { GuideColors } from "../layout/guideTheme";
 import { useScreenPadding } from "../layout/ScreenFitContext";
 import { useThemedStyles } from "../layout/useThemedStyles";
-import { SAVING } from "./channelEdit";
-import { ORDER_NAMES } from "./channelSheetText";
+import { orderName, SAVING } from "./channelEdit";
 import { sourcesText, type ChannelLibrary } from "./channelSources";
 import { SourcesScreen } from "./SourcesScreen";
 import { NarrowScreen } from "./NarrowScreen";
@@ -71,12 +70,6 @@ const editable = (d: ChannelDraft) =>
   ]);
 const changed = (a: ChannelDraft, b: ChannelDraft) =>
   editable(a) !== editable(b);
-
-const orderName = (draft: ChannelDraft): string => {
-  if (draft.order !== null) return ORDER_NAMES[draft.order];
-  const kept = draft.kept.find((item) => item.kind === "order");
-  return ORDER_NAMES[kept?.kind === "order" ? kept.mode : "shuffle"];
-};
 
 export function EditChannelScreen(props: {
   /** The channel as stored. */
