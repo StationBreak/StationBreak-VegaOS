@@ -954,8 +954,10 @@ export class PlayerController<P extends PlayerLike> {
       }, stallMs);
     };
     // Fire's resume timer: a stall that began while paused sends no new `waiting` when play() is called again, so `resume` arms it.
-    // A seek still out when Play comes is timed again (the pause stopped its timer).
-    this.armResumeStall = () => armStall(this.seeksOut > 0);
+    // A seek still out keeps its own timer, which ran through the pause.
+    this.armResumeStall = () => {
+      if (this.seeksOut === 0) armStall();
+    };
     // A `waiting` with no picture since: during or before a seek it is not sent again when the seek lands.
     let waited = false;
     // A seek that has landed short of data and is still out.
@@ -1004,9 +1006,12 @@ export class PlayerController<P extends PlayerLike> {
     });
     onAny("ended", stopStallTimer);
     onAny("pause", () => {
-      stopStallTimer();
+      // Fire `watchEnd`: a pause ends the stall's and the resume's timers, not a seek's. A seek with no data yet stays out
+      // and timed, so a paused one that never gets any times out and is held.
+      if (this.seeksOut === 0) return stopStallTimer();
       // A paused element sends no `playing`: a held seek has its frame, so it lands here.
-      if (!held || this.seeksOut === 0 || stale()) return;
+      if (!held || stale()) return;
+      stopStallTimer();
       held = false;
       this.seeksOut = 0;
       this.deps.onSeeked?.();

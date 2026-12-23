@@ -2135,6 +2135,31 @@ describe("the first tune of the process waits longer for its first picture (Fire
     await t.controller.stop();
   });
 
+  // Fire: the seek's 20 s timer runs through Pause and Play, from the seek.
+  it.each([
+    ["paused", false],
+    ["paused and played on", true],
+  ])(
+    "a seek with no data yet, %s, times out from the seek (#821)",
+    async (_, on) => {
+      const t = setup({ playTimeoutMs: 20_000 });
+      t.controller.start(t.target());
+      await tick(1_000);
+      t.players[0].emit("playing");
+      t.controller.seek(30_000);
+      Object.assign(t.players[0], { seeking: true });
+      await tick(10_000);
+      t.controller.pause();
+      t.players[0].emit("pause");
+      if (on) t.controller.resume();
+      await tick(9_900);
+      expect(t.errors).toEqual([]);
+      await tick(200);
+      expect(t.errors).toEqual(["timeout"]);
+      await t.controller.stop();
+    },
+  );
+
   it("a seek before the landing check is judged ends that check: it is not a missed landing", async () => {
     const t = setup();
     t.controller.start(t.target(60_000));
