@@ -90,5 +90,5 @@ export function narrowText(f: DraftFilters): string {
     ...(f.only === null ? [] : [onlyText(f)]),
     ...(f.maxRating === null ? [] : [`up to ${f.maxRating}`]),
   ];
-  return parts.length === 0 ? "Everything" : parts.join(", ");
+  return parts.join(", ");
 }

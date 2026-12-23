@@ -218,7 +218,7 @@ describe("the edit sheet", () => {
         />,
       );
     });
-    press("Only include: Everything");
+    press("Only include");
     const narrow = tree!.root.findByType(NarrowScreen);
     const filters = { ...DRAFT.filters, yearFrom: 1980, yearTo: 1989 };
     act(() => narrow.props.onChange(filters));
@@ -228,7 +228,7 @@ describe("the edit sheet", () => {
     act(() => void mockBack!());
     expect(labels()).toContain("Keep editing");
     press("Keep editing");
-    press("Leave out: Nothing");
+    press("Leave out");
     const page = tree!.root.findByType(SourcesScreen);
     act(() => page.props.onChange([UNCAPPED.sources[0]]));
     act(() => page.props.onDone());
@@ -272,7 +272,7 @@ describe("the edit sheet", () => {
         />,
       );
     });
-    press("Leave out: Nothing");
+    press("Leave out");
     const page = tree!.root.findByType(SourcesScreen);
     act(() => page.props.onChange([UNCAPPED.sources[0]]));
     act(() => page.props.onDone());

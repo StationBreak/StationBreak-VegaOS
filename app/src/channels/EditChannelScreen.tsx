@@ -52,6 +52,10 @@ function capsTurned(
     : { ...both, [knob]: (both[knob] % 10) + 1 };
 }
 
+// A row is bare when it has nothing to list, as Fire's: the rules may still narrow by what it cannot show.
+const summed = (row: string, what: string) =>
+  what === "" ? row : `${row}: ${what}`;
+
 type Page = "sources" | "leaveOut" | "narrow";
 
 // What the sheet can change, compared by value (Fire's `draft != opened`).
@@ -191,13 +195,13 @@ export function EditChannelScreen(props: {
                     onPress={() => open("sources")}
                   />
                   <SetupButton
-                    label={`Only include: ${narrowText(draft.filters)}`}
+                    label={summed("Only include", narrowText(draft.filters))}
                     preferred={from === "narrow"}
                     logAs="only-include"
                     onPress={() => open("narrow")}
                   />
                   <SetupButton
-                    label={`Leave out: ${sourcesText(draft.leaveOut) || "Nothing"}`}
+                    label={summed("Leave out", sourcesText(draft.leaveOut))}
                     preferred={from === "leaveOut"}
                     logAs="leave-out"
                     onPress={() => open("leaveOut")}
