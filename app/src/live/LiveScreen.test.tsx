@@ -6611,6 +6611,8 @@ describe("LiveScreen", () => {
       expect(controller().pause).toHaveBeenCalledTimes(pauses + 1);
       expect(s.unpaused).not.toHaveBeenCalled();
       expect(s.seeked).toHaveBeenCalledTimes(1);
+      // Told again: the visit may have opened only with this picture, and it opens unpaused.
+      expect(s.paused).toHaveBeenLastCalledWith(s.seeked.mock.calls[0][0]);
     });
 
     it("a pause pressed while the seek is still loading holds its picture too", async () => {
@@ -6647,6 +6649,19 @@ describe("LiveScreen", () => {
       // Once: a later seeked is not another landing.
       act(() => controller().deps.onSeeked());
       expect(s.seeked).toHaveBeenCalledTimes(1);
+    });
+
+    it("a fallback after a seek in place starts where the viewer now is (#486)", async () => {
+      const { pending } = await playing();
+      controller().seek.mockReturnValue(true);
+      press("rewind");
+      act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      act(() => controller().deps.onSeeked());
+      await act(async () => controller().deps.onError("player"));
+      expect(pending).toHaveLength(2);
+      expect(pending[1].offsetMs).toBe(controller().seek.mock.calls[0][0]);
     });
 
     it("a paused picture stepped back in place stays paused (#486)", async () => {

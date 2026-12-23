@@ -535,8 +535,8 @@ export function LiveScreen(props: LiveScreenProps) {
     latest.current.days = days;
   }, [days]);
   const tuneToken = useRef(0);
-  // A seek the transport made that has not landed yet: where it was aimed. Reported to the reporter when the new picture
-  // plays (#87).
+  // A seek the transport made that has not landed yet: where it was aimed. Reported to the reporter when it lands: the
+  // player's `seeked`, or a new player's picture (#87).
   const pendingSeek = useRef<number | null>(null);
   // A seek in place changes no status: this draws the strip again when it lands, so its spinner goes.
   const [, setSeeksLanded] = useState(0);
@@ -795,8 +795,7 @@ export function LiveScreen(props: LiveScreenProps) {
           reporting.current?.playing(controller.current?.positionMs() ?? null);
         }
         // The picture of a seek is up (the new player's, not the old one still current while the describe is in flight):
-        // a pause is over, as the new player plays whatever the transport believes, and watched time runs on from the
-        // landing.
+        // watched time runs on from the landing.
         const seek = pendingSeek.current;
         if (seek !== null && playerToken.current === tuneToken.current) {
           pendingSeek.current = null;
