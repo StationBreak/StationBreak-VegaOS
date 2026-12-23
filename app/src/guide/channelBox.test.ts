@@ -60,10 +60,10 @@ describe("tagLineOf", () => {
 describe("channelTagsOf", () => {
   it("leads a kids channel with its ceiling, then the kind", () => {
     expect(channelTagsOf(starter({ kid: true, ceiling: "PG" }))).toEqual([
-      "KIDS · UP TO PG",
+      "TOTS · UP TO PG",
       "BUILT-IN",
     ]);
-    expect(channelTagsOf(starter({ kid: true }))).toEqual(["KIDS", "BUILT-IN"]);
+    expect(channelTagsOf(starter({ kid: true }))).toEqual(["TOTS", "BUILT-IN"]);
   });
 
   it("names the kind of a grown-up channel only", () => {
@@ -190,7 +190,13 @@ describe("channelIdentityOf", () => {
 
   it("tags the kid channels by key, the retired three included, and not an adult one", () => {
     const customOf = (key: string, number: number) => ({
-      ...channel({ kind: "custom" } as LineupChannel["source"], number),
+      ...channel(
+        {
+          kind: "custom",
+          rules: { maxRating: null },
+        } as LineupChannel["source"],
+        number,
+      ),
       id: { idKind: "ChannelId", value: `starter:${key}` },
     });
     for (const [key, number] of [
@@ -232,9 +238,64 @@ describe("channelIdentityOf", () => {
     ).toBeNull();
     expect(
       channelIdentityOf(
-        channel({ kind: "custom" } as LineupChannel["source"], 900),
+        channel(
+          {
+            kind: "custom",
+            rules: { maxRating: "R" },
+          } as LineupChannel["source"],
+          900,
+        ),
         StarterCatalog,
       ),
-    ).toEqual({ kind: "custom", kid: false, ceiling: null, personality: null });
+    ).toEqual({ kind: "custom", kid: false, ceiling: "R", personality: null });
+  });
+
+  it("gives a viewer's own channel in a kids band the ceiling it airs under", () => {
+    const identity = channelIdentityOf(
+      channel(
+        {
+          kind: "custom",
+          rules: { maxRating: "R" },
+        } as LineupChannel["source"],
+        5,
+      ),
+      StarterCatalog,
+    )!;
+    expect(channelTagsOf(identity)).toEqual(["TOTS · UP TO PG", "CUSTOM"]);
+  });
+
+  // Both differ from the recipe's own `maxRating`, so the recipe's alone would be wrong.
+  it("gives an edited starter its own ceiling, and one moved into a kids band PG", () => {
+    const recipe = StarterCatalog.recipes.find(
+      (r) =>
+        r.band !== "kids" &&
+        r.number >= 100 &&
+        r.maxRating !== "R" &&
+        r.maxRating !== "PG",
+    )!;
+    const starter = (edited: boolean, number: number) =>
+      channelIdentityOf(
+        channel(
+          {
+            kind: "starter",
+            recipeKey: recipe.key,
+            edited,
+            rules: { maxRating: "R" },
+          } as LineupChannel["source"],
+          number,
+        ),
+        StarterCatalog,
+      )?.ceiling;
+    expect(starter(true, recipe.number)).toBe("R");
+    expect(starter(false, 40)).toBe("PG");
+  });
+
+  it("gives a retired leftovers key moved into the Family band PG", () => {
+    expect(
+      channelIdentityOf(
+        channel({ kind: "leftovers", recipeKey: "gone", maxRating: "R" }, 40),
+        StarterCatalog,
+      )?.ceiling,
+    ).toBe("PG");
   });
 });

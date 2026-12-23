@@ -36,7 +36,13 @@ const base = dayOf(1, [
 ]);
 // The fixture's channel has no source; the guide reads one for the channel box.
 const DAYS = [
-  { ...base, channel: { ...base.channel, source: { kind: "custom" } } },
+  {
+    ...base,
+    channel: {
+      ...base.channel,
+      source: { kind: "custom", rules: { maxRating: null } },
+    },
+  },
 ] as unknown as React.ComponentProps<typeof Guide>["days"];
 const DAY_END = DAY_START + 1440 * MIN;
 const at = (h: number, m: number) =>
@@ -210,7 +216,13 @@ describe("the guide's ask for the next day across midnight (the day ends at 06:0
       [1300, 1440, "c", 0],
     ]);
     const days = [
-      { ...early, channel: { ...early.channel, source: { kind: "custom" } } },
+      {
+        ...early,
+        channel: {
+          ...early.channel,
+          source: { kind: "custom", rules: { maxRating: null } },
+        },
+      },
     ] as unknown as React.ComponentProps<typeof Guide>["days"];
     expect(mount(at(0, 10), { days })).toHaveBeenCalledTimes(1);
     const ask = mount(at(23, 50), { days });

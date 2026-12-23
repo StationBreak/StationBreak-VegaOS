@@ -89,7 +89,10 @@ function mount(
     const base = dayOf(i + 1, items);
     return {
       ...base,
-      channel: { ...base.channel, source: { kind: "custom" } },
+      channel: {
+        ...base.channel,
+        source: { kind: "custom", rules: { maxRating: null } },
+      },
     };
   }) as unknown as React.ComponentProps<typeof Guide>["days"];
   let tree!: ReactTestRenderer;

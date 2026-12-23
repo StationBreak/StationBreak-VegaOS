@@ -26,7 +26,13 @@ const base = dayOf(1, [
   [60, 120, "b", 0],
 ]);
 const DAYS = [
-  { ...base, channel: { ...base.channel, source: { kind: "custom" } } },
+  {
+    ...base,
+    channel: {
+      ...base.channel,
+      source: { kind: "custom", rules: { maxRating: null } },
+    },
+  },
 ] as unknown as React.ComponentProps<typeof Guide>["days"];
 
 function mount(
@@ -85,7 +91,13 @@ const SLATE_DAYS = (() => {
     [60, 120, "b", 0],
   ]);
   return [
-    { ...day, channel: { ...day.channel, source: { kind: "custom" } } },
+    {
+      ...day,
+      channel: {
+        ...day.channel,
+        source: { kind: "custom", rules: { maxRating: null } },
+      },
+    },
   ] as unknown as React.ComponentProps<typeof Guide>["days"];
 })();
 

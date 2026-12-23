@@ -41,7 +41,13 @@ const base = dayOf(1, [
   [FROM + 180, FROM + 360, "b", 0],
 ]);
 const DAYS = [
-  { ...base, channel: { ...base.channel, source: { kind: "custom" } } },
+  {
+    ...base,
+    channel: {
+      ...base.channel,
+      source: { kind: "custom", rules: { maxRating: null } },
+    },
+  },
 ] as unknown as React.ComponentProps<typeof Guide>["days"];
 
 const guide = (nowMs: number) => (

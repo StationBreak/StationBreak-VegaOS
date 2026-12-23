@@ -59,13 +59,17 @@ describe("Guide channel marks", () => {
   });
 
   it("draws initials, not an image, for a custom channel", () => {
-    const tree = mount(withSource({ kind: "custom" }));
+    const tree = mount(
+      withSource({ kind: "custom", rules: { maxRating: null } }),
+    );
     expect(tree.root.findAllByType(Image)).toHaveLength(0);
   });
 
   it("gives a three or four digit number room in its box, at the reference's 22 px", () => {
     for (const number of [504, 900, 1000]) {
-      const tree = mount(withSource({ kind: "custom" }, number));
+      const tree = mount(
+        withSource({ kind: "custom", rules: { maxRating: null } }, number),
+      );
       const text = tree.root
         .findAllByType(ReactNative.Text)
         .find((t) => t.props.children === number);

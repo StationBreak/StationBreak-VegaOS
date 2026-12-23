@@ -38,7 +38,10 @@ function mount(cells = 6, currentChannel?: number, channels = 1) {
     );
     return {
       ...base,
-      channel: { ...base.channel, source: { kind: "custom" } },
+      channel: {
+        ...base.channel,
+        source: { kind: "custom", rules: { maxRating: null } },
+      },
     };
   }) as unknown as React.ComponentProps<typeof Guide>["days"];
   let tree!: ReactTestRenderer;

@@ -121,7 +121,10 @@ describe("Guide channel box identity", () => {
   });
 
   it("falls back to the channel's initials in the large box when it has no mark", () => {
-    const box = onChannel({ kind: "custom" }).root.find(
+    const box = onChannel({
+      kind: "custom",
+      rules: { maxRating: null },
+    }).root.find(
       (n) =>
         n.props.testID === "channel-identity" && n.type === ReactNative.View,
     );
@@ -139,7 +142,7 @@ describe("Guide channel box identity", () => {
   it("draws the channel's tags through TagRow", () => {
     const row = onChannel().root.findByType(TagRow);
     expect(row.props.tags).toEqual([
-      { kind: "plain", text: expect.stringMatching(/^KIDS/) },
+      { kind: "plain", text: expect.stringMatching(/^TOTS/) },
       { kind: "plain", text: "BUILT-IN" },
     ]);
     // Fire's `keyCapStroke`, not the secondary text colour.

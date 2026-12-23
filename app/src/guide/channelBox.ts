@@ -1,4 +1,4 @@
-import { isKidChannel } from "@stationbreak/core";
+import { ChannelCeilings, isKidChannel } from "@stationbreak/core";
 import type { LineupChannel, StarterCatalogView } from "@stationbreak/core";
 import {
   formatClock,
@@ -31,22 +31,23 @@ export function channelIdentityOf(
   catalog: StarterCatalogView,
 ): ChannelIdentity | null {
   const source = channel.source;
+  // What it airs under, for every kind (Fire `ChannelIdentity.ceiling`).
+  const ceiling = () => ChannelCeilings.of(channel, catalog);
   switch (source.kind) {
     case "starter": {
       const recipe = catalog.recipes.find((r) => r.key === source.recipeKey);
       return {
         kind: "starter",
         kid: isKidChannel(channel),
-        ceiling: recipe?.maxRating ?? null,
+        ceiling: ceiling(),
         personality: recipe?.personality ?? null,
       };
     }
     case "leftovers": {
-      const recipe = catalog.leftovers.find((r) => r.key === source.recipeKey);
       return {
         kind: "leftovers",
         kid: isKidChannel(channel),
-        ceiling: recipe?.maxRating ?? source.maxRating,
+        ceiling: ceiling(),
         personality: null,
       };
     }
@@ -54,7 +55,7 @@ export function channelIdentityOf(
       return {
         kind: "custom",
         kid: isKidChannel(channel),
-        ceiling: null,
+        ceiling: ceiling(),
         personality: null,
       };
     default:
@@ -88,14 +89,14 @@ export function tagLineOf(identity: ChannelIdentity): TagLine | null {
 }
 
 /**
- * The tags, upper-case: "KIDS · UP TO <ceiling>" (or "KIDS" with no ceiling) for a kids channel, then the kind:
+ * The tags, upper-case: "TOTS · UP TO <ceiling>" (or "TOTS" with no ceiling) for a kids channel, then the kind:
  * "BUILT-IN", "CUSTOM" or "LEFTOVERS".
  */
 export function channelTagsOf(identity: ChannelIdentity): string[] {
   const tags: string[] = [];
   if (identity.kid) {
     tags.push(
-      identity.ceiling === null ? "Kids" : `Kids · up to ${identity.ceiling}`,
+      identity.ceiling === null ? "Tots" : `Tots · up to ${identity.ceiling}`,
     );
   }
   switch (identity.kind) {

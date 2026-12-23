@@ -31,7 +31,10 @@ const C = GUIDE_COLORS.dark;
 const s = scaleFor(ReactNative.Dimensions.get("window").width);
 // Numbers either side of the band edges: Tots, Tots, Kids, Adults.
 const DAYS = [1, 2, 40, 200].map((n) =>
-  dayOf(n, [[0, 60, `p${n}`, 0]], null, { kind: "custom" }),
+  dayOf(n, [[0, 60, `p${n}`, 0]], null, {
+    kind: "custom",
+    rules: { maxRating: null },
+  }),
 );
 
 const guide = (currentChannel: number | null, days = DAYS) => (
@@ -195,7 +198,10 @@ describe("the guide's channel column", () => {
 
   it("gives the first visible row no divider when the row scrolled off above it is in another band", () => {
     const days = [1, 40, 41, 42, 43, 44, 200].map((n) =>
-      dayOf(n, [[0, 60, `p${n}`, 0]], null, { kind: "custom" }),
+      dayOf(n, [[0, 60, `p${n}`, 0]], null, {
+        kind: "custom",
+        rules: { maxRating: null },
+      }),
     );
     const tree = mount(null, days);
     for (let i = 0; i < 5; i++) press("down");
@@ -217,7 +223,10 @@ describe("the guide's channel column", () => {
 
   it("keeps a four digit number clear of the playing bar", () => {
     const tree = mount(1000, [
-      dayOf(1000, [[0, 60, "a", 0]], null, { kind: "custom" }),
+      dayOf(1000, [[0, 60, "a", 0]], null, {
+        kind: "custom",
+        rules: { maxRating: null },
+      }),
     ]);
     const bar = part(tree, 1000, "guide-tile-playing")!;
     const box = numberStyle(tree, 1000);
