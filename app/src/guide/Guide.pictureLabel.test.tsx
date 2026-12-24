@@ -114,13 +114,13 @@ it("leaves the label off while a page over the guide covers it", () => {
 });
 
 it("draws the live screen's lead with Fire's colon", () => {
-  const words = (tree: ReactTestRenderer) =>
-    tree.root
-      .findAll((n) => (n.type as unknown) === "Text")
-      .flatMap((n) => [n.props.children].flat())
-      .filter((c) => typeof c === "string")
-      .join("");
+  const words = (node: unknown): string =>
+    typeof node === "string"
+      ? node
+      : Array.isArray(node)
+        ? node.map(words).join("")
+        : words((node as { children?: unknown } | null)?.children ?? []);
   const later = mount({ lead: "Up next", title: "A later show" });
-  expect(words(later)).toContain("Up next: ");
-  expect(words(later)).toContain("A later show");
+  expect(words(later.toJSON())).toContain("Up next: ");
+  expect(words(later.toJSON())).toContain("A later show");
 });
