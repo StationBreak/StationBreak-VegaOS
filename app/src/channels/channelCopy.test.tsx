@@ -68,6 +68,7 @@ let mockList: {
   onWatch: (id: string) => void;
   ctx: ChannelsContext;
   focus: string | null;
+  library?: unknown;
 } | null = null;
 jest.mock("./ChannelsScreen", () => ({
   ChannelsScreen: (props: typeof mockList) => {
@@ -529,6 +530,8 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
         />,
       );
     });
+    // The list's About sheet names sources from it too.
+    expect(mockList!.library).toBe(LIBRARY);
     await act(async () => mockList!.onEdit(id));
     expect(mockSheet!.library).toBe(LIBRARY);
     const nameOf = () =>

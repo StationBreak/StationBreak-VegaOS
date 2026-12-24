@@ -431,6 +431,7 @@ describe("the sheet opened from the guide", () => {
   it.each([
     ["{}", false],
     ['{"kind":"custom"}', true],
+    ["not json", false],
   ])(
     "says %s cannot be read, not that it is the leftovers",
     async (rawJson, newer) => {
@@ -471,6 +472,33 @@ describe("the sheet opened from the guide", () => {
       act(() => tree.unmount());
     },
   );
+
+  it("is handed the library that names its sources", async () => {
+    const library = {} as never;
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(
+        withFit(
+          <ChannelsScreen
+            ctx={CTX}
+            choices={[]}
+            about={openChannels(CTX, []).rows[0].id}
+            library={library}
+            onSave={jest.fn()}
+            onReset={jest.fn()}
+            onHousehold={jest.fn()}
+            onWatch={jest.fn()}
+            onClose={jest.fn()}
+          />,
+          null,
+        ),
+      );
+    });
+    expect(tree.root.findByType(ChannelPropertiesSheet).props.library).toBe(
+      library,
+    );
+    act(() => tree.unmount());
+  });
 
   it("is handed the days and names for What it holds", async () => {
     const id = RUN.days.find((d) => d.hidden === null && d.pool.length > 0)!
