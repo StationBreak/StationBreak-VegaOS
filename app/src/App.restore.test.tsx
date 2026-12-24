@@ -2048,6 +2048,16 @@ describe("App launch", () => {
         };
         const settle = () => act(async () => undefined);
 
+        it("a session that ends while watching opens sign-in through the launch check, as on Fire (#834)", async () => {
+          const tree = await live();
+          await act(async () => {
+            mockHolder.current.clear();
+          });
+          expect(texts(tree)).toContain("sign-in screen");
+          expect(mockSignInRenders.props.start).toBe("launch");
+          act(() => tree.unmount());
+        });
+
         it("a told server leaves at once: one abandon, one sign-out, in that order, and no notice", async () => {
           const tree = await live();
           const out = signOut();
@@ -2059,6 +2069,8 @@ describe("App launch", () => {
           ).toBeLessThan(mockService.signOut.mock.invocationCallOrder[0]);
           expect(texts(tree)).toContain("sign-in screen");
           expect(mockSignInRenders.props.notice ?? null).toBeNull();
+          // The viewer's own sign-out is the server step (Fire `afterSignOut`).
+          expect(mockSignInRenders.props.start).toBe("serverScreen");
           act(() => tree.unmount());
         });
 

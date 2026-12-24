@@ -155,14 +155,15 @@ describe("a refused session", () => {
 });
 
 describe("the holder cleared, and Change server", () => {
-  it.each(SCREENS)(
-    "a cleared holder opens the server step, from %s",
-    (_name, screen) => {
-      expect(routeLaunch(screen, { kind: "cleared" })).toEqual({
-        screen: { kind: "signin", start: "serverScreen" },
-      });
-    },
-  );
+  // Fire: a session ending under its live route goes to the launch route (sign-in), elsewhere the server step.
+  it.each(SCREENS)("a cleared holder, from %s", (_name, screen) => {
+    expect(routeLaunch(screen, { kind: "cleared" })).toEqual({
+      screen: {
+        kind: "signin",
+        start: screen.kind === "channels" ? "launch" : "serverScreen",
+      },
+    });
+  });
 
   it.each(SCREENS)(
     "Change server opens the server step and clears the notice, from %s",
