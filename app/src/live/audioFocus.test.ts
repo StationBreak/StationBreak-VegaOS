@@ -63,4 +63,16 @@ describe("the audio focus policy (#199)", () => {
     t.policy.handle("granted");
     expect(t.calls).toEqual(["stop"]);
   });
+
+  it("is waiting only from a pause of the current tune to its grant or loss", () => {
+    const t = setup();
+    expect(t.policy.waiting).toBe(false);
+    t.policy.handle("paused");
+    expect(t.policy.waiting).toBe(true);
+    t.newTune();
+    expect(t.policy.waiting).toBe(false);
+    t.policy.handle("paused");
+    t.policy.handle("granted");
+    expect(t.policy.waiting).toBe(false);
+  });
 });
