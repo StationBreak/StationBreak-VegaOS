@@ -2731,6 +2731,14 @@ describe("LiveScreen", () => {
         await wait(5_000);
         // Still behind (playing from the paused place): nothing is asked again.
         expect(nextUps(source)).toHaveLength(1);
+        // A step ahead reaches live: asked again.
+        act(() => {
+          mockKeyHandler?.({ eventType: "skip_forward", eventKeyAction: 0 });
+          mockKeyHandler?.({ eventType: "skip_forward", eventKeyAction: 1 });
+        });
+        await wait(3_000);
+        expect(nextUps(source)).toHaveLength(2);
+        expect(nextUps(source)[1][0]).toBe("b");
       });
 
       it("asks nothing for a paused viewer", async () => {
