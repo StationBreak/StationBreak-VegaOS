@@ -24,6 +24,7 @@ import type { GuideColors } from "../layout/guideTheme";
 import { useScreenPadding } from "../layout/ScreenFitContext";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import { SAVING } from "./channelEdit";
+import { usePreviewLine, type PreviewOf } from "./channelPreview";
 import { ORDER_NAMES } from "./channelSheetText";
 import { sourcesText, type ChannelLibrary } from "./channelSources";
 import { SourcesScreen } from "./SourcesScreen";
@@ -83,6 +84,8 @@ export function EditChannelScreen(props: {
   readonly draft: ChannelDraft;
   /** What the pages list; their three rows are left out without it. */
   readonly library?: ChannelLibrary;
+  /** What the draft is previewed against; no preview line without it. */
+  readonly preview?: PreviewOf;
   /** What happened to the last change: why it was not made, or that it was. */
   readonly message: string | null;
   readonly onSave: (draft: ChannelDraft) => void;
@@ -127,6 +130,7 @@ export function EditChannelScreen(props: {
   const series = shownSeriesCap(draft);
   const films = shownFilmCap(draft);
   const { library } = props;
+  const previewLine = usePreviewLine(draft, library, props.preview);
   // Only a channel not made yet cannot be deleted. Without its library it has no Sources row to start on.
   const isNew = props.onDelete === undefined && library !== undefined;
 
@@ -236,6 +240,11 @@ export function EditChannelScreen(props: {
                   />
                 </>
               ) : null}
+              {previewLine === null ? null : (
+                <Text aria-live="polite" style={styles.preview}>
+                  {previewLine}
+                </Text>
+              )}
               {message === null ? null : (
                 <Text aria-live="polite" style={styles.text}>
                   {message}
@@ -275,4 +284,5 @@ const stylesFor = (c: GuideColors) =>
     scroll: { width: "50%" },
     column: { rowGap: 16 },
     text: { color: c.textPrimary, fontSize: 32 },
+    preview: { color: c.textSecondary, fontSize: 28 },
   });
