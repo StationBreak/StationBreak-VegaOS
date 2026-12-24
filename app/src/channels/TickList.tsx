@@ -10,7 +10,7 @@ import type { DraftSource } from "@stationbreak/core";
 import { Text } from "../layout/Text";
 import { SetupRow } from "../setup/SetupFrame";
 import type { GuideColors } from "../layout/guideTheme";
-import { useThemedStyles } from "../layout/useThemedStyles";
+import { useScaledStyles } from "../layout/useScaledStyles";
 import { sameSource, toggled, type sourceRows } from "./channelSources";
 
 const UPDATES = "Updates itself";
@@ -24,7 +24,7 @@ export function TickList(props: {
   /** Says there is nothing to list when there are no rows. */
   readonly sayEmpty: boolean;
 }): React.JSX.Element {
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
   const { rows, ticked } = props;
   return (
     <>
@@ -63,13 +63,13 @@ export function TickList(props: {
   );
 }
 
-const stylesFor = (c: GuideColors) =>
+const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
     list: { flex: 1 },
-    text: { color: c.textPrimary, fontSize: 32 },
+    text: { color: c.textPrimary, fontSize: dp(16) },
     // `SetupRow` is itself a row: without the flex the name would shrink and the marker would not reach the edge.
-    line: { flex: 1, flexDirection: "row", columnGap: 16 },
-    mark: { width: 40 },
+    line: { flex: 1, flexDirection: "row", columnGap: dp(8) },
+    mark: { width: dp(20) },
     name: { flex: 1 },
-    marker: { color: c.textSecondary, fontSize: 28 },
+    marker: { color: c.textSecondary, fontSize: dp(14) },
   });

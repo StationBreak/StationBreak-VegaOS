@@ -23,6 +23,8 @@ import {
   yearsTurned,
 } from "./narrowChoices";
 import { TickList } from "./TickList";
+import type { GuideColors } from "../layout/guideTheme";
+import { useScaledStyles } from "../layout/useScaledStyles";
 
 const genre = (key: string) => ({ kind: "genre" as const, key, label: key });
 
@@ -34,6 +36,7 @@ export function NarrowScreen(props: {
   readonly onDone: () => void;
 }): React.JSX.Element {
   const { library, filters, tier, onChange } = props;
+  const styles = useScaledStyles(stylesFor);
   // A genre the channel holds that the library no longer lists is listed first, so it can be unticked.
   const [held] = useState(filters.genres);
   const rows = useMemo(() => {
@@ -78,9 +81,10 @@ export function NarrowScreen(props: {
   );
 }
 
-const styles = StyleSheet.create({
-  // Left of the picture's hole, as the sheet is (Fire `BuilderSteps`).
-  page: { flex: 1, width: "50%", flexDirection: "row", columnGap: 32 },
-  genres: { flex: 1 },
-  values: { width: 440, rowGap: 16 },
-});
+const stylesFor = (_: GuideColors, dp: (n: number) => number) =>
+  StyleSheet.create({
+    // Left of the picture's hole, as the sheet is (Fire `BuilderSteps`).
+    page: { flex: 1, width: "50%", flexDirection: "row", columnGap: dp(16) },
+    genres: { flex: 1 },
+    values: { width: dp(220), rowGap: dp(8) },
+  });

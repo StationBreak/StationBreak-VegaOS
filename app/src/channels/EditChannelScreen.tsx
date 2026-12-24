@@ -12,7 +12,7 @@ import { SetupButton, SetupField } from "../setup/SetupFrame";
 import { addBackListener } from "../stan/openingGate";
 import type { GuideColors } from "../layout/guideTheme";
 import { useScreenPadding } from "../layout/ScreenFitContext";
-import { useThemedStyles } from "../layout/useThemedStyles";
+import { useScaledStyles } from "../layout/useScaledStyles";
 import { changed, SAVING } from "./channelEdit";
 import { usePreviewLine, type PreviewOf } from "./channelPreview";
 import { sourcesText, type ChannelLibrary } from "./channelSources";
@@ -42,7 +42,7 @@ export function EditChannelScreen(props: {
 }): React.JSX.Element {
   const { onBack } = props;
   const padding = useScreenPadding();
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
   const [draft, setDraft] = useState(props.draft);
   const [asking, setAsking] = useState<"delete" | "leave" | null>(null);
   const [picking, setPicking] = useState<Page | null>(null);
@@ -195,12 +195,12 @@ export function EditChannelScreen(props: {
   );
 }
 
-const stylesFor = (c: GuideColors) =>
+const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
     // No ground of its own: the live picture shows through its hole (#473).
     screen: { flex: 1 },
     scroll: { width: "50%" },
-    column: { rowGap: 16 },
-    text: { color: c.textPrimary, fontSize: 32 },
-    preview: { color: c.textSecondary, fontSize: 28 },
+    column: { rowGap: dp(8) },
+    text: { color: c.textPrimary, fontSize: dp(16) },
+    preview: { color: c.textSecondary, fontSize: dp(14) },
   });

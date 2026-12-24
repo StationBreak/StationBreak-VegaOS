@@ -14,7 +14,7 @@ import {
 import { Text } from "../layout/Text";
 import { SetupButton } from "../setup/SetupFrame";
 import type { GuideColors } from "../layout/guideTheme";
-import { useThemedStyles } from "../layout/useThemedStyles";
+import { useScaledStyles } from "../layout/useScaledStyles";
 import { bandFullLine, TIER_NAMES } from "./familyText";
 
 const NEXT_TIER: Record<FamilyTier, FamilyTier> = {
@@ -35,7 +35,7 @@ export function FamilyRows(props: {
   readonly onAsk: (asking: boolean) => void;
 }): React.JSX.Element {
   const { draft, asking, onAsk } = props;
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
   // Said only of the draft that was turned: any later change takes it down.
   const [full, setFull] = useState<{
     readonly draft: ChannelDraft;
@@ -90,5 +90,5 @@ export function FamilyRows(props: {
   );
 }
 
-const stylesFor = (c: GuideColors) =>
-  StyleSheet.create({ text: { color: c.textPrimary, fontSize: 32 } });
+const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
+  StyleSheet.create({ text: { color: c.textPrimary, fontSize: dp(16) } });

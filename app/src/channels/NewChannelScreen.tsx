@@ -12,7 +12,7 @@ import { SetupButton, SetupField } from "../setup/SetupFrame";
 import { addBackListener } from "../stan/openingGate";
 import type { GuideColors } from "../layout/guideTheme";
 import { useScreenPadding } from "../layout/ScreenFitContext";
-import { useThemedStyles } from "../layout/useThemedStyles";
+import { useScaledStyles } from "../layout/useScaledStyles";
 import { changed, SAVING, suggestedName } from "./channelEdit";
 import { usePreviewLine, type PreviewOf } from "./channelPreview";
 import type { ChannelLibrary } from "./channelSources";
@@ -43,7 +43,7 @@ export function NewChannelScreen(props: {
 }): React.JSX.Element {
   const { library, onBack } = props;
   const padding = useScreenPadding();
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
   const [draft, setDraft] = useState(props.draft);
   const [step, setStep] = useState<Step>("sources");
   const [narrowing, setNarrowing] = useState(false);
@@ -208,17 +208,17 @@ export function NewChannelScreen(props: {
   return <View style={[styles.screen, padding]}>{body}</View>;
 }
 
-const stylesFor = (c: GuideColors) =>
+const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
     // No ground of its own: the live picture shows through its hole (#473).
-    screen: { flex: 1, rowGap: 16 },
+    screen: { flex: 1, rowGap: dp(8) },
     // Left of the picture's hole, as the sheet is.
     half: { width: "50%" },
-    column: { width: "100%", rowGap: 16 },
-    strip: { flexDirection: "row", columnGap: 32 },
-    text: { color: c.textPrimary, fontSize: 32 },
-    current: { color: c.textPrimary, fontSize: 28, fontWeight: "700" },
-    other: { color: c.textSecondary, fontSize: 28 },
+    column: { width: "100%", rowGap: dp(8) },
+    strip: { flexDirection: "row", columnGap: dp(16) },
+    text: { color: c.textPrimary, fontSize: dp(16) },
+    current: { color: c.textPrimary, fontSize: dp(14), fontWeight: "700" },
+    other: { color: c.textSecondary, fontSize: dp(14) },
     // Left of the picture, also where it stands under a page of its own.
-    preview: { color: c.textSecondary, fontSize: 28, width: "50%" },
+    preview: { color: c.textSecondary, fontSize: dp(14), width: "50%" },
   });

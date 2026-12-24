@@ -3,7 +3,8 @@
 // The Sources page over the synthetic library.
 
 import React, * as mockReact from "react";
-import { View } from "react-native";
+import * as ReactNative from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { DraftSource } from "@stationbreak/core";
 import { runEngine } from "../runEngine";
@@ -287,5 +288,32 @@ describe("SourcesScreen", () => {
     expect(onNarrow).toHaveBeenCalled();
     expect(onDone).toHaveBeenCalled();
     expect(button("Done")).toBeUndefined();
+  });
+});
+
+describe("the Sources page on a TV 960 wide", () => {
+  it("leaves the list more room than the tabs, which scroll", () => {
+    jest
+      .spyOn(ReactNative, "useWindowDimensions")
+      .mockReturnValue({ width: 960, height: 540, scale: 2, fontScale: 1 });
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(
+        <SourcesScreen
+          library={RUN.library}
+          sources={[]}
+          leaveOut={[]}
+          onChange={jest.fn()}
+          onDone={jest.fn()}
+        />,
+      );
+    });
+    const tabs = StyleSheet.flatten(
+      tree.root.findByType(ScrollView).props.style,
+    ) as { width: number };
+    // Half the screen, less a safe area of 48 a side and the gap between the columns.
+    expect(960 / 2 - 48 - 16 - tabs.width).toBeGreaterThan(tabs.width);
+    act(() => tree.unmount());
+    jest.restoreAllMocks();
   });
 });

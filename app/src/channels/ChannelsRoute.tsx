@@ -41,7 +41,7 @@ import { pictureRect } from "../layout/pictureRect";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { PictureSurround } from "./PictureSurround";
 import type { GuideColors } from "../layout/guideTheme";
-import { useThemedStyles } from "../layout/useThemedStyles";
+import { useScaledStyles } from "../layout/useScaledStyles";
 import { ChannelsScreen } from "./ChannelsScreen";
 import {
   copyPlan,
@@ -106,7 +106,7 @@ function withSwitch(lineup: Lineup, run: LineupResult): Lineup {
 export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // The loading line and the could-not-be-saved note keep to the safe area of the viewer's screen fit (S3b).
   const insets = useSafeInsets();
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
   const { page } = useGuideColors();
   const pictureLeft = pictureRect(useWindowDimensions().width, insets).left;
   const { run, onDone, onReplanning, mustStore } = props;
@@ -718,7 +718,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 // clear (#473), so an opaque fill here would cover the picture. The exception is `cover`, left of the picture under a
 // builder page over the guide (`PictureSurround` does the rest). The loading line is the viewer's primary text. (The could-not-be-saved note is drawn by the
 // screen, under its title.)
-const stylesFor = (c: GuideColors) =>
+const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
     screen: { flex: 1 },
     cover: {
@@ -728,5 +728,5 @@ const stylesFor = (c: GuideColors) =>
       bottom: 0,
       backgroundColor: c.page,
     },
-    text: { color: c.textPrimary, fontSize: 32 },
+    text: { color: c.textPrimary, fontSize: dp(16) },
   });
