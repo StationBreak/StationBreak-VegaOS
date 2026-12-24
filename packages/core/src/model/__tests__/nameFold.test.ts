@@ -1,4 +1,4 @@
-import { foldNameAscii } from "../nameFold";
+import { cleanStudioName, foldNameAscii } from "../nameFold";
 
 describe("foldNameAscii", () => {
   test("folds only the ASCII capitals", () => {
@@ -20,5 +20,26 @@ describe("foldNameAscii", () => {
   test("does no trimming and no normalisation", () => {
     expect(foldNameAscii(" Ab ")).toBe(" ab ");
     expect(foldNameAscii("é")).toBe("é");
+  });
+});
+
+describe("cleanStudioName", () => {
+  test("hands back a name with nothing to clean", () => {
+    expect(cleanStudioName("")).toBe("");
+    expect(cleanStudioName("Warner Bros. ~")).toBe("Warner Bros. ~");
+  });
+
+  test.each([
+    [" A24", "A24"],
+    ["A24 ", "A24"],
+    [" ", ""],
+    ["A\t24", "A 24"],
+    ["A\u007f24", "A24"],
+    ["A\u200b24", "A24"],
+    ["A\u001f24", "A24"],
+    ["\u00a0Pixar\u3000", "Pixar"],
+    ["Ciné", "Ciné"],
+  ])("still cleans %j", (from, to) => {
+    expect(cleanStudioName(from)).toBe(to);
   });
 });

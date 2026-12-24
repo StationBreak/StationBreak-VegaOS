@@ -133,6 +133,8 @@ const STRIPPED_CODE_POINTS: readonly (readonly [number, number])[] = [
  * is collapsed. Idempotent, so a name cleaned at sync time comes through unchanged.
  */
 export function cleanStudioName(text: string): string {
+  // Nearly every name is already clean, and this runs for each studio of each item: hand such a name straight back (#464).
+  if (isClean(text)) return text;
   const out: string[] = [];
   let i = 0;
   while (i < text.length) {
@@ -157,6 +159,17 @@ export function cleanStudioName(text: string): string {
     i++;
   }
   return trimmed(out);
+}
+
+// Printable ASCII with no space at either end: nothing here is stripped, spaced or trimmed away.
+function isClean(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x20 || code > LAST_ASCII_PRINTABLE) return false;
+  }
+  return (
+    text.charCodeAt(0) !== 0x20 && text.charCodeAt(text.length - 1) !== 0x20
+  );
 }
 
 function isSpaced(code: number): boolean {
