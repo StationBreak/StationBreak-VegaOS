@@ -3431,6 +3431,12 @@ export function LiveScreen(props: LiveScreenProps) {
   );
   const channelsCoverGuide = channelsSlot != null && !aboutOpen;
 
+  // The picture's place while the guide (or Channels over it) is up: undefined on the whole screen.
+  const corner =
+    guideOpen || channelsSlot != null
+      ? pictureRect(screenWidth, insets)
+      : undefined;
+
   // A card's own banner stays under any banner shown over it, and is back when that one has gone.
   const drawnBanner =
     banner ?? (status.kind === "card" ? (status.banner ?? null) : null);
@@ -3447,13 +3453,7 @@ export function LiveScreen(props: LiveScreenProps) {
     >
       <KeplerVideoSurfaceView
         style={
-          guideOpen || channelsSlot != null
-            ? [
-                styles.video,
-                styles.videoInGuide,
-                pictureRect(screenWidth, insets),
-              ]
-            : styles.video
+          corner ? [styles.video, styles.videoInGuide, corner] : styles.video
         }
         onSurfaceViewCreated={(handle: string) =>
           controller.current?.attachSurface(handle)
@@ -3480,12 +3480,13 @@ export function LiveScreen(props: LiveScreenProps) {
           keyAgeMs={() => (keyAt.current > 0 ? Date.now() - keyAt.current : -1)}
         />
       )}
-      {/* While the channel changes (and the guide is not up): the static if it was chosen and its tiles decode, else the stand-by card (Fire
-          `tuningSpec`; `startingSpec` before any channel is chosen). */}
+      {/* While the channel changes: the static if it was chosen and its tiles decode, else the stand-by card (Fire
+          `tuningSpec`; `startingSpec` before any channel is chosen). In the picture's corner while the guide is up. */}
       {status.kind === "loading" &&
-        !guideOpen &&
         (changeStyle === "snow" && !noiseFailed ? (
-          <StaticNoise onError={() => setNoiseFailed(true)} />
+          <View style={[styles.cornerNoise, corner]} pointerEvents="none">
+            <StaticNoise onError={() => setNoiseFailed(true)} size={corner} />
+          </View>
         ) : (
           <StationCard
             spec={
@@ -3496,13 +3497,18 @@ export function LiveScreen(props: LiveScreenProps) {
                     banner?.channel === tuningChannel ? banner.title : null,
                   )
             }
-            bannerShown={banner !== null}
+            bannerShown={corner === undefined && banner !== null}
+            frame={corner}
           />
         ))}
-      {status.kind === "card" && !guideOpen && status.station !== undefined && (
+      {/* With the guide up it is drawn in the picture's corner, so a dead tune is not a black hole there (Fire `PictureLayers`). */}
+      {status.kind === "card" && status.station !== undefined && (
         <StationCard
           spec={status.station}
-          bannerShown={drawnBanner !== null && entry === null}
+          bannerShown={
+            corner === undefined && drawnBanner !== null && entry === null
+          }
+          frame={corner}
         />
       )}
       {status.kind === "card" && !guideOpen && status.station === undefined && (
@@ -3660,6 +3666,15 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#000000" },
   video: { ...StyleSheet.absoluteFillObject },
   // The picture in the guide's hole: `pictureRect` gives the place; the fill is undone.
+  // The whole screen, until the guide's rectangle is laid over it.
+  cornerNoise: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    overflow: "hidden",
+  },
   videoInGuide: { right: undefined, bottom: undefined },
   // As Amazon's captions guide lays it out: the whole screen, transparent, text centred along the bottom.
   captions: {

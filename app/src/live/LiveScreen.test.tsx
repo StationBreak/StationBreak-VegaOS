@@ -450,6 +450,41 @@ describe("LiveScreen", () => {
       expect(source.release).toHaveBeenCalledTimes(1);
     });
 
+    it("with the guide open, a dead tune's card stands in the picture's corner, headline and status only (#804, Fire `PictureLayers`)", async () => {
+      let pressBack: () => boolean = () => false;
+      const back = jest
+        .spyOn(BackHandler, "addEventListener")
+        .mockImplementation(((
+          _: string,
+          handler: Parameters<typeof BackHandler.addEventListener>[1],
+        ) => {
+          pressBack = handler as () => boolean;
+          return { remove: jest.fn() };
+        }) as typeof BackHandler.addEventListener);
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      // Back opens the guide.
+      act(() => void pressBack());
+      expect(mockGuideProps).not.toBeNull();
+      act(() => controller().deps.onError("timeout"));
+      back.mockRestore();
+      const card = mounted!.root.find(
+        (n) =>
+          (n.type as unknown) === "View" && n.props.testID === "station-card",
+      );
+      const style = flatStyle(card.props.style);
+      expect(style.width).toBeGreaterThan(0);
+      expect(style.top).toBeGreaterThanOrEqual(0);
+      expect(style.right).toBeUndefined();
+      const inCard = JSON.stringify(
+        card
+          .findAll((n) => typeof n.props.children === "string")
+          .map((n) => n.props.children),
+      );
+      expect(inCard).toContain("TECHNICAL DIFFICULTIES");
+    });
+
     it("an answer that comes after the deadline is dropped", async () => {
       const { source, pending } = fakePlayback();
       mount(source);
@@ -4045,14 +4080,17 @@ describe("LiveScreen", () => {
       act(() => tree.unmount());
     });
 
-    it("the static is hidden while the guide is up", async () => {
+    it("the static keeps to the picture's corner while the guide is up (#804, Fire `StationGround`)", async () => {
       const { tree } = await chosen("snow");
       expect(hasNoise(tree)).toBe(true);
       act(() => {
         back();
       });
       expect(mockGuideProps).not.toBeNull();
-      expect(hasNoise(tree)).toBe(false);
+      expect(hasNoise(tree)).toBe(true);
+      expect(
+        tree.root.findByType(StaticNoise).props.size.width,
+      ).toBeGreaterThan(0);
       act(() => tree.unmount());
     });
 
@@ -8069,6 +8107,8 @@ describe("LiveScreen", () => {
 
       it("the doors' arming timer does not outlive the screen", async () => {
         await mountAndOpenGuide(jest.fn());
+        // A picture is playing: the tuning card's own animation frames are not counted.
+        act(() => controller().deps.onPlaying());
         const before = jest.getTimerCount();
         act(() => {
           mockGuideProps?.onMenu("settings");
