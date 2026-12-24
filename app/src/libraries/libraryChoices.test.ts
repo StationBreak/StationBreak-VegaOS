@@ -198,6 +198,56 @@ describe("Settings, Libraries: changing the choice at once", () => {
     expect(done.notice).toBe("Saved");
   });
 
+  it("says Saved. once the choice is stored, while its libraries are still being read", async () => {
+    const { choices, open, changes } = make();
+    await open();
+    choices.move(false);
+    choices.select();
+    expect(choices.getState().notice).toBeNull();
+    changes[0].stored();
+    expect(choices.getState().notice).toBe("Saved");
+    expect(choices.getState().rows[1].pending).toBe(true);
+    changes[0].settle("Saved");
+    await flush();
+    expect(choices.getState().notice).toBe("Saved");
+  });
+
+  it("a build that fails after Saved. says so instead", async () => {
+    const { choices, open, changes } = make();
+    await open();
+    choices.move(false);
+    choices.select();
+    changes[0].stored();
+    changes[0].settle("Failed");
+    await flush();
+    expect(choices.getState().notice).toBe("Failed");
+    expect(choices.getState().rows[1]).toMatchObject({ ticked: false });
+  });
+
+  it("a later visit is not told Saved. again when the build ends", async () => {
+    const { choices, open, changes } = make();
+    await open();
+    choices.move(false);
+    choices.select();
+    changes[0].stored();
+    choices.close();
+    await open();
+    changes[0].settle("Saved");
+    await flush();
+    expect(choices.getState().notice).toBeNull();
+  });
+
+  it("does not say Saved. for a stored change while a later press waits to be sent", async () => {
+    const { choices, open, changes } = make();
+    await open();
+    choices.move(false);
+    choices.select();
+    choices.move(false);
+    choices.select();
+    changes[0].stored();
+    expect(choices.getState().notice).toBeNull();
+  });
+
   it("a stored tick says Adding while it is read, an untick stays Removing, and unticking it again says Removing", async () => {
     const { choices, open, changes } = make();
     await open(new Set([A, C]));
