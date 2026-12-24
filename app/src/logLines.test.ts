@@ -236,6 +236,8 @@ const REVIEWED: Record<string, string> = {
     "fixed words (a step label) and a whole number of ms",
   '"step:max", maxLabel, Math.round(maxMs)':
     "fixed words (a step label) and a whole number of ms",
+  '"step:work", undefined, Math.round(workMs)': "a whole number of ms",
+  '"step:wall", undefined, Date.now() - began': "a whole number of ms",
   '"guide:nextday", "start"': "fixed words",
   '"guide:nextday", "forced"': "fixed words",
   '"guide:nextday", "ignored-asked"': "fixed words",
