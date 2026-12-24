@@ -2737,11 +2737,45 @@ describe("a 403 on the media path", () => {
     const good = forbidden(() => Promise.resolve(listed()), {
       playbackInfo: () => Promise.resolve(refused("HttpForbidden")),
     });
-    await new ServerPlaybackSource(good.media, () => SESSION, {
+    const source = new ServerPlaybackSource(good.media, () => SESSION, {
       onSessionExpired: () => kept++,
-    }).describe(ITEM, 0);
-    await settle();
+    });
+    // A good session: the 403 is the item's own, a dead tune, and a second one within the trust window asks nothing.
+    for (let i = 0; i < 2; i++) {
+      expect(await source.describe(ITEM, 0)).toEqual({
+        kind: "none",
+        reason: "noStream",
+      });
+    }
+    expect(good.checks).toHaveLength(1);
     expect(kept).toBe(0);
+
+    // A check with no answer keeps the card: the session may be the thing refused.
+    const unknown = forbidden(() => Promise.resolve(refused("Timeout")), {
+      playbackInfo: () => Promise.resolve(refused("HttpForbidden")),
+    });
+    expect(
+      await new ServerPlaybackSource(unknown.media, () => SESSION).describe(
+        ITEM,
+        0,
+      ),
+    ).toEqual({ kind: "none", reason: "refused" });
+  });
+
+  it("two 403s asked at once share one confirming call", async () => {
+    const { media, checks } = forbidden(() => Promise.resolve(listed()), {
+      playbackInfo: () => Promise.resolve(refused("HttpForbidden")),
+    });
+    const source = new ServerPlaybackSource(media, () => SESSION);
+    const both = await Promise.all([
+      source.describe(ITEM, 0),
+      source.describe(ITEM, 0),
+    ]);
+    expect(both).toEqual([
+      { kind: "none", reason: "noStream" },
+      { kind: "none", reason: "noStream" },
+    ]);
+    expect(checks).toHaveLength(1);
   });
 
   it("a 401 still signs out at once, without asking the listing", async () => {
