@@ -5,12 +5,12 @@
 // what it leaves out (Fire `NarrowRowKind.LeaveOut`). Done and Back return with what is ticked.
 
 import React, { useMemo, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import type { DraftSource } from "@stationbreak/core";
 import { Text } from "../layout/Text";
 import { SetupButton, SetupField } from "../setup/SetupFrame";
 import type { GuideColors } from "../layout/guideTheme";
-import { useThemedStyles } from "../layout/useThemedStyles";
+import { useScaledStyles } from "../layout/useScaledStyles";
 import {
   SOURCE_TABS,
   sourceRows,
@@ -42,7 +42,7 @@ export function SourcesScreen(props: {
   /** Opens Only include from this page, where it is a step of a new channel. */
   readonly onNarrow?: () => void;
 }): React.JSX.Element {
-  const styles = useThemedStyles(stylesFor);
+  const styles = useScaledStyles(stylesFor);
   const [tab, setTab] = useState<SourceTab>("collection");
   const [search, setSearch] = useState("");
   const [leaving, setLeaving] = useState(false);
@@ -66,7 +66,8 @@ export function SourcesScreen(props: {
       <Text style={styles.text}>{leaving ? "Leave out" : "Sources"}</Text>
       <View style={styles.columns}>
         {/* The tabs, one under another, beside the list (Fire `SourceTabs`). */}
-        <View style={styles.tabs}>
+        {/* It scrolls: the buttons are taller than what a step's heading and preview leave. */}
+        <ScrollView style={styles.tabs} contentContainerStyle={styles.tabList}>
           {SOURCE_TABS.map(([key, label]) => (
             <SetupButton
               key={key}
@@ -87,7 +88,7 @@ export function SourcesScreen(props: {
             label={props.doneLabel ?? "Done"}
             onPress={props.onDone}
           />
-        </View>
+        </ScrollView>
         <View style={styles.entries}>
           {tab === "title" ? (
             <SetupField
@@ -113,13 +114,14 @@ export function SourcesScreen(props: {
   );
 }
 
-const stylesFor = (c: GuideColors) =>
+const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
     // Left of the picture's hole, as the sheet is (Fire `BuilderSteps`).
-    page: { flex: 1, width: "50%", rowGap: 16 },
-    columns: { flex: 1, flexDirection: "row", columnGap: 32 },
+    page: { flex: 1, width: "50%", rowGap: dp(8) },
+    columns: { flex: 1, flexDirection: "row", columnGap: dp(16) },
     // Fire's 168 dp.
-    tabs: { width: 336, rowGap: 8 },
-    entries: { flex: 1, rowGap: 16 },
-    text: { color: c.textPrimary, fontSize: 32 },
+    tabs: { width: dp(168), flexGrow: 0 },
+    tabList: { rowGap: dp(4) },
+    entries: { flex: 1, rowGap: dp(8) },
+    text: { color: c.textPrimary, fontSize: dp(16) },
   });
