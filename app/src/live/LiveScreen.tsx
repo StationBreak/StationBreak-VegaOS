@@ -1044,7 +1044,7 @@ export function LiveScreen(props: LiveScreenProps) {
     // Debug builds only: the file ended before its block, the card is up.
     trace("play:endedhold");
     endAir();
-    latest.current.playback.release?.();
+    latest.current.playback.release?.(true);
     // The transport is gone, so nothing recomputes its line: a "Paused" or "behind" label would stay over the card (the slate branch clears it too).
     setTransportLine("");
     // The banner of what was playing is not the card's.

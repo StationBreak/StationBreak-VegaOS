@@ -443,7 +443,8 @@ export class ServerPlaybackSource implements PlaybackSource {
 
   /**
    * Describes `id` ahead of a flip to it (a look-ahead): PlaybackInfo only, no player and no stream, kept for the next `describe` of that
-   * item under this sign-in, for `lifetimeMs` (at most `PREPARED_LIFETIME_MS`; the caller passes the time left in the block). Silent:
+   * item under this sign-in, for `lifetimeMs` (at most `PREPARED_LIFETIME_MS`, or the lead and its slack for `nextUp`, which is
+   * outside `MAX_PREPARED`). Silent:
    * a failure, or a look-ahead overtaken by a tune, a release or a sign-out, is dropped and never reaches the screen. At most
    * `MAX_PREPARED` are kept (the oldest goes first); every one dropped has its PlaySession stopped; a tune uses one and drops the rest.
    * The failed-copy memory wins (a remembered item is prepared as a transcode). Holds no session: a sign-in number and the answer.
@@ -574,10 +575,14 @@ export class ServerPlaybackSource implements PlaybackSource {
    * Ends every look-ahead still in flight (a tune, a release or a sign-out): the epoch moves on, each is marked not live (a request not
    * yet sent is not sent; an answer that lands is stopped, not kept) and none counts toward the bound any more.
    */
-  private endLookAhead(): void {
-    this.prepareEpoch++;
-    for (const ask of this.askingAhead.values()) ask.live = false;
-    this.askingAhead.clear();
+  private endLookAhead(keepNextUp = false): void {
+    // The epoch stays when the next programme's request is kept: the neighbours' are ended by their own mark.
+    if (!keepNextUp) this.prepareEpoch++;
+    for (const [flight, ask] of this.askingAhead) {
+      if (keepNextUp && ask.nextUp) continue;
+      ask.live = false;
+      this.askingAhead.delete(flight);
+    }
   }
 
   private readonly askingAhead = new Map<string, Ask>();
@@ -1265,8 +1270,8 @@ export class ServerPlaybackSource implements PlaybackSource {
     this.epoch++;
     this.stopPrevious();
     // Nothing plays, so nothing is looked ahead for: the targets are dropped and their PlaySessions stopped.
-    this.endLookAhead();
-    // A station break frees the player but keeps the programme asked for after it.
+    this.endLookAhead(keepNextUp);
+    // A station break or an early end frees the player but keeps the programme asked for after it.
     this.dropPrepared((p) => !(keepNextUp && p.ask.nextUp));
   }
 

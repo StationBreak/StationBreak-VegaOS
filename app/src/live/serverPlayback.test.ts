@@ -1011,6 +1011,40 @@ describe("the route ladder (one computed route for the request, the URL and the 
       }
     });
 
+    it("a next programme still being asked at a release that keeps it lands and is used", async () => {
+      let land: () => void = () => undefined;
+      let calls = 0;
+      const { source } = rig(
+        {},
+        {
+          playbackInfo: (_s, item) => {
+            calls += 1;
+            return new Promise((resolve) => {
+              land = () =>
+                resolve(
+                  ok(
+                    playbackInfo(
+                      item,
+                      playSessionId("play-next"),
+                      [copyable("src00001", true)],
+                      new HlsUrls(ADDRESS, item, null),
+                    ),
+                  ),
+                );
+            });
+          },
+        },
+      );
+      source.prepare(NEXT_ITEM, 55_000, false, true);
+      await flush();
+      source.release(true);
+      land();
+      await flush();
+      expect((await source.describe(NEXT_ITEM, 0)).kind).toBe("hlsMse");
+      expect(calls).toBe(1);
+      source.release();
+    });
+
     it("asking again for the next programme already held asks the server nothing", async () => {
       const { source, asked, stopped } = rig();
       source.prepare(NEXT_ITEM, 55_000, false, true);

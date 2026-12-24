@@ -141,7 +141,8 @@ export interface PlaybackSource {
    * Describes `itemId` ahead of a flip to it, for `lifetimeMs` (a look-ahead: no player, no stream); the next `describe` of that item
    * uses it. With `warmBytes` (the one neighbour in the direction of the last flip) a copy's first bytes are kept too. Silent: it never
    * fails or signs out. A hint, absent for a source with nothing to ask ahead. With `nextUp` it is the programme after this
-   * one on the channel on: kept up to the lead before the block's end, apart from the neighbours.
+   * one on the channel on: kept until just past its
+   * start, apart from the neighbours, and `release(true)` leaves it (a station break, a file that ends early).
    */
   prepare?(
     itemId: string,
