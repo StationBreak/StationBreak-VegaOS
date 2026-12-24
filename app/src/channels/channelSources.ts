@@ -80,11 +80,38 @@ export function toggled(
     : [...sources, source];
 }
 
+// What a source with only its ID for a label is called. That says nothing of whether the library still has it: a run
+// holds no library names at all.
+const UNNAMED: Partial<Record<DraftSource["kind"], string>> = {
+  library: "A whole library",
+  collection: "An unnamed collection",
+  show: "An unnamed show",
+  pick: "An unnamed film",
+};
+
+/** A source's words for the screen: its label, never its ID. */
+const sourceName = (source: DraftSource): string =>
+  (source.label === source.key ? UNNAMED[source.kind] : undefined) ??
+  source.label;
+
+/**
+ * The rows of the `held` sources that `listed` lacks, so what a channel holds and the library no longer lists can
+ * still be unticked.
+ */
+export function unlistedRows(
+  held: readonly DraftSource[],
+  listed: readonly SourceRow[],
+): readonly SourceRow[] {
+  return held
+    .filter((h) => !listed.some((row) => sameSource(row.source, h)))
+    .map((source) => ({ source, text: sourceName(source) }));
+}
+
 // The longest text the sheet's row draws before it says how many instead (Fire `SOURCES_FIT_CHARS`).
 const SOURCES_FIT_CHARS = 90;
 
 export function sourcesText(sources: readonly DraftSource[]): string {
-  const joined = sources.map((s) => s.label).join(", ");
+  const joined = sources.map(sourceName).join(", ");
   if (joined.length <= SOURCES_FIT_CHARS) return joined;
   return sources.length === 1 ? "1 source" : `${sources.length} sources`;
 }

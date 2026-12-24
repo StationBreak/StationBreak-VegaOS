@@ -7,7 +7,11 @@ import React, { useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import type { DraftFilters, FamilyTier } from "@stationbreak/core";
 import { SetupButton } from "../setup/SetupFrame";
-import { sameSource, sourceRows, type ChannelLibrary } from "./channelSources";
+import {
+  sourceRows,
+  unlistedRows,
+  type ChannelLibrary,
+} from "./channelSources";
 import {
   onlyText,
   onlyTurned,
@@ -33,13 +37,7 @@ export function NarrowScreen(props: {
   const [held] = useState(filters.genres);
   const rows = useMemo(() => {
     const listed = sourceRows(library, "genre", "");
-    const gone = held.filter(
-      (key) => !listed.some((row) => sameSource(row.source, genre(key))),
-    );
-    return [
-      ...gone.map((key) => ({ source: genre(key), text: key })),
-      ...listed,
-    ];
+    return [...unlistedRows(held.map(genre), listed), ...listed];
   }, [library, held]);
 
   return (

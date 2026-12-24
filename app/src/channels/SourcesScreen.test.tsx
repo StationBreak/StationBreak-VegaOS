@@ -8,7 +8,13 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { DraftSource } from "@stationbreak/core";
 import { runEngine } from "../runEngine";
 import { SetupButton, SetupField, SetupRow } from "../setup/SetupFrame";
-import { sameSource, sourceRows, sourcesText, toggled } from "./channelSources";
+import {
+  sameSource,
+  sourceRows,
+  sourcesText,
+  toggled,
+  unlistedRows,
+} from "./channelSources";
 import { SourcesScreen } from "./SourcesScreen";
 
 jest.mock("../setup/SetupFrame", () => ({
@@ -178,5 +184,58 @@ describe("SourcesScreen", () => {
     act(() => button("Choose shows and films").props.onPress());
     act(() => tree!.root.findByType(SetupField).props.onChangeText("zor"));
     expect(row("Zorro")).toBeDefined();
+  });
+
+  it("lists what the library no longer does on its tab, so it can be unticked", () => {
+    const onChange = jest.fn();
+    const gone: DraftSource = {
+      kind: "collection",
+      key: "f".repeat(32),
+      label: "f".repeat(32),
+    };
+    const film: DraftSource = {
+      kind: "pick",
+      key: "e".repeat(32),
+      label: "e".repeat(32),
+    };
+    // As an edit's draft has a library: a run holds no library names.
+    const whole: DraftSource = {
+      kind: "library",
+      key: "d".repeat(32),
+      label: "d".repeat(32),
+    };
+    expect(sourcesText([whole])).toBe("A whole library");
+    const held = [gone, genre("Gone genre"), film];
+    expect(sourcesText(held)).toBe(
+      "An unnamed collection, Gone genre, An unnamed film",
+    );
+    act(() => {
+      tree = create(
+        <SourcesScreen
+          heading="Leave out"
+          library={RUN.library}
+          sources={held}
+          onChange={onChange}
+          onDone={jest.fn()}
+        />,
+      );
+    });
+    // A genre the library still lists is there once, though the channel holds it too.
+    const listed = sourceRows(RUN.library, "genre", "")[0];
+    expect(
+      unlistedRows([listed.source], sourceRows(RUN.library, "genre", "")),
+    ).toEqual([]);
+    // Never the ID.
+    expect(row("An unnamed collection, Updates itself").props.checked).toBe(
+      true,
+    );
+    act(() => row("An unnamed collection, Updates itself").props.onPress());
+    expect(onChange).toHaveBeenLastCalledWith([held[1], film]);
+    act(() => button("Genres").props.onPress());
+    act(() => row("Gone genre, Updates itself").props.onPress());
+    expect(onChange).toHaveBeenLastCalledWith([gone, film]);
+    act(() => button("Choose shows and films").props.onPress());
+    act(() => row("An unnamed film").props.onPress());
+    expect(onChange).toHaveBeenLastCalledWith([gone, held[1]]);
   });
 });
