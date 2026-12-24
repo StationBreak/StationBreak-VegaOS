@@ -231,21 +231,27 @@ export class LibraryChoices {
   }
 
   private rows(): readonly LibraryRow[] {
+    // An untick the change out has stored is done, though its rebuild still runs (Fire: "Removing…" lasts only until stored).
+    const gone = new Set(
+      this.storedOfSending(false).filter((id) => !this.wanted.get(id)),
+    );
+    const left = <T>(entries: Iterable<T>, id: (entry: T) => string) =>
+      [...entries].filter((entry) => !gone.has(id(entry)));
     return libraryRows({
       phase: this.shownPhase(),
       listed: this.listed,
-      stored: this.stored,
+      stored: this.stored && new Set(left(this.stored, (id) => id)),
       names: this.names,
-      wanted: this.wanted,
-      sending: new Set(this.sending?.keys()),
-      adding: this.addingIds(),
+      wanted: new Map(left(this.wanted, ([id]) => id)),
+      sending: new Set(left(this.sending?.keys() ?? [], (id) => id)),
+      adding: new Set(this.storedOfSending(true)),
     });
   }
 
-  // The ticks the change out has stored.
-  private addingIds(): ReadonlySet<string> {
+  // The ticks (`ticked`) or unticks the change out has stored.
+  private storedOfSending(ticked: boolean): readonly string[] {
     const read = this.reading === this.sending ? this.reading : null;
-    return new Set([...(read ?? [])].flatMap(([id, on]) => (on ? [id] : [])));
+    return [...(read ?? [])].flatMap(([id, on]) => (on === ticked ? [id] : []));
   }
 
   // The focus is kept on a row. A visit starts on the row the last one closed on, when it is still shown: placed as soon as the rows

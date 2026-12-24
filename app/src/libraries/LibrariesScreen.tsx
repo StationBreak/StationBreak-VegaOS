@@ -180,6 +180,11 @@ export const LibrariesScreen = ({
 
   const { phase } = state;
   const editable = phase === "Choosing" || phase === "SaveFailed";
+  // The checklist stays up while the choice is stored, presses ignored (Fire `Content`).
+  const checklist = editable || phase === "Saving";
+  // A failed save gives Continue the focus, and it keeps it through the next try: a new key takes it once.
+  const failed = useRef(false);
+  failed.current ||= phase === "SaveFailed";
   const arrived = useJustArrived(phase === "Choosing");
   return (
     <SetupScaffold cue={librariesCue(phase, arrived)} topOffset={0.08}>
@@ -203,7 +208,7 @@ export const LibrariesScreen = ({
           onRetry={retry}
         />
       )}
-      {editable && (
+      {checklist && (
         <View style={layout.list}>
           {state.libraries.map((library, index) => (
             <Row
@@ -217,7 +222,7 @@ export const LibrariesScreen = ({
           ))}
         </View>
       )}
-      {editable && (
+      {checklist && (
         <CollectionsRow
           on={state.collections}
           tomorrow={collectionsTomorrow(state)}
@@ -236,18 +241,19 @@ export const LibrariesScreen = ({
       {editable && state.selected.size === 0 && (
         <ProblemLine message={LIBRARIES_TEXT.noneTicked} />
       )}
-      {(editable || phase === "Saving") && (
+      {checklist && (
         <>
           <BodyText muted>{LIBRARIES_TEXT.next}</BodyText>
           <SetupButton
-            // After a failed save the focus goes to Continue (Fire `FocusFollowsPhase`); a new key takes it when the phase changes.
-            key={phase === "SaveFailed" ? "continue-again" : "continue"}
+            // Fire `FocusFollowsPhase`.
+            key={failed.current ? "continue-again" : "continue"}
             label={LIBRARIES_TEXT.continue}
             hint="Stores your choice and builds your channels"
             onPress={finish}
-            disabled={!canFinish(state)}
+            // Not greyed while saving, as Fire's: `finish` ignores the press.
+            disabled={phase !== "Saving" && !canFinish(state)}
             emphasis
-            preferred={phase === "SaveFailed"}
+            preferred={failed.current}
             testID="libraries-continue"
           />
         </>
