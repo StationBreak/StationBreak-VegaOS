@@ -51,6 +51,7 @@ import {
   type ChannelsContext,
 } from "./channelsModel";
 import { ChannelsRoute } from "./ChannelsRoute";
+import { usePictureLabelCovered } from "../guide/labelCover";
 
 jest.mock("../kids/pbkdfPort", () => ({
   findPbkdfPort: () => ({
@@ -390,10 +391,20 @@ describe("ChannelsRoute copying", () => {
       Promise.resolve({ kind: "saved", lineup: apply(e) }),
     );
     const onDone = jest.fn();
+    let covered = false;
+    function Probe(): null {
+      covered = usePictureLabelCovered();
+      return null;
+    }
+    await act(async () => {
+      create(<Probe />);
+    });
     await openRoute(edit, onDone, ID.value, false);
     expect(mockList!.ctx.canCopy).toBe(true);
+    expect(covered).toBe(false);
     await act(async () => mockList!.onCopy(ID.value));
     await settle();
+    expect(covered).toBe(true);
     expectCoverRoundPicture(tree!);
     await act(async () => mockNaming!.onSave("Mine"));
     await settle();
