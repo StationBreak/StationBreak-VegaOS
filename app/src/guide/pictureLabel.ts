@@ -8,8 +8,8 @@ import type { GuideModel } from "./guideModel";
 // Fire's other leads (Tuning in, Up next, the switches) follow the live screen's state, which passes them as a `PictureLead`. Pure.
 
 /**
- * What the live screen says of its picture: its banner's label and title (Fire `pictureLabelOf`, which reads the banner, so a stand-in's
- * title stays after its banner has gone). "now" reads "Now playing" here, as Fire's `leadOf`.
+ * What the live screen says of its picture, as Fire's `pictureLabelOf`. While the picture plays, pass "now" with the playing banner's
+ * title, whatever the banner's own label says (Fire `Watching`), so a stand-in is named. In a tune or on a card pass the banner's label.
  */
 export interface PictureLead {
   readonly label: BannerLabel;
