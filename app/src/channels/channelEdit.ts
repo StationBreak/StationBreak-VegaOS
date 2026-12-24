@@ -56,8 +56,16 @@ export function draftEdit(
     labelOf: (source) => source.key,
   });
   if (opened.kind !== "opened") return null;
-  if (library === undefined) return opened.draft;
-  const { sources, leaveOut } = opened.draft;
+  return namedDraft(opened.draft, library);
+}
+
+/** `draft` with its sources named by `library`, as the sources step lists them. */
+export function namedDraft(
+  draft: ChannelDraft,
+  library?: ChannelLibrary,
+): ChannelDraft {
+  if (library === undefined) return draft;
+  const { sources, leaveOut } = draft;
   const names = sourceLabelsOf(
     library.snapshot,
     library.collectionNames,
@@ -67,7 +75,7 @@ export function draftEdit(
   const named = (list: readonly DraftSource[]) =>
     list.map((s) => ({ ...s, label: names.get(s) ?? s.key }));
   return {
-    ...opened.draft,
+    ...draft,
     sources: named(sources),
     leaveOut: named(leaveOut),
   };
@@ -108,11 +116,12 @@ export function suggestedName(draft: ChannelDraft): string {
     .join("");
 }
 
-/** The edit that makes `draft` a channel with `newId`. */
+/** The edit that makes `draft` a channel with `newId`; `origin` is the channel a copy was made from. */
 export function createPlan(
   lineup: Lineup,
   draft: ChannelDraft,
   newId: string,
+  origin: ChannelId | null = null,
 ): BuildPlan {
   // With no source there is nothing to name it from, and the builder's own refusal asks for one.
   const name =
@@ -122,7 +131,7 @@ export function createPlan(
   return createChannel({
     lineup,
     draft: { ...draft, name },
-    origin: null,
+    origin,
     newId,
     pro: PRO_ENTITLED,
   });

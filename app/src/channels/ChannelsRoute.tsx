@@ -5,6 +5,7 @@ import { NewChannelScreen } from "./NewChannelScreen";
 import {
   SAVING,
   createPlan,
+  namedDraft,
   deletePlan,
   newDraft,
   draftEdit,
@@ -44,13 +45,9 @@ import type { GuideColors } from "../layout/guideTheme";
 import { useScaledStyles } from "../layout/useScaledStyles";
 import { ChannelsScreen } from "./ChannelsScreen";
 import {
-  copyPlan,
   copyRandom,
-  copySummary,
   draftCopy,
-  type ChannelCopy,
 } from "./channelCopy";
-import { CopyChannelScreen } from "./CopyChannelScreen";
 import { failedText, type ChannelsContext, NEW_FOCUS } from "./channelsModel";
 import { bandFullLine, refusalLine } from "./familyText";
 import { numberOfChannel, replanned } from "./replanned";
@@ -157,12 +154,15 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     setFailed((was) => (was === "save" || was === "replan" ? null : was));
   }, []);
 
-  // The copy being named, over the list; then the row it was asked from.
-  const [copying, setCopying] = useState<ChannelCopy | null>(null);
-  // The channel on the edit sheet: a stored one by its ID, or one being made by the ID it will take.
+  // The channel in the builder, over the list: a stored one by its ID, or one being made by the ID it will take, with
+  // the channel it copies, if any.
   const [editing, setEditing] = useState<
     | { readonly id: ChannelId; readonly draft: ChannelDraft }
-    | { readonly newId: string; readonly draft: ChannelDraft }
+    | {
+        readonly newId: string;
+        readonly origin?: ChannelId;
+        readonly draft: ChannelDraft;
+      }
     | null
   >(null);
   const [copyProblem, setCopyProblem] = useState<string | null>(null);
@@ -223,9 +223,9 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       boundaryMs: run.boundaryMs,
       canCopy: run.edit !== undefined,
     }),
-    // `copying`, `editing`: the list is drawn afresh after the name step, over the lineup as it is now.
+    // `editing`: the list is drawn afresh after the builder, over the lineup as it is now.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [run, opened, copying, editing, redrawn],
+    [run, opened, editing, redrawn],
   );
 
   const onSave = useCallback(
@@ -351,8 +351,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       return;
     }
     // Fire's Back takes the line down first; the next one closes.
-    // Not over the name step, whose save closes through here.
-    if (failed === "replan" && copying === null && editing === null) {
+    // Not over the builder, whose save closes through here.
+    if (failed === "replan" && editing === null) {
       setFailed(null);
       return;
     }
@@ -389,7 +389,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         setFailed("replan");
       },
     );
-  }, [run, onDone, onReplanning, failed, planAgain, copying, editing]);
+  }, [run, onDone, onReplanning, failed, planAgain, editing]);
 
   const onCopy = useCallback(
     (id: string) => {
@@ -404,7 +404,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
           const copy = draftCopy(lineup, channelId(id), random);
           if (copy === null) throw new Error("The channel cannot be copied");
           setCopyProblem(null);
-          setCopying(copy);
+          setEditing({
+            newId: copy.newId,
+            origin: copy.origin,
+            draft: namedDraft(copy.draft, run.library),
+          });
         })
         .catch(() => {
           if (wanted === wantedCopy.current) setFailed("save");
@@ -456,24 +460,6 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       );
     },
     [run],
-  );
-
-  const onSaveCopy = useCallback(
-    (name: string) => {
-      // Once only: a second press would ask for the same new ID, which is then taken.
-      if (copying === null || saving.current) return;
-      const plan = copyPlan(saved.get(run) ?? run.lineup, copying, name);
-      if (plan.kind === "refused") {
-        setCopyProblem(refusalLine(plan.reason));
-        return;
-      }
-      // Up until the replan lands, so say why.
-      store(plan.edit, copying.draft.tier, () => {
-        watchId.current = plan.id.value;
-        onClose();
-      });
-    },
-    [run, copying, onClose, store],
   );
 
   const onEdit = useCallback(
@@ -538,7 +524,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       });
   }, [run, clearFailed]);
 
-  // Save and watch, as a copy is.
+  // Save and watch.
   const storeNew = useCallback(
     (plan: BuildPlan, tier: ChannelDraft["tier"]) => {
       if (editing === null || saving.current) return;
@@ -587,14 +573,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // Not while it saves: the copy would then be made and tuned after the viewer had backed out of it.
   const onLeaveCopy = useCallback(() => {
     if (saving.current) return;
-    setCopying(null);
     setEditing(null);
   }, []);
 
   // A builder page over the guide has the picture to itself.
-  useCoverPictureLabel(
-    props.about !== undefined && (editing !== null || copying !== null),
-  );
+  useCoverPictureLabel(props.about !== undefined && editing !== null);
 
   // Back while the stored choices are read closes the screen with nothing changed (the screen itself is not up yet).
   useEffect(() => {
@@ -655,31 +638,20 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         ) : (
           <NewChannelScreen
             draft={editing.draft}
+            copy={editing.origin !== undefined}
             library={run.library}
-            preview={{ lineup, editing: null }}
+            preview={{ lineup, editing: null, origin: editing.origin }}
             numbers={(tier) => freeNumbers(lineup(), tier)}
             message={copyProblem}
             onSave={(draft) =>
-              storeNew(createPlan(lineup(), draft, editing.newId), draft.tier)
+              storeNew(
+                createPlan(lineup(), draft, editing.newId, editing.origin),
+                draft.tier,
+              )
             }
             onBack={onLeaveCopy}
           />
         )}
-      </View>
-    );
-  }
-  if (copying !== null) {
-    return (
-      <View style={styles.screen}>
-        {cover}
-        <CopyChannelScreen
-          name={copying.draft.name}
-          number={copying.draft.number}
-          summary={copySummary(copying.draft, run.library)}
-          problem={copyProblem}
-          onSave={onSaveCopy}
-          onBack={onLeaveCopy}
-        />
       </View>
     );
   }

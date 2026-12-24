@@ -54,10 +54,15 @@ describe("a new channel", () => {
   let tree: ReactTestRenderer;
   const onSave = jest.fn();
   const onBack = jest.fn();
-  const mount = (message: string | null = null) => (
+  const LIBRARY = {
+    snapshot: { items: [], series: new Map() },
+    collectionNames: { ids: [], get: () => null },
+  };
+  const mount = (message: string | null = null, draft = DRAFT, copy = false) => (
     <NewChannelScreen
-      draft={DRAFT}
-      library={{} as never}
+      draft={draft}
+      copy={copy}
+      library={LIBRARY as never}
       preview={{ lineup: () => ({}) as never, editing: null }}
       numbers={() => [600, 601]}
       message={message}
@@ -105,6 +110,8 @@ describe("a new channel", () => {
     press(/^Play order/);
     press("Next");
     expect(tree.root.findByType(SetupField).props.value).toBe("Western");
+    // Fire's line under the button: what the channel will play.
+    expect(said()).toContain("From Western. Rotation");
     press("Save and watch");
     expect(onSave).toHaveBeenCalledWith({
       ...DRAFT,
@@ -176,6 +183,26 @@ describe("a new channel", () => {
     act(() => tree.update(mount(SAVING)));
     back();
     expect(tree.root.findAllByType(SetupField)).toHaveLength(1);
+  });
+
+  it("heads a copy with its name, and goes on with only the sources it keeps unseen", () => {
+    const copied: ChannelDraft = {
+      ...DRAFT,
+      name: "Eighties (copy)",
+      kept: [{ kind: "years", from: 1980, to: 1989 }],
+    };
+    act(() => tree.unmount());
+    act(() => {
+      tree = create(mount(null, copied, true));
+    });
+    expect(said()).toContain("Eighties (copy)");
+    expect(said()).not.toContain("Choose at least one source");
+    act(() => sources().props.onDone());
+    expect(tree.root.findAllByType(SourcesScreen)).toHaveLength(0);
+    press("Next");
+    expect(tree.root.findByType(SetupField).props.value).toBe(
+      "Eighties (copy)",
+    );
   });
 
   it("suggests the first source's name, cut to a name's length, and none without a source", () => {

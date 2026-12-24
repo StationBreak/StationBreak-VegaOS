@@ -95,6 +95,21 @@ describe("the sheet's preview line", () => {
     expect(line).toBe("Nothing in your libraries fits this channel yet");
   });
 
+  it("previews a copy against the channel it was copied from", async () => {
+    const origin = { value: "starter" };
+    function Copy(): null {
+      line = usePreviewLine(draft, library, { ...of, origin } as PreviewOf);
+      return null;
+    }
+    act(() => {
+      tree = create(<Copy />);
+    });
+    await rest();
+    expect(mockAsked).toHaveBeenCalledWith(
+      expect.objectContaining({ origin, editing: null }),
+    );
+  });
+
   it("asks again for a new source, and not for a new name", async () => {
     act(() => {
       tree = create(<Probe draft={draft} />);

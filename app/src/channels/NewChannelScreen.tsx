@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// Making a new channel in Fire's three steps (`BuilderSteps`): sources (with Only include and Leave out), how it plays,
-// and its name, ending in Save and watch. Each step carries the preview of what it would air. Back goes a step back,
-// and from the first asks before it drops the choices; while the channel is stored it does nothing.
+// Making a new channel, or a copy of a built-in one, in Fire's three steps (`BuilderSteps`): sources (with Only include
+// and Leave out), how it plays, and its name, ending in Save and watch. Each step carries the preview of what it would
+// air. Back goes a step back, and from the first asks before it drops the choices; while the channel is stored it does
+// nothing.
 
 import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
-import type { ChannelDraft } from "@stationbreak/core";
+import { hasPool, type ChannelDraft } from "@stationbreak/core";
 import { Text } from "../layout/Text";
 import { SetupButton, SetupField } from "../setup/SetupFrame";
 import { addBackListener } from "../stan/openingGate";
 import type { GuideColors } from "../layout/guideTheme";
 import { useScreenPadding } from "../layout/ScreenFitContext";
 import { useScaledStyles } from "../layout/useScaledStyles";
+import { copySummary } from "./channelCopy";
 import { changed, SAVING, suggestedName } from "./channelEdit";
 import { usePreviewLine, type PreviewOf } from "./channelPreview";
 import type { ChannelLibrary } from "./channelSources";
@@ -31,6 +33,8 @@ type Step = (typeof STEPS)[number][0];
 
 export function NewChannelScreen(props: {
   readonly draft: ChannelDraft;
+  /** A copy is headed by its name, not "New channel". */
+  readonly copy?: boolean;
   readonly library: ChannelLibrary;
   /** What the draft is previewed against. */
   readonly preview: PreviewOf;
@@ -54,7 +58,7 @@ export function NewChannelScreen(props: {
   const message = props.message === stale ? null : props.message;
   const saving = props.message === SAVING;
   const previewLine = usePreviewLine(draft, library, props.preview);
-  const chosen = draft.sources.length > 0;
+  const chosen = hasPool(draft);
   const dirty = changed(draft, props.draft);
   useEffect(() => {
     const sub = addBackListener(() => {
@@ -77,7 +81,9 @@ export function NewChannelScreen(props: {
 
   const head = (
     <>
-      <Text style={styles.text}>New channel</Text>
+      <Text numberOfLines={1} style={styles.text}>
+        {props.copy ? draft.name.trim() || props.draft.name : "New channel"}
+      </Text>
       <View style={styles.strip}>
         {STEPS.map(([key, name]) => (
           <Text key={key} style={key === step ? styles.current : styles.other}>
@@ -200,6 +206,9 @@ export function NewChannelScreen(props: {
                 props.onSave(draft);
               }}
             />
+            <Text numberOfLines={2} style={styles.other}>
+              {copySummary(draft, library)}
+            </Text>
           </>
         )}
       </ScrollView>
