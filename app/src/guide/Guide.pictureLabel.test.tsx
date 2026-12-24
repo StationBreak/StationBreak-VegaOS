@@ -7,6 +7,7 @@ import {
   Svg,
 } from "@amazon-devices/react-native-svg";
 import { Guide } from "./Guide";
+import { useCoverPictureLabel } from "./labelCover";
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import { flatStyle, TEST_WINDOW } from "../layout/testing";
 import { runEngine } from "../runEngine";
@@ -92,4 +93,20 @@ it("draws the menu rows at Fire's Medium weight", () => {
   for (const label of labels) {
     expect(flatStyle(label.props.style).fontFamily).toBe("Manrope-Medium");
   }
+});
+
+it("leaves the label off while a page over the guide covers it", () => {
+  const tree = mount();
+  const scrims = () => tree.root.findAllByType(LinearGradient).length;
+  function Page(): null {
+    useCoverPictureLabel(true);
+    return null;
+  }
+  let page!: ReactTestRenderer;
+  act(() => {
+    page = create(<Page />);
+  });
+  expect(scrims()).toBe(0);
+  act(() => page.unmount());
+  expect(scrims()).toBe(1);
 });

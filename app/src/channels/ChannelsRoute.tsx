@@ -34,6 +34,7 @@ import { Text } from "../layout/Text";
 import type { LineupResult } from "../data/lineupSource";
 import { currentDays } from "../data/liveDays";
 import { hiddenReasons } from "../data/plan";
+import { useCoverPictureLabel } from "../guide/labelCover";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import { pictureRect } from "../layout/pictureRect";
 import { useSafeInsets } from "../layout/ScreenFitContext";
@@ -585,6 +586,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     setCopying(null);
     setEditing(null);
   }, []);
+
+  // A builder page over the guide has the picture to itself.
+  useCoverPictureLabel(
+    props.about !== undefined && (editing !== null || copying !== null),
+  );
 
   // Back while the stored choices are read closes the screen with nothing changed (the screen itself is not up yet).
   useEffect(() => {

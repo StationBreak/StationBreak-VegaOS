@@ -63,6 +63,7 @@ import {
   SHEET_SCRIM,
   type GuideColors,
 } from "../layout/guideTheme";
+import { usePictureLabelCovered } from "./labelCover";
 import { pictureLabelOf } from "./pictureLabel";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import { paletteFor, useGuidePalette } from "./guidePalette";
@@ -750,6 +751,7 @@ export function Guide(props: GuideProps) {
       ),
     [model],
   );
+  const labelCovered = usePictureLabelCovered();
   const label = useMemo(
     () => pictureLabelOf(model, props.currentChannel ?? null, nowMs),
     [model, props.currentChannel, nowMs],
@@ -1476,7 +1478,7 @@ export function Guide(props: GuideProps) {
         </View>
       </View>
       {runs.measurer}
-      {label !== null && (
+      {label !== null && !labelCovered && (
         // The label along the top of the picture (Fire `PictureLabelBar`): 32 dp tall, always the Dark tokens, as it sits over video. The scrim is
         // the page colour at 88% for the top 24 dp, fading to nothing over the last 8 dp so no hard edge crosses the picture.
         <View
