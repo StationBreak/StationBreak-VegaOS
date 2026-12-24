@@ -1376,6 +1376,38 @@ describe("LiveScreen", () => {
         expect(flat().right).toBeUndefined();
       });
 
+      it("Watch from the slot tunes in place and closes the guide; a request already held at mount does nothing (#729)", async () => {
+        const { source, pending } = fakePlayback();
+        const held = { number: 40 };
+        const over = {
+          run: KRUN,
+          startChannel: 41,
+          kidsLock: null,
+          tuneRequest: held,
+        };
+        mount(source, over);
+        await act(async () => pending[0].answer(TARGET));
+        openGuideNow();
+        const asked = source.describe.mock.calls.length;
+        const update = (tuneRequest: { number: number }) =>
+          act(async () => {
+            mounted!.update(
+              <LiveScreen
+                playback={source}
+                onExit={jest.fn()}
+                {...over}
+                tuneRequest={tuneRequest}
+              />,
+            );
+          });
+        await update(held);
+        expect(mockGuideMounted).toBe(true);
+        expect(source.describe.mock.calls.length).toBe(asked);
+        await update({ number: 40 });
+        expect(mockGuideMounted).toBe(false);
+        expect(source.describe.mock.calls.length).toBeGreaterThan(asked);
+      });
+
       it("the Channels screen is drawn over the guide, the picture stays in the hole and the guide takes no keys", async () => {
         const { source, pending } = fakePlayback();
         mount(source, {

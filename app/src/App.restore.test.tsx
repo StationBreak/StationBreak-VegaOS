@@ -352,6 +352,7 @@ const mockLive: {
     onSignOut?: () => Promise<boolean>;
     onSignedOut?: () => void;
     onLibraries?: () => void;
+    tuneRequest?: { number: number };
     onUpdate?: () => void;
     updateLine?: string | null;
     startChannel?: number | null;
@@ -3251,7 +3252,9 @@ describe("App launch", () => {
         ),
       );
       await act(async () => onDone?.(opened, 1));
-      expect(mockLive.props?.startChannel).toBe(2);
+      // Tuned in place (#729): the screen under Channels is not made again.
+      expect(mockLive.props?.tuneRequest).toEqual({ number: 2 });
+      expect(mockLive.mounts).toBe(1);
       act(() => tree.unmount());
     });
 
