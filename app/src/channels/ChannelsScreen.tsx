@@ -51,6 +51,7 @@ import { dpUnit } from "../layout/designScale";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { pictureRect } from "../layout/pictureRect";
+import { PictureSurround } from "./PictureSurround";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import {
@@ -817,29 +818,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   return (
     <View style={styles.fill} accessible={false} pointerEvents="box-none">
       {/* The page colour round the hole: the strips above, right of and under the picture. */}
-      <View
-        style={[
-          styles.ground,
-          { left: hole.left, top: 0, right: 0, height: hole.top },
-        ]}
-      />
-      <View
-        style={[
-          styles.ground,
-          {
-            left: hole.left + hole.width,
-            top: hole.top,
-            right: 0,
-            height: hole.height,
-          },
-        ]}
-      />
-      <View
-        style={[
-          styles.ground,
-          { left: hole.left, top: underTop, right: 0, bottom: 0 },
-        ]}
-      />
+      <PictureSurround color={palette.scrim} />
       <View
         style={[
           styles.ground,

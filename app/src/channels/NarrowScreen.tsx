@@ -76,7 +76,8 @@ export function NarrowScreen(props: {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, rowGap: 16 },
+  // Left of the picture's hole, as the sheet is (Fire `BuilderSteps`).
+  page: { flex: 1, width: "50%", rowGap: 16 },
   values: {
     flexDirection: "row",
     flexWrap: "wrap",

@@ -69,6 +69,7 @@ import type {
 } from "./playbackSource";
 import type { TextSubtitle } from "./player/streamEngine";
 import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
+import { DESCRIBE_TIMEOUT_MS } from "./liveTimings";
 import { trace } from "../debugTrace";
 import { limitsOf } from "./streamLimits";
 import { monotonicMs } from "../input/quietGate";
@@ -208,6 +209,12 @@ export interface ServerPlaybackOptions {
 export const CONFIRM_LIMIT_MS = 20_000;
 /** How long a "valid" answer is trusted: a later 403 inside it is a refusal of an item, and asks nothing. */
 export const VALID_FOR_MS = 45_000;
+
+/** What a describe leaves of the screen's deadline for its own answer to arrive. */
+const CHECK_MARGIN_MS = 2_000;
+
+/** What the confirming call found of a session a 403 put in doubt. */
+type SessionCheck = "expired" | "valid" | "unknown";
 
 /** What a confirming token call may answer for the session to be taken as refused (the Fire's rule: 401 or 403). */
 const REFUSED_KINDS: ReadonlySet<MediaServerError["kind"]> = new Set([
@@ -350,7 +357,10 @@ export class ServerPlaybackSource implements PlaybackSource {
   private expiredSignalled = false;
 
   // A confirming library call is in flight: a burst of 403s asks once.
-  private confirming = false;
+  private confirming: {
+    readonly session: Session;
+    readonly verdict: Promise<SessionCheck>;
+  } | null = null;
 
   // The session the last confirm found valid, and when (on `now`'s clock).
   private validFor: Session | null = null;
@@ -902,11 +912,15 @@ export class ServerPlaybackSource implements PlaybackSource {
     // describe's (the app's), which `tune:ms describe` adds up. Debug builds print it.
     trace("tune:ms", "info", Math.round(this.now() - askedAt));
     if (info.kind !== "ok") {
-      if (info.error.kind === "SessionExpired") this.expiredFor(session);
-      else if (info.error.kind === "HttpForbidden")
-        this.confirmRefused(session);
-      else return { kind: "none", reason: "noStream" };
-      return { kind: "none", reason: "refused" };
+      if (info.error.kind === "SessionExpired") {
+        this.expiredFor(session);
+        return { kind: "none", reason: "refused" };
+      }
+      // A 403 with the session still good is this item's own (a rating limit, no right to play it): a dead tune.
+      const refused =
+        info.error.kind === "HttpForbidden" &&
+        (await this.sessionCheckInTime(session, began)) !== "valid";
+      return { kind: "none", reason: refused ? "refused" : "noStream" };
     }
     // The answer came back after a sign-out: nothing from it is used.
     if (this.currentSession() !== session) {
@@ -1227,12 +1241,18 @@ export class ServerPlaybackSource implements PlaybackSource {
    * a token call is already that here. A 403 can also refuse only THIS item for a session that is fine (a rating limit, no right
    * to play or transcode), and signing the viewer out for that would be wrong, so it is confirmed first with one cheap token call,
    * the library listing: the session is signed out only when that call is refused too (401 or 403). An answer, a server error or
-   * no answer leaves it alone. Once at a time; and not for a session that is no longer the held one.
+   * no answer leaves it alone. Once at a time; and not for a session that is no longer the held one. A describe waits for
+   * the verdict: a good session makes its 403 a `noStream` (a dead tune), anything else `refused`.
    */
-  private confirmRefused(session: Session): void {
-    if (this.expiredSignalled || this.confirming) return;
+  private confirmRefused(session: Session): Promise<SessionCheck> {
+    if (this.expiredSignalled) return Promise.resolve("expired");
     // A request sent before a sign-out (or a newer sign-in) is none of this session's business: nothing is asked for it.
-    if (this.currentSession() !== session) return;
+    if (this.currentSession() !== session) return Promise.resolve("unknown");
+    if (this.confirming !== null) {
+      return this.confirming.session === session
+        ? this.confirming.verdict
+        : Promise.resolve("unknown");
+    }
     // Trusted only within VALID_FOR_MS after it was given, and never when the clock reads before that moment (a clock set
     // backwards, as after the boot of a stick, must not stretch the trust).
     const at = this.now();
@@ -1241,23 +1261,27 @@ export class ServerPlaybackSource implements PlaybackSource {
       at >= this.validAt &&
       at - this.validAt < VALID_FOR_MS
     ) {
-      return;
+      return Promise.resolve("valid");
     }
     let asked: ReturnType<NonNullable<ServerMedia["libraries"]>> | undefined;
     try {
       asked = this.media.libraries?.(session);
     } catch {
-      return;
+      return Promise.resolve("unknown");
     }
-    if (asked === undefined) return;
-    this.confirming = true;
+    if (asked === undefined) return Promise.resolve("unknown");
+    let answered: (word: SessionCheck) => void = () => undefined;
+    const verdict = new Promise<SessionCheck>((resolve) => {
+      answered = resolve;
+    });
+    this.confirming = { session, verdict };
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const done = (word: "expired" | "valid" | "unknown"): void => {
+    const done = (word: SessionCheck): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      this.confirming = false;
+      this.confirming = null;
       this.cancelConfirm = null;
       // Debug builds only: the verdict, in one word.
       trace("play:sessioncheck", word);
@@ -1269,6 +1293,7 @@ export class ServerPlaybackSource implements PlaybackSource {
       if (word === "expired" && this.currentSession() === session) {
         this.expired();
       }
+      answered(word);
     };
     // A call that never settles is an unknown answer, and does not hold the next confirm off for good.
     timer = setTimeout(() => done("unknown"), CONFIRM_LIMIT_MS);
@@ -1284,6 +1309,27 @@ export class ServerPlaybackSource implements PlaybackSource {
         ),
       () => done("unknown"),
     );
+    return verdict;
+  }
+
+  /**
+   * The session check's verdict for a describe, or "unknown" when it is not in before the screen's describe deadline
+   * (`DESCRIBE_TIMEOUT_MS`, which releases the source and so would end the check). The check itself runs on.
+   */
+  private sessionCheckInTime(
+    session: Session,
+    began: number,
+  ): Promise<SessionCheck> {
+    const wait =
+      DESCRIBE_TIMEOUT_MS - CHECK_MARGIN_MS - Math.max(0, this.now() - began);
+    const verdict = this.confirmRefused(session);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve("unknown"), Math.max(0, wait));
+      verdict.then((word) => {
+        clearTimeout(timer);
+        resolve(word);
+      });
+    });
   }
 
   // A refusal seen for `session` signs out only while it is still the held one: a late answer to a request sent before a sign-out

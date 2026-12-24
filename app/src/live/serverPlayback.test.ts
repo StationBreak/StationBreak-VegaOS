@@ -46,6 +46,7 @@ import {
   PREPARE_LIMIT_MS,
   WARM_BYTES_CAP,
 } from "./serverPlayback";
+import { DESCRIBE_TIMEOUT_MS } from "./liveTimings";
 import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
 import { FallbackPolicy } from "./fallbackPolicy";
 import { MAX_PLAYLIST_BYTES, MAX_SUBTITLE_BYTES } from "./streamFetch";
@@ -2737,11 +2738,81 @@ describe("a 403 on the media path", () => {
     const good = forbidden(() => Promise.resolve(listed()), {
       playbackInfo: () => Promise.resolve(refused("HttpForbidden")),
     });
-    await new ServerPlaybackSource(good.media, () => SESSION, {
+    const source = new ServerPlaybackSource(good.media, () => SESSION, {
       onSessionExpired: () => kept++,
-    }).describe(ITEM, 0);
-    await settle();
+    });
+    // A good session: the 403 is the item's own, a dead tune, and a second one within the trust window asks nothing.
+    for (let i = 0; i < 2; i++) {
+      expect(await source.describe(ITEM, 0)).toEqual({
+        kind: "none",
+        reason: "noStream",
+      });
+    }
+    expect(good.checks).toHaveLength(1);
     expect(kept).toBe(0);
+
+    // A check with no answer keeps the card: the session may be the thing refused.
+    const unknown = forbidden(() => Promise.resolve(refused("Timeout")), {
+      playbackInfo: () => Promise.resolve(refused("HttpForbidden")),
+    });
+    expect(
+      await new ServerPlaybackSource(unknown.media, () => SESSION).describe(
+        ITEM,
+        0,
+      ),
+    ).toEqual({ kind: "none", reason: "refused" });
+  });
+
+  it("a slow session check is given up before the screen's deadline, counting a slow PlaybackInfo, and still signs out when it lands", async () => {
+    jest.useFakeTimers();
+    try {
+      let answer: (value: unknown) => void = () => undefined;
+      let signedOut = 0;
+      const { media } = forbidden(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+        {
+          // The server takes most of the deadline to refuse the item.
+          playbackInfo: () =>
+            new Promise((resolve) => {
+              setTimeout(() => resolve(refused("HttpForbidden")), 12_000);
+            }),
+        },
+      );
+      let target: unknown = null;
+      void new ServerPlaybackSource(media, () => SESSION, {
+        onSessionExpired: () => signedOut++,
+      })
+        .describe(ITEM, 0)
+        .then((found) => {
+          target = found;
+        });
+      await jest.advanceTimersByTimeAsync(DESCRIBE_TIMEOUT_MS - 1_000);
+      expect(target).toEqual({ kind: "none", reason: "refused" });
+      answer(refused("SessionExpired"));
+      await jest.advanceTimersByTimeAsync(0);
+      expect(signedOut).toBe(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("two 403s asked at once share one confirming call", async () => {
+    const { media, checks } = forbidden(() => Promise.resolve(listed()), {
+      playbackInfo: () => Promise.resolve(refused("HttpForbidden")),
+    });
+    const source = new ServerPlaybackSource(media, () => SESSION);
+    const both = await Promise.all([
+      source.describe(ITEM, 0),
+      source.describe(ITEM, 0),
+    ]);
+    expect(both).toEqual([
+      { kind: "none", reason: "noStream" },
+      { kind: "none", reason: "noStream" },
+    ]);
+    expect(checks).toHaveLength(1);
   });
 
   it("a 401 still signs out at once, without asking the listing", async () => {
