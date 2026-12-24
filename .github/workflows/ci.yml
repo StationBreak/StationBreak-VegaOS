@@ -11,6 +11,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # ready_for_review: a draft gets no automatic review, so marking it ready has to start CI and with it the review.
+    types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
   group: ci-${{ github.ref }}
