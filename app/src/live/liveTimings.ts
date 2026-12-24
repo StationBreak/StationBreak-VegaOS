@@ -13,7 +13,7 @@ export const BANNER_SERIES_TITLE = true;
 /**
  * Whether the banner has the Fire's second line under the title: the programme's slot and the minutes left, read once when the banner
  * appears (the Fire's `CableBanner` meta line, 94c4c413: the slot from `ProgramText.slot`, "N min left" from `BannerText.minutesLeft`).
- * `false` is the revert: number, name and title only. Not here: a film's year and "N min in" (the label and the Next line are `bannerLabel.ts`).
+ * `false` is the revert: number, name and title only. Not under this switch: a film's year, "N min in", the label and the Next line.
  */
 export const BANNER_TIME_LINE = true;
 /**
