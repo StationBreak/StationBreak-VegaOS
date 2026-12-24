@@ -334,6 +334,18 @@ describe("the edit sheet", () => {
     expect(labels()).toContain("Keep editing");
   });
 
+  it("closes the family question on Back, and counts a new tier as a change", () => {
+    const calls = open();
+    press("Family channel: Off");
+    expect(labels()).not.toContain("Reshuffle");
+    press("Family channel: On");
+    act(() => void mockBack!());
+    expect(labels()).toContain("Family channel: On");
+    act(() => void mockBack!());
+    expect(labels()).toContain("Keep editing");
+    expect(calls.onBack).not.toHaveBeenCalled();
+  });
+
   it("asks before Delete; Cancel and Back keep the channel", () => {
     const calls = open();
     press("Delete channel");

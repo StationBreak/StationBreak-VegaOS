@@ -152,7 +152,8 @@ describe("a new channel", () => {
     expect(said()).toContain("no longer be held to kids content");
     back();
     expect(said()).not.toContain("no longer be held to kids content");
-    press("Family channel: On");
+    expect(tree.root.findAllByType(SourcesScreen)).toHaveLength(0);
+    expect(said()).not.toContain("Choose at least one source");
   });
 
   it("opens Only include from the sources step and comes back to it", () => {

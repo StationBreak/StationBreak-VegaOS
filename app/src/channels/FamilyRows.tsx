@@ -36,14 +36,17 @@ export function FamilyRows(props: {
 }): React.JSX.Element {
   const { draft, asking, onAsk } = props;
   const styles = useThemedStyles(stylesFor);
-  const [full, setFull] = useState<string | null>(null);
+  // Said only of the draft that was turned: any later change takes it down.
+  const [full, setFull] = useState<{
+    readonly draft: ChannelDraft;
+    readonly line: string;
+  } | null>(null);
   const turn = (tier: FamilyTier | null) => {
     const [free] = props.numbers(tier);
     if (free === undefined) {
-      setFull(bandFullLine(tier));
+      setFull({ draft, line: bandFullLine(tier) });
       return;
     }
-    setFull(null);
     props.onChange(withTier(draft, tier, free));
   };
   if (asking)
@@ -78,9 +81,9 @@ export function FamilyRows(props: {
           onPress={() => turn(NEXT_TIER[draft.tier!])}
         />
       )}
-      {full === null ? null : (
+      {full?.draft !== draft ? null : (
         <Text aria-live="polite" style={styles.text}>
-          {full}
+          {full.line}
         </Text>
       )}
     </>
