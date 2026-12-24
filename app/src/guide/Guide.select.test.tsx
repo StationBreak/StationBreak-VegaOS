@@ -368,7 +368,7 @@ describe("the label on the picture (Fire: PictureLabelBar)", () => {
     const withChannel = mount({ currentChannel: 1 });
     expect(labelOf(withChannel.tree)).toHaveLength(1);
     expect(labelOf(withChannel.tree)[0].props.accessibilityLabel).toBe(
-      "1 Show a",
+      "1 Now playing: Show a",
     );
     const without = mount({ currentChannel: undefined });
     expect(labelOf(without.tree)).toHaveLength(0);

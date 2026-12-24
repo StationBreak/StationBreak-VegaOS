@@ -50,4 +50,17 @@ describe("the label on the guide's picture", () => {
     expect(pictureLabelOf(model, null, T0)).toBeNull();
     expect(pictureLabelOf(model, 9999, T0)).toBeNull();
   });
+
+  it("says the live screen's lead and title in place of the row's", () => {
+    const number = model.rows[0].channelNumber;
+    expect(
+      pictureLabelOf(model, number, T0, { label: "upNext", title: "Later" }),
+    ).toMatchObject({ number, lead: "Up next", title: "Later" });
+    expect(
+      pictureLabelOf(model, number, T0, { label: "tuningIn", title: " " }),
+    ).toMatchObject({ lead: null, title: null });
+    expect(
+      pictureLabelOf(model, number, T0, { label: "now", title: "Stand-in" }),
+    ).toMatchObject({ lead: "Now playing", title: "Stand-in" });
+  });
 });

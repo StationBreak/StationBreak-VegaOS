@@ -64,7 +64,7 @@ import {
   type GuideColors,
 } from "../layout/guideTheme";
 import { usePictureLabelCovered } from "./labelCover";
-import { pictureLabelOf } from "./pictureLabel";
+import { pictureLabelOf, type PictureLead } from "./pictureLabel";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import { paletteFor, useGuidePalette } from "./guidePalette";
 import { guideVertical } from "./guideInsets";
@@ -173,6 +173,8 @@ export interface GuideProps {
   readonly describe: (itemId: string) => ProgramInfo | null;
   /** The channel the picture is playing: where the guide opens and where Back first returns. */
   readonly currentChannel?: number | null;
+  /** The live screen's word on the picture (`PictureLead`); undefined takes "Now playing" and the title from the guide's row. */
+  readonly pictureLead?: PictureLead;
   readonly hours?: number;
   /** A test seam for what OK does on a cell (see `GUIDE_SELECT_LIKE_FIRE`): absent, the constant. */
   readonly selectLikeFire?: boolean;
@@ -753,8 +755,14 @@ export function Guide(props: GuideProps) {
   );
   const labelCovered = usePictureLabelCovered();
   const label = useMemo(
-    () => pictureLabelOf(model, props.currentChannel ?? null, nowMs),
-    [model, props.currentChannel, nowMs],
+    () =>
+      pictureLabelOf(
+        model,
+        props.currentChannel ?? null,
+        nowMs,
+        props.pictureLead,
+      ),
+    [model, props.currentChannel, nowMs, props.pictureLead],
   );
   const menuItems = useMemo(
     () =>
@@ -1484,7 +1492,11 @@ export function Guide(props: GuideProps) {
         <View
           pointerEvents="none"
           accessible
-          accessibilityLabel={`${label.number} ${label.title ?? label.channelName}`}
+          accessibilityLabel={`${label.number} ${
+            label.lead === null
+              ? label.channelName
+              : `${label.lead}: ${label.title}`
+          }`}
           style={{
             position: "absolute",
             left: hole.left,
@@ -1563,7 +1575,7 @@ export function Guide(props: GuideProps) {
             >
               {label.lead !== null && label.title !== null ? (
                 <>
-                  {label.lead}{" "}
+                  {label.lead}:{" "}
                   <Text
                     style={{
                       color: GUIDE_COLORS.dark.textPrimary,

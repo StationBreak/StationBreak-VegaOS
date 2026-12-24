@@ -8,6 +8,7 @@ import {
 } from "@amazon-devices/react-native-svg";
 import { Guide } from "./Guide";
 import { useCoverPictureLabel } from "./labelCover";
+import type { PictureLead } from "./pictureLabel";
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import { flatStyle, TEST_WINDOW } from "../layout/testing";
 import { runEngine } from "../runEngine";
@@ -35,7 +36,7 @@ const RUN = runEngine({
   clock: () => 0,
 });
 
-function mount(): ReactTestRenderer {
+function mount(pictureLead?: PictureLead): ReactTestRenderer {
   let tree!: ReactTestRenderer;
   act(() => {
     tree = create(
@@ -46,6 +47,7 @@ function mount(): ReactTestRenderer {
         onTune={jest.fn()}
         onClose={jest.fn()}
         currentChannel={ON_AIR}
+        pictureLead={pictureLead}
       />,
     );
   });
@@ -109,4 +111,20 @@ it("leaves the label off while a page over the guide covers it", () => {
   expect(scrims()).toBe(0);
   act(() => page.unmount());
   expect(scrims()).toBe(1);
+});
+
+it("draws the live screen's lead with Fire's colon", () => {
+  const words = (node: unknown): string =>
+    typeof node === "string"
+      ? node
+      : Array.isArray(node)
+        ? node.map(words).join("")
+        : words((node as { children?: unknown } | null)?.children ?? []);
+  const later = mount({ label: "upNext", title: "A later show" });
+  expect(words(later.toJSON())).toContain("Up next: ");
+  expect(words(later.toJSON())).toContain("A later show");
+  const spoken = later.root.findAll(
+    (n) => n.props.accessibilityLabel === "57 Up next: A later show",
+  );
+  expect(spoken.length).toBeGreaterThan(0);
 });
