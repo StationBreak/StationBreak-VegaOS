@@ -1598,7 +1598,7 @@ export function LiveScreen(props: LiveScreenProps) {
         endAir();
         // Nothing plays here, so the source frees what it holds elsewhere (the last stream's transcode) and overtakes a
         // describe in flight.
-        latest.current.playback.release?.(air.kind === "slate");
+        latest.current.playback.release?.(quiet && air.kind === "slate");
         // A quiet tune keeps another channel's banner (a flip in hand); any other takes down what was up.
         if (quiet) clearBannerOf(air.channel);
         else clearBanner();
@@ -2138,18 +2138,30 @@ export function LiveScreen(props: LiveScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tune, flushEarlyFlips]);
 
-  // Once the picture plays, and only if the viewer is not choosing: the next channel up and down are described ahead, with the time left in
-  // their block (the source keeps them a short while for a flip). Nothing is asked in the background, while signing out, or for a
-  // neighbour that is in a slate or off air; the source never reports a failure of it.
-  // Fire's `NextUp`: the programme after this block on the channel on is asked for a lead before the block ends, so the
-  // cut has no wait for the server in it (#815). Armed again each time a picture comes up.
+  // The programme after `on` on its channel, past station breaks shorter than the lead in all (Fire's `pastBreaks`);
+  // null when a longer break, or no programme, follows.
+  const programmeAfter = (on: Extract<OnAir, { kind: "program" }>) => {
+    let next = afterBlock(latest.current.days, on, on.blockEndMs);
+    while (
+      next?.kind === "slate" &&
+      next.blockEndMs - on.blockEndMs < PRE_RESOLVE_LEAD_MS
+    ) {
+      next = afterBlock(latest.current.days, next, next.blockEndMs);
+    }
+    return next?.kind === "program" &&
+      next.blockStartMs - on.blockEndMs < PRE_RESOLVE_LEAD_MS
+      ? next
+      : null;
+  };
+  // Fire's `NextUp`: that programme is asked for a lead before it starts, so the cut has no wait for the server in it
+  // (#815). Armed again each time a picture comes up.
   const armNextUp = () => {
     if (nextUpTimer.current !== null) clearTimeout(nextUpTimer.current);
     const on = onAirNow.current;
     const token = tuneToken.current;
-    if (on === null || fill.current?.token === token) {
-      return;
-    }
+    if (on === null || fill.current?.token === token) return;
+    const soon = programmeAfter(on);
+    if (soon === null) return;
     const ask = () => {
       const prepare = latest.current.playback.prepare;
       if (prepare === undefined || tuneToken.current !== token) return;
@@ -2157,16 +2169,9 @@ export function LiveScreen(props: LiveScreenProps) {
       if (transport.current?.behind === true || !airAllowedRef.current(on)) {
         return;
       }
-      const days = latest.current.days;
-      let next = onAirAt(days, on.channel, on.blockEndMs);
-      // A station break shorter than the lead: the programme after it (Fire's `pastBreaks`).
-      if (
-        next?.kind === "slate" &&
-        next.blockEndMs - next.blockStartMs < PRE_RESOLVE_LEAD_MS
-      ) {
-        next = onAirAt(days, on.channel, next.blockEndMs);
-      }
-      if (next?.kind !== "program" || !airAllowedRef.current(next)) return;
+      // Read again: a lineup or a lock swapped in since applies.
+      const next = programmeAfter(on);
+      if (next === null || !airAllowedRef.current(next)) return;
       prepare.call(
         latest.current.playback,
         next.itemId,
@@ -2175,11 +2180,14 @@ export function LiveScreen(props: LiveScreenProps) {
         true,
       );
     };
-    const wait = on.blockEndMs - PRE_RESOLVE_LEAD_MS - vnow();
+    const wait = soon.blockStartMs - PRE_RESOLVE_LEAD_MS - vnow();
     if (wait > 0) nextUpTimer.current = setTimeout(ask, wait);
     else ask();
   };
 
+  // Once the picture plays, and only if the viewer is not choosing: the next channel up and down are described ahead, with the time left in
+  // their block (the source keeps them a short while for a flip). Nothing is asked in the background, while signing out, or for a
+  // neighbour that is in a slate or off air; the source never reports a failure of it.
   lookAheadRef.current = () => {
     armNextUp();
     const prepare = latest.current.playback.prepare;

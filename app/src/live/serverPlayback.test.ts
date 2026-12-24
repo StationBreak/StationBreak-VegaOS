@@ -1011,6 +1011,18 @@ describe("the route ladder (one computed route for the request, the URL and the 
       }
     });
 
+    it("asking again for the next programme already held asks the server nothing", async () => {
+      const { source, asked, stopped } = rig();
+      source.prepare(NEXT_ITEM, 55_000, false, true);
+      await flush();
+      const before = asked.length;
+      source.prepare(NEXT_ITEM, 55_000, false, true);
+      await flush();
+      expect(asked.length).toBe(before);
+      expect(stopped).toEqual([]);
+      source.release();
+    });
+
     it("a plain release drops the next programme's answer too", async () => {
       const { source, asked } = rig();
       source.prepare(NEXT_ITEM, 55_000, false, true);

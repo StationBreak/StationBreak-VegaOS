@@ -478,6 +478,15 @@ export class ServerPlaybackSource implements PlaybackSource {
     const flight = `${key}:${item.value}:${forced}`;
     // One programme ahead at a time, and a neighbour's shorter-lived answer for the same item does not stand in for it.
     if (nextUp) {
+      // One already landed for this item is kept: asking again would stop its PlaySession close to the cut.
+      const held = this.prepared.some(
+        (p) =>
+          p.ask.nextUp &&
+          p.key === key &&
+          p.item === item.value &&
+          p.forced === forced,
+      );
+      if (held) return;
       this.dropPrepared((p) => p.ask.nextUp || p.item === item.value);
     }
     if (

@@ -2586,7 +2586,7 @@ describe("LiveScreen", () => {
       /** One channel, tuned at minute `minute` with its picture up. */
       const watch = async (specs: readonly Spec[], minute: number) => {
         jest.setSystemTime(DAY_START + minute * MIN);
-        const days = [dayOf(1, specs)];
+        const days = [dayOf(1, specs), dayOf(2, [[0, 24 * 60, "c", 0]])];
         const run = {
           days,
           daysAt: () => days,
@@ -2624,18 +2624,33 @@ describe("LiveScreen", () => {
         expect(nextUps(source).map((c) => c[0])).toEqual(["b"]);
       });
 
-      it("looks past a station break shorter than the lead, and keeps the answer through it", async () => {
+      it("looks past station breaks shorter than the lead in all, asking a lead before the programme", async () => {
         const { source } = await watch(
           [
             [0, 60, "a", 0],
-            [60, 60.5, null],
+            [60, 60.25, null],
+            [60.25, 60.5, null],
             [60.5, 24 * 60, "b", 0],
           ],
           59.5,
         );
+        // 60 s before b: not yet.
+        expect(nextUps(source)).toEqual([]);
+        await wait(16_000);
         expect(nextUps(source).map((c) => c[0])).toEqual(["b"]);
-        await wait(31_000);
+        // Kept no longer than the source holds it, and past b's start.
+        expect(nextUps(source)[0][1]).toBeLessThanOrEqual(55_000);
+        expect(nextUps(source)[0][1]).toBeGreaterThan(44_000);
+        await wait(15_000);
         expect(source.release).toHaveBeenLastCalledWith(true);
+      });
+
+      it("a flip before the lead asks nothing for the channel left", async () => {
+        const { source } = await watch(AB, 50);
+        act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+        act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+        await wait(10 * MIN);
+        expect(nextUps(source)).toEqual([]);
       });
 
       it("asks nothing across a long slate", async () => {
