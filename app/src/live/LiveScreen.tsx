@@ -794,7 +794,10 @@ export function LiveScreen(props: LiveScreenProps) {
         if (kind === "timeout" && seekingInPlace.current && seekTo !== null) {
           // A paused one holds instead, as any paused play that breaks (Fire `heldBroken`). Its player has only run out of
           // data, so it stays up for its frozen frame (#821).
-          if (!holdRef.current(true)) seekAnewRef.current(seekTo);
+          // While the platform has the player paused for the audio focus nothing is tuned over it: the grant tunes live.
+          if (!holdRef.current(true) && !focusPolicy.current?.waiting) {
+            seekAnewRef.current(seekTo);
+          }
           return;
         }
         // The tune's one fallback first (a failed copy goes to a forced transcode of the same version); the policy refuses a

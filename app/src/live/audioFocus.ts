@@ -27,6 +27,11 @@ export class AudioFocusPolicy {
 
   constructor(private readonly deps: AudioFocusDeps) {}
 
+  /** True while the current tune's player is paused by the platform, until it is granted or lost. */
+  get waiting(): boolean {
+    return this.pausedTune !== null && this.pausedTune === this.deps.tune();
+  }
+
   handle(event: AudioFocusEvent): void {
     if (event === "paused") {
       this.pausedTune = this.deps.tune();

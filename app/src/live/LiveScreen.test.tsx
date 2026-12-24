@@ -4061,6 +4061,18 @@ describe("LiveScreen", () => {
         expect(controller().seek.mock.calls.length).toBe(seeks);
       });
 
+      it("a seek that times out while the audio focus is away tunes nothing until the focus is back (#821)", async () => {
+        const { pending } = await playing();
+        controller().seek.mockReturnValue(true);
+        press("rewind");
+        await wait(5000);
+        act(() => controller().deps.onAudioFocus("paused"));
+        act(() => controller().deps.onError("timeout"));
+        expect(pending).toHaveLength(1);
+        act(() => controller().deps.onAudioFocus("granted"));
+        expect(pending).toHaveLength(2);
+      });
+
       it("a held player that loses the audio focus is dropped, and stays held (#821)", async () => {
         const { source, pending } = await playing();
         controller().seek.mockReturnValue(true);
