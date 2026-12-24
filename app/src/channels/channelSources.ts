@@ -80,6 +80,25 @@ export function toggled(
     : [...sources, source];
 }
 
+/**
+ * The rows of the `held` sources that `listed` lacks, so what a channel holds and the library no longer lists can
+ * still be unticked. A collection with no name left is said to be one, never shown by its ID.
+ */
+export function unlistedRows(
+  held: readonly DraftSource[],
+  listed: readonly SourceRow[],
+): readonly SourceRow[] {
+  return held
+    .filter((h) => !listed.some((row) => sameSource(row.source, h)))
+    .map((source) => ({
+      source,
+      text:
+        source.kind === "collection" && source.label === source.key
+          ? "A collection no longer listed"
+          : source.label,
+    }));
+}
+
 // The longest text the sheet's row draws before it says how many instead (Fire `SOURCES_FIT_CHARS`).
 const SOURCES_FIT_CHARS = 90;
 

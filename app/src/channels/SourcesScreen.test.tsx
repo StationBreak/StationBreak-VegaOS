@@ -174,4 +174,36 @@ describe("SourcesScreen", () => {
     act(() => tree!.root.findByType(SetupField).props.onChangeText("zor"));
     expect(row("Zorro")).toBeDefined();
   });
+
+  it("lists what the library no longer does on its tab, so it can be unticked", () => {
+    const onChange = jest.fn();
+    const gone: DraftSource = {
+      kind: "collection",
+      key: "f".repeat(32),
+      label: "f".repeat(32),
+    };
+    const held = [gone, genre("Gone genre")];
+    act(() => {
+      tree = create(
+        <SourcesScreen
+          heading="Leave out"
+          library={RUN.library}
+          sources={held}
+          onChange={onChange}
+          onDone={jest.fn()}
+        />,
+      );
+    });
+    // Never the ID.
+    expect(
+      row("A collection no longer listed, Updates itself").props.checked,
+    ).toBe(true);
+    act(() =>
+      row("A collection no longer listed, Updates itself").props.onPress(),
+    );
+    expect(onChange).toHaveBeenLastCalledWith([held[1]]);
+    act(() => button("Genres").props.onPress());
+    act(() => row("Gone genre, Updates itself").props.onPress());
+    expect(onChange).toHaveBeenLastCalledWith([gone]);
+  });
 });

@@ -14,6 +14,7 @@ import { useThemedStyles } from "../layout/useThemedStyles";
 import {
   SOURCE_TABS,
   sourceRows,
+  unlistedRows,
   type ChannelLibrary,
   type SourceTab,
 } from "./channelSources";
@@ -31,19 +32,16 @@ export function SourcesScreen(props: {
   const [tab, setTab] = useState<SourceTab>("collection");
   const [search, setSearch] = useState("");
   const { library, sources } = props;
-  // A source from a whole library has no tab; listed with the collections, so it can be unticked.
-  const [libraries] = useState(() =>
-    sources.filter((s) => s.kind === "library"),
-  );
-  const rows = useMemo(
-    () => [
-      ...(tab === "collection"
-        ? libraries.map((source) => ({ source, text: source.label }))
-        : []),
-      ...sourceRows(library, tab, search),
-    ],
-    [library, tab, search, libraries],
-  );
+  // What the channel held on arrival and its tab does not list is listed first, so it can be unticked. A source from
+  // a whole library has no tab of its own: it goes with the collections.
+  const [held] = useState(sources);
+  const rows = useMemo(() => {
+    const listed = sourceRows(library, tab, search);
+    const here = held.filter((s) =>
+      s.kind === "library" ? tab === "collection" : s.kind === tab,
+    );
+    return [...unlistedRows(here, listed), ...listed];
+  }, [library, tab, search, held]);
 
   return (
     <View style={styles.page}>
