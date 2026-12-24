@@ -57,7 +57,7 @@ export function NewChannelScreen(props: {
   const [stale, setStale] = useState<string | null>(null);
   const message = props.message === stale ? null : props.message;
   const saving = props.message === SAVING;
-  const previewLine = usePreviewLine(draft, library, props.preview);
+  const previewLine = usePreviewLine(draft, library, props.preview, true);
   const chosen = hasPool(draft);
   const dirty = changed(draft, props.draft);
   useEffect(() => {
