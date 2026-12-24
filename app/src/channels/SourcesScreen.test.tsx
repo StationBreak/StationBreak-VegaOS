@@ -7,7 +7,13 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { DraftSource } from "@stationbreak/core";
 import { runEngine } from "../runEngine";
 import { SetupButton, SetupField, SetupRow } from "../setup/SetupFrame";
-import { sameSource, sourceRows, sourcesText, toggled } from "./channelSources";
+import {
+  sameSource,
+  sourceRows,
+  sourcesText,
+  toggled,
+  unlistedRows,
+} from "./channelSources";
 import { SourcesScreen } from "./SourcesScreen";
 
 jest.mock("../setup/SetupFrame", () => ({
@@ -209,6 +215,11 @@ describe("SourcesScreen", () => {
         />,
       );
     });
+    // A genre the library still lists is there once, though the channel holds it too.
+    const listed = sourceRows(RUN.library, "genre", "")[0];
+    expect(
+      unlistedRows([listed.source], sourceRows(RUN.library, "genre", "")),
+    ).toEqual([]);
     // Never the ID.
     expect(row("An unnamed collection, Updates itself").props.checked).toBe(
       true,

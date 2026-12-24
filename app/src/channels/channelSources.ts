@@ -90,7 +90,7 @@ const UNNAMED: Partial<Record<DraftSource["kind"], string>> = {
 };
 
 /** A source's words for the screen: its label, never its ID. */
-export const sourceName = (source: DraftSource): string =>
+const sourceName = (source: DraftSource): string =>
   (source.label === source.key ? UNNAMED[source.kind] : undefined) ??
   source.label;
 
