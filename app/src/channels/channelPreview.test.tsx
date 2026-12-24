@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+import React from "react";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import type { ChannelDraft, ChannelPreview } from "@stationbreak/core";
+import { previewText, usePreviewLine, type PreviewOf } from "./channelPreview";
+import type { ChannelLibrary } from "./channelSources";
+
+let mockAnswer: ChannelPreview;
+const mockAsked = jest.fn();
+jest.mock("@stationbreak/core", () => ({
+  ...jest.requireActual("@stationbreak/core"),
+  // eslint-disable-next-line require-yield
+  previewSteps: function* (request: unknown) {
+    mockAsked(request);
+    return mockAnswer;
+  },
+}));
+
+const item = (over: object) => ({
+  id: "i",
+  name: "A film",
+  seriesName: null,
+  season: null,
+  episode: null,
+  minutes: 90,
+  ...over,
+});
+
+const ready = (next: object[]) =>
+  ({
+    kind: "ready",
+    itemCount: 7,
+    totalRuntimeMinutes: 100,
+    next,
+    skipped: [],
+  }) as unknown as ChannelPreview;
+
+describe("the words of a preview", () => {
+  it("lists the next three, an episode by its show and number", () => {
+    const show = item({
+      seriesName: "A show",
+      season: 2,
+      episode: 3,
+      minutes: 22,
+    });
+    expect(previewText(ready([show, item({}), item({}), item({})]))).toBe(
+      "Up next: A show S2E3 (22 min) · A film (90 min) · A film (90 min)",
+    );
+  });
+
+  it("counts what fits when there is nothing to list", () => {
+    expect(previewText(ready([]))).toBe("7 fit so far");
+  });
+});
+
+describe("the sheet's preview line", () => {
+  const draft = {
+    name: "Mine",
+    sources: [{ kind: "tag", key: "a", label: "a" }],
+    leaveOut: [],
+    filters: {},
+    order: "shuffle",
+    seriesCap: 3,
+    filmCap: 1,
+    tier: null,
+    kept: [],
+  } as unknown as ChannelDraft;
+  const library = { snapshot: {} } as unknown as ChannelLibrary;
+  const of = { lineup: () => ({}), editing: null } as unknown as PreviewOf;
+  let line: string | null;
+  function Probe(props: { draft: ChannelDraft }): null {
+    line = usePreviewLine(props.draft, library, of);
+    return null;
+  }
+  let tree: ReactTestRenderer;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockAsked.mockClear();
+    mockAnswer = { kind: "nothingFits", skipped: [] };
+  });
+  afterEach(() => {
+    act(() => tree.unmount());
+    jest.useRealTimers();
+  });
+  const rest = () => act(async () => jest.advanceTimersByTimeAsync(400));
+
+  it("says it is counting, then that nothing fits", async () => {
+    act(() => {
+      tree = create(<Probe draft={draft} />);
+    });
+    expect(line).toBe("Counting what fits…");
+    await rest();
+    expect(line).toBe("Nothing in your libraries fits this channel yet");
+  });
+
+  it("asks again for a new source, and not for a new name", async () => {
+    act(() => {
+      tree = create(<Probe draft={draft} />);
+    });
+    await rest();
+    act(() => tree.update(<Probe draft={{ ...draft, name: "Other" }} />));
+    await rest();
+    expect(mockAsked).toHaveBeenCalledTimes(1);
+    mockAnswer = ready([item({})]);
+    act(() => tree.update(<Probe draft={{ ...draft, order: "inOrder" }} />));
+    expect(line).toBe("Counting what fits…");
+    await rest();
+    expect(line).toBe("Up next: A film (90 min)");
+  });
+
+  it("says nothing fits with nothing to draw from, without reading", async () => {
+    act(() => {
+      tree = create(<Probe draft={{ ...draft, sources: [] }} />);
+    });
+    await rest();
+    expect(line).toBe("Nothing in your libraries fits this channel yet");
+    expect(mockAsked).not.toHaveBeenCalled();
+  });
+});

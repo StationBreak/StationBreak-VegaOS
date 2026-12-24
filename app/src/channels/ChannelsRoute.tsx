@@ -635,6 +635,10 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         <EditChannelScreen
           draft={editing.draft}
           library={run.library}
+          preview={{
+            lineup,
+            editing: "id" in editing ? editing.id : null,
+          }}
           message={copyProblem}
           {...("id" in editing
             ? {
