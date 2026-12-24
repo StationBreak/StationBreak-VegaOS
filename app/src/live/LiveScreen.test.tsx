@@ -6481,6 +6481,35 @@ describe("LiveScreen", () => {
       expect(prepareDays).toHaveBeenCalledTimes(1);
     });
 
+    it("after a sleep past the held day, builds that day before anything tunes (#872)", async () => {
+      let finish: () => void = () => undefined;
+      const prepareDays = jest.fn(
+        (_at: bigint) =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      const daysAt = jest.fn(() => DAYS);
+      app = fakeAppState();
+      const { source, pending } = fakePlayback();
+      mount(source, {
+        run: { ...withPrepare(prepareDays), daysAt } as LineupResult,
+      });
+      await act(async () => pending[0].answer(TARGET));
+      app.send("background");
+      const asked = pending.length;
+      jest.setSystemTime(Number(boundaryOfDays) + MIN);
+      app.send("active");
+      act(() => {
+        jest.advanceTimersByTime(2 * MIN);
+      });
+      expect(prepareDays).toHaveBeenCalledTimes(1);
+      expect(daysAt).not.toHaveBeenCalled();
+      expect(pending.length).toBe(asked);
+      await act(async () => finish());
+      expect(daysAt).toHaveBeenCalled();
+    });
+
     it("waits for a first picture: nothing is asked however long the screen has been open without one", async () => {
       const prepareDays = jest.fn(() => Promise.resolve());
       const { source, pending } = fakePlayback();
