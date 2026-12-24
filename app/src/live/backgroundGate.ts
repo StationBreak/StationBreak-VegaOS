@@ -23,6 +23,9 @@ export class BackgroundGate {
   // Moved on each time the app leaves, so a return still catching up is given up.
   private departures = 0;
 
+  // The departure whose return is catching up, or null.
+  private catchingUp: number | null = null;
+
   constructor(private readonly deps: BackgroundGateDeps) {}
 
   /** True while the app is in the background, or its return is still catching up: no tune is made then. */
@@ -41,7 +44,8 @@ export class BackgroundGate {
 
   /** The app is back. With work to catch up, it stays `inBackground` until that is over, however it ends. */
   leave(): void {
-    if (!this.away) return;
+    // A second "back" for the same departure starts no second catch-up.
+    if (!this.away || this.catchingUp === this.departures) return;
     const back = () => {
       this.away = false;
       this.deps.retune();
@@ -53,6 +57,7 @@ export class BackgroundGate {
       back();
       return;
     }
+    this.catchingUp = departure;
     const done = () => {
       if (isWanted() && this.away) back();
     };

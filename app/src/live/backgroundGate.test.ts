@@ -89,6 +89,15 @@ describe("BackgroundGate", () => {
       },
     );
 
+    it("starts one catch-up however often the app says it is back", async () => {
+      const { gate, calls, waits } = behind();
+      gate.leave();
+      expect(waits).toHaveLength(1);
+      waits[0].resolve();
+      await settle();
+      expect(calls).toEqual(["drop", "release", "retune"]);
+    });
+
     it("gives the return up when the app leaves again, and the next return retunes once", async () => {
       const { gate, calls, waits } = behind();
       expect(waits[0].isWanted()).toBe(true);
