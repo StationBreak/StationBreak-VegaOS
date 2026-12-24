@@ -572,6 +572,10 @@ export function LiveScreen(props: LiveScreenProps) {
   const playerToken = useRef(-1);
   const blockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nextUpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const armNextUpRef = useRef<
+    (slate?: Extract<OnAir, { kind: "slate" }>) => void
+  >(() => undefined);
+  const wasBehind = useRef(false);
   // How far the sitting runs ahead of the clock after a dead programme was moved on from (Fire `Sitting.driftMs`), and the end of the days it
   // was started in: a drift that reaches it goes back to the clock (`driftClears`).
   const driftRef = useRef(0);
@@ -1637,6 +1641,7 @@ export function LiveScreen(props: LiveScreenProps) {
         if (quiet) clearBannerOf(air.channel);
         else clearBanner();
         setStatus(cardFor(identOf(air), air));
+        if (air.kind === "slate") armNextUpRef.current(air);
       } else {
         airing.current = { channel: number, blockStartMs: air.blockStartMs };
         onAirNow.current = air;
@@ -1916,6 +1921,13 @@ export function LiveScreen(props: LiveScreenProps) {
       );
       setTransportLine(line ?? "");
       setStripUp(transport.current?.visible(vnow()) === true);
+      // Fire `BehindPlay.begin` drops the programme asked for ahead: it is not what follows for a viewer behind. Back at
+      // live it is asked for again.
+      const behind = transport.current?.behind === true;
+      if (behind === wasBehind.current) return;
+      wasBehind.current = behind;
+      if (behind) latest.current.playback.dropNextUp?.();
+      else armNextUpRef.current();
     },
     [startAt, airAllowed, refreshDays, vnow],
   );
@@ -2174,26 +2186,21 @@ export function LiveScreen(props: LiveScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tune, flushEarlyFlips]);
 
-  // The programme after `on` on its channel, past station breaks shorter than the lead in all (Fire's `pastBreaks`);
-  // null when a longer break, or no programme, follows.
-  const programmeAfter = (on: Extract<OnAir, { kind: "program" }>) => {
+  // The programme after `on` on its channel, past every station break and ident before it; null when the channel goes off
+  // air first (the end of the day).
+  const programmeAfter = (on: Exclude<OnAir, { kind: "offAir" }>) => {
     let next = afterBlock(latest.current.days, on, on.blockEndMs);
-    while (
-      next?.kind === "slate" &&
-      next.blockEndMs - on.blockEndMs < PRE_RESOLVE_LEAD_MS
-    ) {
+    while (next?.kind === "slate") {
       next = afterBlock(latest.current.days, next, next.blockEndMs);
     }
-    return next?.kind === "program" &&
-      next.blockStartMs - on.blockEndMs < PRE_RESOLVE_LEAD_MS
-      ? next
-      : null;
+    return next?.kind === "program" ? next : null;
   };
   // Fire's `NextUp`: that programme is asked for a lead before it starts, so the cut has no wait for the server in it
-  // (#815). Armed again each time a picture comes up.
-  const armNextUp = () => {
+  // (#815). Armed again each time a picture comes up, on a tune into a station break or ident (`slate`), and when a viewer
+  // behind is back at live.
+  const armNextUp = (slate?: Extract<OnAir, { kind: "slate" }>) => {
     if (nextUpTimer.current !== null) clearTimeout(nextUpTimer.current);
-    const on = onAirNow.current;
+    const on = slate ?? onAirNow.current;
     const token = tuneToken.current;
     if (on === null || fill.current?.token === token) return;
     const soon = programmeAfter(on);
@@ -2220,6 +2227,7 @@ export function LiveScreen(props: LiveScreenProps) {
     if (wait > 0) nextUpTimer.current = setTimeout(ask, wait);
     else ask();
   };
+  armNextUpRef.current = armNextUp;
 
   // Once the picture plays, and only if the viewer is not choosing: the next channel up and down are described ahead, with the time left in
   // their block (the source keeps them a short while for a flip). Nothing is asked in the background, while signing out, or for a

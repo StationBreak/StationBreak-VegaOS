@@ -1241,6 +1241,33 @@ describe("the route ladder (one computed route for the request, the URL and the 
       expect(asked).toHaveLength(warmed + 2);
     });
 
+    it("the next programme's are fetched with the neighbour switch off, and dropping it stops its PlaySession", async () => {
+      const { source, asked, stopped } = warmRig({ warmNeighbourBytes: false });
+      source.prepare(NEXT, 55_000, false, true);
+      await flush();
+      await flush();
+      expect(names(asked)).toEqual([
+        "master.m3u8",
+        "main.m3u8",
+        "-1.mp4",
+        "0.mp4",
+      ]);
+      source.dropNextUp();
+      expect(stopped).toEqual(["play-1"]);
+      // Gone: the tune asks again.
+      const target = await source.describe(NEXT, 0);
+      if (target.kind !== "hlsMse") throw new Error("setup");
+      expect(target.report?.playSessionId?.value).toBe("play-2");
+    });
+
+    it("dropping the next programme leaves a neighbour's answer", async () => {
+      const { source, stopped } = warmRig();
+      source.prepare(NEXT, 60_000);
+      await flush();
+      source.dropNextUp();
+      expect(stopped).toEqual([]);
+    });
+
     it("not unless asked: a look-ahead with no warm flag fetches nothing but the PlaybackInfo", async () => {
       const { source, asked } = warmRig();
       source.prepare(NEXT, 60_000);
