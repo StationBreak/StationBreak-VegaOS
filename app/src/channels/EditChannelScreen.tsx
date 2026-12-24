@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The sheet of a channel of the viewer's own (Fire `EditSheet`): name, sources, Only include, play order, episodes and films in a row, Save, Reshuffle and Delete channel. OK turns a value
-// row, round past the last. Back asks before it drops changes, and does nothing while a change is stored; Delete asks
-// first.
+// The sheet of a channel of the viewer's own (Fire `EditSheet`): name, sources, Only include, play order, episodes and
+// films in a row, Save, Reshuffle and Delete channel. OK turns a value row, round past the last. Back asks before it
+// drops changes, and does nothing while a change is stored; Delete asks first.
 
 import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";

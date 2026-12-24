@@ -6,7 +6,7 @@ import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { ChannelDraft } from "@stationbreak/core";
 import { SetupButton, SetupField } from "../setup/SetupFrame";
-import { SAVING } from "./channelEdit";
+import { SAVING, suggestedName } from "./channelEdit";
 import { NarrowScreen } from "./NarrowScreen";
 import { NewChannelScreen } from "./NewChannelScreen";
 import { SourcesScreen } from "./SourcesScreen";
@@ -149,5 +149,13 @@ describe("a new channel", () => {
     act(() => tree.update(mount(SAVING)));
     back();
     expect(tree.root.findAllByType(SetupField)).toHaveLength(1);
+  });
+
+  it("suggests the first source's name, cut to a name's length, and none without a source", () => {
+    expect(suggestedName(DRAFT)).toBe("");
+    const long = { ...WESTERN, label: ` ${"n".repeat(200)} ` };
+    expect(suggestedName({ ...DRAFT, sources: [long, WESTERN] })).toBe(
+      "n".repeat(100),
+    );
   });
 });

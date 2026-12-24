@@ -38,7 +38,7 @@ function capsTurned(
     : { ...both, [knob]: (both[knob] % 10) + 1 };
 }
 
-export const orderName = (draft: ChannelDraft): string => {
+const orderName = (draft: ChannelDraft): string => {
   if (draft.order !== null) return ORDER_NAMES[draft.order];
   const kept = draft.kept.find((item) => item.kind === "order");
   return ORDER_NAMES[kept?.kind === "order" ? kept.mode : "shuffle"];
