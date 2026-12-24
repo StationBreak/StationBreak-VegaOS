@@ -84,21 +84,24 @@ export function newDraft(lineup: Lineup, seed: bigint): ChannelDraft {
   return blankDraft(lineup, null, seed);
 }
 
+/** What a blank name starts from: the first source's (Fire `suggested`), cut to a name's length; "" with none. */
+export function suggestedName(draft: ChannelDraft): string {
+  return Array.from(draft.sources[0]?.label.trim() ?? "")
+    .slice(0, RULES_LIMITS.MAX_NAME_CODE_POINTS)
+    .join("");
+}
+
 /** The edit that makes `draft` a channel with `newId`. */
 export function createPlan(
   lineup: Lineup,
   draft: ChannelDraft,
   newId: string,
 ): BuildPlan {
-  // A blank name starts from the first source's (Fire `suggested`).
-  const first = draft.sources[0]?.label.trim() ?? "";
   // With no source there is nothing to name it from, and the builder's own refusal asks for one.
   const name =
     draft.name.trim() !== ""
       ? draft.name
-      : Array.from(first || "New channel")
-          .slice(0, RULES_LIMITS.MAX_NAME_CODE_POINTS)
-          .join("");
+      : suggestedName(draft) || "New channel";
   return createChannel({
     lineup,
     draft: { ...draft, name },

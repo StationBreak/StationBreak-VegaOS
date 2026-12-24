@@ -222,6 +222,8 @@ describe("the edit sheet", () => {
           draft={DRAFT}
           library={{} as never}
           message={null}
+          onReshuffle={jest.fn()}
+          onDelete={jest.fn()}
           {...calls}
         />,
       );
@@ -241,7 +243,7 @@ describe("the edit sheet", () => {
     const page = tree!.root.findByType(SourcesScreen);
     act(() => page.props.onChange({ leaveOut: [UNCAPPED.sources[0]] }));
     act(() => page.props.onDone());
-    press("Save and watch");
+    press("Save");
     expect(calls.onSave.mock.calls[0][0]).toMatchObject({
       filters,
       leaveOut: [UNCAPPED.sources[0]],
@@ -249,51 +251,26 @@ describe("the edit sheet", () => {
     });
   });
 
-  it("is headed New channel and ends in Save and watch for one not made yet", () => {
-    const onSave = jest.fn();
+  it("starts on the play order", () => {
     act(() => {
       tree = create(
-        <EditChannelScreen
-          draft={DRAFT}
-          message={null}
-          onSave={onSave}
-          onBack={jest.fn()}
-        />,
-      );
-    });
-    expect(JSON.stringify(tree!.toJSON())).toContain("New channel");
-    expect(labels()).not.toContain("Reshuffle");
-    expect(labels()).not.toContain("Delete channel");
-    press("Save and watch");
-    expect(onSave).toHaveBeenCalledWith(DRAFT);
-  });
-
-  it("starts a new channel on Sources, and a stored one on the play order", () => {
-    const preferred = () =>
-      tree!.root
-        .findAllByType(SetupButton)
-        .filter((b) => b.props.preferred === true)
-        .map((b) => b.props.logAs ?? b.props.label);
-    const sheet = (onDelete?: () => void) =>
-      create(
         <EditChannelScreen
           draft={DRAFT}
           library={{} as never}
           message={null}
           onSave={jest.fn()}
-          onDelete={onDelete}
+          onReshuffle={jest.fn()}
+          onDelete={jest.fn()}
           onBack={jest.fn()}
         />,
       );
-    act(() => {
-      tree = sheet();
     });
-    expect(preferred()).toEqual(["sources"]);
-    act(() => tree!.unmount());
-    act(() => {
-      tree = sheet(jest.fn());
-    });
-    expect(preferred()).toEqual(["Play order: Shuffle"]);
+    expect(
+      tree!.root
+        .findAllByType(SetupButton)
+        .filter((b) => b.props.preferred === true)
+        .map((b) => b.props.label),
+    ).toEqual(["Play order: Shuffle"]);
   });
 
   it("asks before leaving an unsaved leave-out", () => {
@@ -304,6 +281,8 @@ describe("the edit sheet", () => {
           library={{} as never}
           message={null}
           onSave={jest.fn()}
+          onReshuffle={jest.fn()}
+          onDelete={jest.fn()}
           onBack={jest.fn()}
         />,
       );

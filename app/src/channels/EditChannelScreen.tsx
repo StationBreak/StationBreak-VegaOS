@@ -1,22 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The sheet of a channel of the viewer's own (Fire `EditSheet`), also how a new one is made: name, sources, Only
-// include, play order, episodes and films in a row, Save, Reshuffle and Delete channel. OK turns a value
+// The sheet of a channel of the viewer's own (Fire `EditSheet`): name, sources, Only include, play order, episodes and films in a row, Save, Reshuffle and Delete channel. OK turns a value
 // row, round past the last. Back asks before it drops changes, and does nothing while a change is stored; Delete asks
 // first.
 
 import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
-import {
-  canReshuffle,
-  DEFAULT_FILM_CAP,
-  DEFAULT_SERIES_CAP,
-  shownFilmCap,
-  shownSeriesCap,
-  showsCaps,
-  type ChannelDraft,
-  type PlayOrder,
-} from "@stationbreak/core";
+import { canReshuffle, type ChannelDraft } from "@stationbreak/core";
 import { Text } from "../layout/Text";
 import { SetupButton, SetupField } from "../setup/SetupFrame";
 import { addBackListener } from "../stan/openingGate";
@@ -25,32 +15,10 @@ import { useScreenPadding } from "../layout/ScreenFitContext";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import { SAVING } from "./channelEdit";
 import { usePreviewLine, type PreviewOf } from "./channelPreview";
-import { ORDER_NAMES } from "./channelSheetText";
 import { sourcesText, type ChannelLibrary } from "./channelSources";
 import { SourcesScreen } from "./SourcesScreen";
 import { NarrowScreen } from "./NarrowScreen";
-
-const NEXT_ORDER: Record<PlayOrder, PlayOrder> = {
-  shuffle: "rotation",
-  rotation: "inOrder",
-  inOrder: "shuffle",
-};
-
-// Caps run 1 to 10 and round again (core `shownCap`). A turn gives both a value (Fire `capsTurned`): one without the
-// other cannot be saved. From "No limit" it gives both their defaults.
-function capsTurned(
-  draft: ChannelDraft,
-  knob: "seriesCap" | "filmCap",
-): Partial<ChannelDraft> {
-  const shown = shownSeriesCap(draft);
-  const both = {
-    seriesCap: draft.seriesCap ?? DEFAULT_SERIES_CAP,
-    filmCap: draft.filmCap ?? DEFAULT_FILM_CAP,
-  };
-  return shown === null
-    ? { seriesCap: DEFAULT_SERIES_CAP, filmCap: DEFAULT_FILM_CAP }
-    : { ...both, [knob]: (both[knob] % 10) + 1 };
-}
+import { PlayRows } from "./PlayRows";
 
 type Page = "sources" | "narrow";
 
@@ -68,12 +36,6 @@ const editable = (d: ChannelDraft) =>
 const changed = (a: ChannelDraft, b: ChannelDraft) =>
   editable(a) !== editable(b);
 
-const orderName = (draft: ChannelDraft): string => {
-  if (draft.order !== null) return ORDER_NAMES[draft.order];
-  const kept = draft.kept.find((item) => item.kind === "order");
-  return ORDER_NAMES[kept?.kind === "order" ? kept.mode : "shuffle"];
-};
-
 export function EditChannelScreen(props: {
   /** The channel as stored. */
   readonly draft: ChannelDraft;
@@ -84,9 +46,8 @@ export function EditChannelScreen(props: {
   /** What happened to the last change: why it was not made, or that it was. */
   readonly message: string | null;
   readonly onSave: (draft: ChannelDraft) => void;
-  /** Both absent for a channel not made yet, whose one action is Save and watch. */
-  readonly onReshuffle?: () => void;
-  readonly onDelete?: () => void;
+  readonly onReshuffle: () => void;
+  readonly onDelete: () => void;
   readonly onBack: () => void;
 }): React.JSX.Element {
   const { onBack } = props;
@@ -122,12 +83,8 @@ export function EditChannelScreen(props: {
     if (!saving) setStale(props.message);
     setDraft((was) => ({ ...was, ...next }));
   };
-  const series = shownSeriesCap(draft);
-  const films = shownFilmCap(draft);
   const { library } = props;
   const previewLine = usePreviewLine(draft, library, props.preview);
-  // Only a channel not made yet cannot be deleted. Without its library it has no Sources row to start on.
-  const isNew = props.onDelete === undefined && library !== undefined;
 
   return (
     <View style={[styles.screen, padding]}>
@@ -170,16 +127,14 @@ export function EditChannelScreen(props: {
                 label={asking === "delete" ? "Delete" : "Leave"}
                 onPress={() => {
                   setAsking(null);
-                  if (asking === "delete") props.onDelete?.();
+                  if (asking === "delete") props.onDelete();
                   else onBack();
                 }}
               />
             </>
           ) : (
             <>
-              <Text style={styles.text}>
-                {props.onDelete === undefined ? "New channel" : "Edit"}
-              </Text>
+              <Text style={styles.text}>Edit</Text>
               <SetupField
                 label="Name"
                 hint="Name"
@@ -190,8 +145,7 @@ export function EditChannelScreen(props: {
                 <>
                   <SetupButton
                     label={`Sources: ${sourcesText(draft.sources) || "Nothing"}`}
-                    // A new channel starts on the row it cannot be saved without (Fire starts on its sources step).
-                    preferred={from === "sources" || (from === null && isNew)}
+                    preferred={from === "sources"}
                     logAs="sources"
                     onPress={() => open("sources")}
                   />
@@ -203,26 +157,11 @@ export function EditChannelScreen(props: {
                   />
                 </>
               )}
-              <SetupButton
-                label={`Play order: ${orderName(draft)}`}
-                preferred={from === null && !isNew}
-                onPress={() =>
-                  // A kept order turns from Shuffle, as Fire's.
-                  change({ order: NEXT_ORDER[draft.order ?? "shuffle"] })
-                }
+              <PlayRows
+                draft={draft}
+                onChange={change}
+                preferred={from === null}
               />
-              {showsCaps(draft) ? (
-                <>
-                  <SetupButton
-                    label={`Episodes in a row: ${series ?? "No limit"}`}
-                    onPress={() => change(capsTurned(draft, "seriesCap"))}
-                  />
-                  <SetupButton
-                    label={`Films of a collection in a row: ${films ?? "No limit"}`}
-                    onPress={() => change(capsTurned(draft, "filmCap"))}
-                  />
-                </>
-              ) : null}
               {previewLine === null ? null : (
                 <Text aria-live="polite" style={styles.preview}>
                   {previewLine}
@@ -234,24 +173,20 @@ export function EditChannelScreen(props: {
                 </Text>
               )}
               <SetupButton
-                label={props.onDelete === undefined ? "Save and watch" : "Save"}
+                label="Save"
                 onPress={() => {
                   setStale(null);
                   props.onSave(draft);
                 }}
               />
               {/* A new seed for what is stored: not over changes that are not (Fire). */}
-              {!dirty &&
-              canReshuffle(draft) &&
-              props.onReshuffle !== undefined ? (
+              {!dirty && canReshuffle(draft) ? (
                 <SetupButton label="Reshuffle" onPress={props.onReshuffle} />
               ) : null}
-              {props.onDelete === undefined ? null : (
-                <SetupButton
-                  label="Delete channel"
-                  onPress={() => setAsking("delete")}
-                />
-              )}
+              <SetupButton
+                label="Delete channel"
+                onPress={() => setAsking("delete")}
+              />
             </>
           )}
         </ScrollView>
