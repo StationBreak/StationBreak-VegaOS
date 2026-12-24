@@ -59,6 +59,7 @@ describe("a new channel", () => {
       draft={DRAFT}
       library={{} as never}
       preview={{ lineup: () => ({}) as never, editing: null }}
+      numbers={[600, 601]}
       message={message}
       onSave={onSave}
       onBack={onBack}
@@ -111,6 +112,19 @@ describe("a new channel", () => {
       sources: [WESTERN],
       order: "rotation",
     });
+  });
+
+  it("takes another number on the name step, round past the last", () => {
+    pick();
+    act(() => sources().props.onDone());
+    press("Next");
+    press("Number: 600");
+    press("Number: 601");
+    press("Number: 600");
+    press("Save and watch");
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ number: 601, numberChosen: true }),
+    );
   });
 
   it("goes back a step at a time, and asks before dropping what was chosen", () => {

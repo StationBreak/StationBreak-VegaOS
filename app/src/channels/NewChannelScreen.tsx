@@ -17,6 +17,7 @@ import { changed, SAVING, suggestedName } from "./channelEdit";
 import { usePreviewLine, type PreviewOf } from "./channelPreview";
 import type { ChannelLibrary } from "./channelSources";
 import { NarrowScreen } from "./NarrowScreen";
+import { NumberRow } from "./NumberRow";
 import { PlayRows } from "./PlayRows";
 import { SourcesScreen } from "./SourcesScreen";
 
@@ -32,6 +33,8 @@ export function NewChannelScreen(props: {
   readonly library: ChannelLibrary;
   /** What the draft is previewed against. */
   readonly preview: PreviewOf;
+  /** The numbers the channel may take. */
+  readonly numbers: readonly number[];
   /** Why the channel was not made, or that it is being stored. */
   readonly message: string | null;
   readonly onSave: (draft: ChannelDraft) => void;
@@ -167,6 +170,11 @@ export function NewChannelScreen(props: {
               hint="Name"
               value={draft.name}
               onChangeText={(name) => change({ name })}
+            />
+            <NumberRow
+              draft={draft}
+              numbers={props.numbers}
+              onChange={change}
             />
             {previewed}
             {message === null ? null : (

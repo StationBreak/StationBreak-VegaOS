@@ -27,6 +27,7 @@ export const SAVING = "Saving…";
 const editable = (d: ChannelDraft) =>
   JSON.stringify([
     d.name,
+    d.number,
     d.order,
     d.seriesCap,
     d.filmCap,

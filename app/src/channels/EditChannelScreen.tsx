@@ -18,6 +18,7 @@ import { usePreviewLine, type PreviewOf } from "./channelPreview";
 import { sourcesText, type ChannelLibrary } from "./channelSources";
 import { SourcesScreen } from "./SourcesScreen";
 import { NarrowScreen } from "./NarrowScreen";
+import { NumberRow } from "./NumberRow";
 import { PlayRows } from "./PlayRows";
 
 type Page = "sources" | "narrow";
@@ -29,6 +30,8 @@ export function EditChannelScreen(props: {
   readonly library?: ChannelLibrary;
   /** What the draft is previewed against; no preview line without it. */
   readonly preview?: PreviewOf;
+  /** The numbers the channel may take, its own among them. */
+  readonly numbers: readonly number[];
   /** What happened to the last change: why it was not made, or that it was. */
   readonly message: string | null;
   readonly onSave: (draft: ChannelDraft) => void;
@@ -147,6 +150,11 @@ export function EditChannelScreen(props: {
                 draft={draft}
                 onChange={change}
                 preferred={from === null}
+              />
+              <NumberRow
+                draft={draft}
+                numbers={props.numbers}
+                onChange={change}
               />
               {previewLine === null ? null : (
                 <Text aria-live="polite" style={styles.preview}>
