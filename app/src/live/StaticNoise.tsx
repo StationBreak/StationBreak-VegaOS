@@ -33,7 +33,14 @@ export const STATIC_OPACITY = 0.28;
 export const VIGNETTE_START = 0.4;
 export const VIGNETTE_STRENGTH = 0.7;
 
-export function StaticNoise({ onError }: { readonly onError: () => void }) {
+export function StaticNoise({
+  onError,
+  size,
+}: {
+  readonly onError: () => void;
+  /** The box it fills, when that is not the whole screen (the guide's corner). */
+  readonly size?: { readonly width: number; readonly height: number };
+}) {
   const [frame, setFrame] = useState(0);
   const still = useReducedMotion();
   const shown = still ? 0 : frame;
@@ -47,7 +54,8 @@ export function StaticNoise({ onError }: { readonly onError: () => void }) {
     );
     return () => clearInterval(id);
   }, [still]);
-  const { width, height } = useWindowDimensions();
+  const screen = useWindowDimensions();
+  const { width, height } = size ?? screen;
   return (
     <View
       style={[styles.fill, styles.ground]}

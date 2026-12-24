@@ -7,6 +7,7 @@ import {
 } from "react-native";
 import { Path, Svg } from "@amazon-devices/react-native-svg";
 import { formatClock } from "../guide/guideDetails";
+import type { PictureRect } from "../layout/pictureRect";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { StanGround } from "../stan/Ground";
 import { StanScene } from "../stan/StanScene";
@@ -26,7 +27,8 @@ import type { StationSpec } from "./stationCards";
 // A station card as the Fire draws it (`StanScreen.kt`, v1.0.0): Fire's ground (a lift and the halftone) with Stan, and at x = 1000 of its 1920 x 1080
 // stage the headline in Ranchers (cream), the wave rule (orange), the status in Space Mono Bold (orange) and the detail in Space Mono Bold (grey).
 // Sizes and baselines are the Fire's stage units, scaled to the window. Stan moves as the Fire's scene does (`StanScene`). Not drawn: the cable
-// banner's clearing of the bottom corners (it sits over them).
+// banner's clearing of the bottom corners (it sits over them). In the guide's corner (`frame`) only the headline and the status are set, as
+// Fire's `full` false: the rest would be tiny.
 
 const STAGE_WIDTH = 1920;
 const COLUMN_X = 1000;
@@ -55,6 +57,9 @@ const CLOCK_SIZE = 28;
 const CLOCK_TICK_MS = 10_000;
 /** How far the card's lines follow the viewer's font scale (Fire `StanScreen` `MAX_FONT_SCALE`). */
 const MAX_FONT_SCALE = 1.2;
+/** Fire's text floor (`TEXT_FLOOR`, 10 sp) on the 1920-wide stage: the guide's corner never sets smaller. */
+const TEXT_FLOOR = 20;
+const NO_INSETS = { left: 0, right: 0, bottom: 0 };
 const SHADOW = { x: 560, y: 862, rx: 330, ry: 34 };
 const WAVES = 6;
 const WAVE_PATH = `M0 20${Array.from({ length: WAVES }, (_, i) => ` q 18 ${i % 2 === 0 ? -20 : 20} 36 0`).join("")}`;
@@ -67,15 +72,21 @@ export function StationCard({
   spec,
   bannerShown,
   nowMs = Date.now,
+  frame,
 }: {
   readonly spec: StationSpec;
   readonly bannerShown: boolean;
+  /** The guide's picture rectangle, when the card is drawn there rather than on the whole screen. */
+  readonly frame?: PictureRect;
   /** The clock's time. */
   readonly nowMs?: () => number;
 }) {
   const { width, height } = useWindowDimensions();
-  const { left, right, bottom } = useSafeInsets();
-  const k = width / STAGE_WIDTH;
+  const insets = useSafeInsets();
+  const full = frame === undefined;
+  // The corner is inside the safe area already.
+  const { left, right, bottom } = full ? insets : NO_INSETS;
+  const k = (frame?.width ?? width) / STAGE_WIDTH;
   const spoken = bannerShown ? spec.spokenUnderBanner : spec.spoken;
   const columnWidth = STAGE_WIDTH - COLUMN_X - right / k;
   const lines = spec.headline;
@@ -90,6 +101,11 @@ export function StationCard({
   );
   const fit = headlineFit(emWidth, columnWidth);
   const headlineSize = HEADLINE_SIZE * fit;
+  // In stage units, so that it lands on the floor after the corner's scale.
+  const statusSize = Math.max(
+    STATUS_SIZE,
+    (TEXT_FLOOR * width) / STAGE_WIDTH / k,
+  );
   // A line is placed by its baseline: its top is the baseline less the font's ascent.
   const at = (baseline: number, size: number) => ({
     position: "absolute" as const,
@@ -100,7 +116,8 @@ export function StationCard({
   const signOffBaseline = height / k - bottom / k - SIGN_OFF_RISE;
   return (
     <View
-      style={styles.ground}
+      testID="station-card"
+      style={full ? styles.ground : [styles.corner, frame]}
       pointerEvents="none"
       role={spoken === null ? undefined : "alert"}
       aria-label={spoken ?? undefined}
@@ -175,55 +192,59 @@ export function StationCard({
         aria-hidden
         numberOfLines={1}
         style={[
-          at(last + STATUS_DROP, STATUS_SIZE),
-          teletype(STATUS_SIZE * k, STATUS_SPACING_EM, STAN_COLORS.dark.accent),
+          at(last + STATUS_DROP, statusSize),
+          teletype(statusSize * k, STATUS_SPACING_EM, STAN_COLORS.dark.accent),
         ]}
       >
         {spec.status}
       </NativeText>
-      {spec.detail !== null && (
-        <NativeText
-          maxFontSizeMultiplier={MAX_FONT_SCALE}
-          aria-hidden
-          numberOfLines={1}
-          style={[
-            at(last + DETAIL_DROP, DETAIL_SIZE),
-            teletype(DETAIL_SIZE * k, DETAIL_SPACING_EM, STAN_DETAIL_GREY),
-          ]}
-        >
-          {spec.detail}
-        </NativeText>
+      {full && (
+        <>
+          {spec.detail !== null && (
+            <NativeText
+              maxFontSizeMultiplier={MAX_FONT_SCALE}
+              aria-hidden
+              numberOfLines={1}
+              style={[
+                at(last + DETAIL_DROP, DETAIL_SIZE),
+                teletype(DETAIL_SIZE * k, DETAIL_SPACING_EM, STAN_DETAIL_GREY),
+              ]}
+            >
+              {spec.detail}
+            </NativeText>
+          )}
+          {spec.scene === "standby" && (
+            <StandbyBlocks k={k} top={last + BLOCKS_DROP} />
+          )}
+          <NativeText
+            maxFontSizeMultiplier={MAX_FONT_SCALE}
+            aria-hidden
+            numberOfLines={1}
+            style={{
+              position: "absolute",
+              left,
+              top: (signOffBaseline - SIGN_OFF_SIZE * ASCENT) * k,
+              color: STAN_COLORS.dark.cream,
+              fontFamily: STAN_FONTS.voice,
+              fontSize: SIGN_OFF_SIZE * k,
+              lineHeight: SIGN_OFF_SIZE * k,
+            }}
+          >
+            {SIGN_OFF_TEXT}
+          </NativeText>
+          <Clock
+            nowMs={nowMs}
+            style={{
+              position: "absolute",
+              right,
+              width: 400 * k,
+              textAlign: "right",
+              top: (signOffBaseline - CLOCK_SIZE * ASCENT) * k,
+              ...teletype(CLOCK_SIZE * k, 0, STAN_DETAIL_GREY),
+            }}
+          />
+        </>
       )}
-      {spec.scene === "standby" && (
-        <StandbyBlocks k={k} top={last + BLOCKS_DROP} />
-      )}
-      <NativeText
-        maxFontSizeMultiplier={MAX_FONT_SCALE}
-        aria-hidden
-        numberOfLines={1}
-        style={{
-          position: "absolute",
-          left,
-          top: (signOffBaseline - SIGN_OFF_SIZE * ASCENT) * k,
-          color: STAN_COLORS.dark.cream,
-          fontFamily: STAN_FONTS.voice,
-          fontSize: SIGN_OFF_SIZE * k,
-          lineHeight: SIGN_OFF_SIZE * k,
-        }}
-      >
-        {SIGN_OFF_TEXT}
-      </NativeText>
-      <Clock
-        nowMs={nowMs}
-        style={{
-          position: "absolute",
-          right,
-          width: 400 * k,
-          textAlign: "right",
-          top: (signOffBaseline - CLOCK_SIZE * ASCENT) * k,
-          ...teletype(CLOCK_SIZE * k, 0, STAN_DETAIL_GREY),
-        }}
-      />
     </View>
   );
 }
@@ -299,6 +320,11 @@ function StandbyBlocks({
 }
 
 const styles = StyleSheet.create({
+  corner: {
+    position: "absolute",
+    overflow: "hidden",
+    backgroundColor: STAN_GROUND.edge,
+  },
   ground: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: STAN_GROUND.edge,
