@@ -475,6 +475,8 @@ describe("LiveScreen", () => {
       );
       const style = flatStyle(card.props.style);
       expect(style.width).toBeGreaterThan(0);
+      expect(style.height).toBe(((style.width as number) * 9) / 16);
+      expect(style.left).toBeGreaterThan(0);
       expect(style.top).toBeGreaterThanOrEqual(0);
       expect(style.right).toBeUndefined();
       const inCard = JSON.stringify(
@@ -483,6 +485,8 @@ describe("LiveScreen", () => {
           .map((n) => n.props.children),
       );
       expect(inCard).toContain("TECHNICAL DIFFICULTIES");
+      // No sign-off (nor, behind the same gate, the clock and the grey detail).
+      expect(inCard).not.toContain("StationBreak");
     });
 
     it("an answer that comes after the deadline is dropped", async () => {

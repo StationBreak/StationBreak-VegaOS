@@ -3511,8 +3511,15 @@ export function LiveScreen(props: LiveScreenProps) {
           frame={corner}
         />
       )}
-      {status.kind === "card" && !guideOpen && status.station === undefined && (
-        <View style={styles.center} pointerEvents="none">
+      {status.kind === "card" && status.station === undefined && (
+        <View
+          style={
+            corner
+              ? [styles.center, styles.videoInGuide, corner]
+              : styles.center
+          }
+          pointerEvents="none"
+        >
           <View style={styles.card} role="alert">
             <Text style={styles.cardText} aria-label={status.spoken}>
               {status.text}
@@ -3665,7 +3672,6 @@ const styles = StyleSheet.create({
   // The ground behind the picture: black, in every appearance.
   screen: { flex: 1, backgroundColor: "#000000" },
   video: { ...StyleSheet.absoluteFillObject },
-  // The picture in the guide's hole: `pictureRect` gives the place; the fill is undone.
   // The whole screen, until the guide's rectangle is laid over it.
   cornerNoise: {
     position: "absolute",
@@ -3675,6 +3681,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     overflow: "hidden",
   },
+  // The picture in the guide's hole: `pictureRect` gives the place; the fill is undone.
   videoInGuide: { right: undefined, bottom: undefined },
   // As Amazon's captions guide lays it out: the whole screen, transparent, text centred along the bottom.
   captions: {
