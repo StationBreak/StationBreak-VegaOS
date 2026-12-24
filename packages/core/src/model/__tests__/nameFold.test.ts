@@ -13,6 +13,15 @@ describe("foldNameAscii", () => {
     expect(foldNameAscii("Crème BRûLÉE")).toBe("crème brûlÉe");
   });
 
+  test("changes each of the 128 ASCII characters as A-Z folding does", () => {
+    for (let code = 0; code < 128; code++) {
+      const c = String.fromCharCode(code);
+      const folded =
+        code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : c;
+      expect(foldNameAscii(c)).toBe(folded);
+    }
+  });
+
   test("passes a surrogate pair through whole", () => {
     expect(foldNameAscii("A🎬B")).toBe("a🎬b");
   });
