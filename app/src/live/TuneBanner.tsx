@@ -114,6 +114,21 @@ export function TuneBanner(props: {
   const label =
     banner.label === null ? null : LABEL_WORDS[banner.label].toUpperCase();
   const open = row?.picker ?? null;
+  const place = {
+    left: insets.left,
+    right: insets.right,
+    bottom: insets.bottom,
+  };
+  const mark = (
+    <ChannelMark
+      markKey={banner.markKey}
+      initials={markInitialsOf(banner.name)}
+      box={markBox}
+      fontSize={s(24)}
+      color={colors.textPrimary}
+      tint={colors.markTint}
+    />
+  );
   // Read once for what is on, so the minute's tick does not announce the banner again.
   const upNext = banner.label === "upNext";
   const spoken = useMemo(
@@ -138,9 +153,7 @@ export function TuneBanner(props: {
         style={[
           styles.strip,
           {
-            left: insets.left,
-            right: insets.right,
-            bottom: insets.bottom,
+            ...place,
             minHeight: s(116),
             flexDirection: "row",
             alignItems: "center",
@@ -149,14 +162,7 @@ export function TuneBanner(props: {
           chromeSurface(s),
         ]}
       >
-        <ChannelMark
-          markKey={banner.markKey}
-          initials={markInitialsOf(banner.name)}
-          box={markBox}
-          fontSize={s(24)}
-          color={colors.textPrimary}
-          tint={colors.markTint}
-        />
+        {mark}
         <Text
           style={{
             marginLeft: s(24),
@@ -192,9 +198,7 @@ export function TuneBanner(props: {
         style={[
           styles.strip,
           {
-            left: insets.left,
-            right: insets.right,
-            bottom: insets.bottom,
+            ...place,
             minHeight: row === null ? s(116) : s(204),
           },
           chromeSurface(s),
@@ -220,14 +224,7 @@ export function TuneBanner(props: {
             paddingHorizontal: s(32),
           }}
         >
-          <ChannelMark
-            markKey={banner.markKey}
-            initials={markInitialsOf(banner.name)}
-            box={markBox}
-            fontSize={s(24)}
-            color={colors.textPrimary}
-            tint={colors.markTint}
-          />
+          {mark}
           <Text
             style={{
               marginLeft: s(20),

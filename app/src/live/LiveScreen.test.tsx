@@ -4624,6 +4624,20 @@ describe("LiveScreen", () => {
       expect(shown()).not.toContain("Not Shown");
     });
 
+    it("a film shows its production year where an episode line would be", () => {
+      const { source } = fakePlayback();
+      mount(source, {
+        run: titled(
+          info({ title: "A Film", kind: "Movie", productionYear: 1987 }),
+          null,
+        ),
+      });
+      const lines = mounted!.root
+        .findAllByType(Text)
+        .map((t) => [t.props.children].flat().join(""));
+      expect(lines).toContain("1987");
+    });
+
     it("the switch off (bannerSeriesTitle: false) shows the item's own title, as before", () => {
       const { source } = fakePlayback();
       mount(source, {
