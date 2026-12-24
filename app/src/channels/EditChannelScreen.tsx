@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 // The sheet of a channel of the viewer's own (Fire `EditSheet`), also how a new one is made: name, sources, Only
-// include, Leave out, play order, episodes and films in a row, Save, Reshuffle and Delete channel. OK turns a value
+// include, play order, episodes and films in a row, Save, Reshuffle and Delete channel. OK turns a value
 // row, round past the last. Back asks before it drops changes, and does nothing while a change is stored; Delete asks
 // first.
 
@@ -29,7 +29,6 @@ import { ORDER_NAMES } from "./channelSheetText";
 import { sourcesText, type ChannelLibrary } from "./channelSources";
 import { SourcesScreen } from "./SourcesScreen";
 import { NarrowScreen } from "./NarrowScreen";
-import { narrowText } from "./narrowChoices";
 
 const NEXT_ORDER: Record<PlayOrder, PlayOrder> = {
   shuffle: "rotation",
@@ -53,11 +52,7 @@ function capsTurned(
     : { ...both, [knob]: (both[knob] % 10) + 1 };
 }
 
-// A row is bare when it has nothing to list, as Fire's: the rules may still narrow by what it cannot show.
-const summed = (row: string, what: string) =>
-  what === "" ? row : `${row}: ${what}`;
-
-type Page = "sources" | "leaveOut" | "narrow";
+type Page = "sources" | "narrow";
 
 // What the sheet can change, compared by value (Fire's `draft != opened`).
 const editable = (d: ChannelDraft) =>
@@ -147,15 +142,9 @@ export function EditChannelScreen(props: {
       ) : picking !== null && library !== undefined ? (
         <SourcesScreen
           library={library}
-          heading={picking === "leaveOut" ? "Leave out" : "Sources"}
-          sources={draft[picking === "leaveOut" ? "leaveOut" : "sources"]}
-          onChange={(picked) =>
-            change(
-              picking === "leaveOut"
-                ? { leaveOut: picked }
-                : { sources: picked },
-            )
-          }
+          sources={draft.sources}
+          leaveOut={draft.leaveOut}
+          onChange={change}
           onDone={() => setPicking(null)}
         />
       ) : (
@@ -207,16 +196,10 @@ export function EditChannelScreen(props: {
                     onPress={() => open("sources")}
                   />
                   <SetupButton
-                    label={summed("Only include", narrowText(draft.filters))}
+                    label="Only include"
                     preferred={from === "narrow"}
                     logAs="only-include"
                     onPress={() => open("narrow")}
-                  />
-                  <SetupButton
-                    label={summed("Leave out", sourcesText(draft.leaveOut))}
-                    preferred={from === "leaveOut"}
-                    logAs="leave-out"
-                    onPress={() => open("leaveOut")}
                   />
                 </>
               )}

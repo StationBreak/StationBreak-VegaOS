@@ -202,7 +202,7 @@ describe("the edit sheet", () => {
     ).toBe("sources");
     press("Sources: Nothing");
     const page = tree!.root.findByType(SourcesScreen);
-    act(() => page.props.onChange([UNCAPPED.sources[0]]));
+    act(() => page.props.onChange({ sources: [UNCAPPED.sources[0]] }));
     // Back leaves the page, not the channel.
     act(() => void mockBack!());
     expect(calls.onBack).not.toHaveBeenCalled();
@@ -231,16 +231,16 @@ describe("the edit sheet", () => {
     const filters = { ...DRAFT.filters, yearFrom: 1980, yearTo: 1989 };
     act(() => narrow.props.onChange(filters));
     act(() => void mockBack!());
-    expect(labels()).toContain("Only include: 1980 to 1989");
+    expect(labels()).toContain("Only include");
+    expect(labels().join()).not.toContain("Leave out");
     // Unsaved, so Back asks first.
     act(() => void mockBack!());
     expect(labels()).toContain("Keep editing");
     press("Keep editing");
-    press("Leave out");
+    press(/^Sources/);
     const page = tree!.root.findByType(SourcesScreen);
-    act(() => page.props.onChange([UNCAPPED.sources[0]]));
+    act(() => page.props.onChange({ leaveOut: [UNCAPPED.sources[0]] }));
     act(() => page.props.onDone());
-    expect(labels()).toContain("Leave out: Western");
     press("Save and watch");
     expect(calls.onSave.mock.calls[0][0]).toMatchObject({
       filters,
@@ -308,9 +308,9 @@ describe("the edit sheet", () => {
         />,
       );
     });
-    press("Leave out");
+    press(/^Sources/);
     const page = tree!.root.findByType(SourcesScreen);
-    act(() => page.props.onChange([UNCAPPED.sources[0]]));
+    act(() => page.props.onChange({ leaveOut: [UNCAPPED.sources[0]] }));
     act(() => page.props.onDone());
     act(() => void mockBack!());
     expect(labels()).toContain("Keep editing");

@@ -100,8 +100,8 @@ describe("SourcesScreen", () => {
     act(() => {
       tree = create(
         <SourcesScreen
-          heading="Sources"
           library={RUN.library}
+          leaveOut={[]}
           sources={[first.source]}
           onChange={onChange}
           onDone={jest.fn()}
@@ -115,7 +115,7 @@ describe("SourcesScreen", () => {
     act(() => button("Genres").props.onPress());
     expect(row(`${first.text}, Updates itself`).props.checked).toBe(true);
     act(() => row(`${first.text}, Updates itself`).props.onPress());
-    expect(onChange).toHaveBeenCalledWith([]);
+    expect(onChange).toHaveBeenCalledWith({ sources: [] });
     expect(tree!.root.findAllByType(SetupField)).toHaveLength(0);
     act(() => button("Choose shows and films").props.onPress());
     expect(tree!.root.findAllByType(SetupField)).toHaveLength(1);
@@ -138,7 +138,7 @@ describe("SourcesScreen", () => {
     act(() => {
       tree = create(
         <SourcesScreen
-          heading="Sources"
+          leaveOut={[]}
           library={named}
           sources={[library]}
           onChange={onChange}
@@ -147,16 +147,18 @@ describe("SourcesScreen", () => {
       );
     });
     act(() => row("Kids, Updates itself").props.onPress());
-    expect(onChange).toHaveBeenLastCalledWith([]);
+    expect(onChange).toHaveBeenLastCalledWith({ sources: [] });
     act(() => button("Choose shows and films").props.onPress());
     act(() => tree!.root.findByType(SetupField).props.onChangeText("zor"));
     const hit = row("Zorro, Updates itself");
     expect(hit.props.checked).toBe(false);
     act(() => hit.props.onPress());
-    expect(onChange).toHaveBeenLastCalledWith([
-      library,
-      expect.objectContaining({ kind: "show", label: "Zorro" }),
-    ]);
+    expect(onChange).toHaveBeenLastCalledWith({
+      sources: [
+        library,
+        expect.objectContaining({ kind: "show", label: "Zorro" }),
+      ],
+    });
   });
 
   it("does not say a single film updates itself", () => {
@@ -173,7 +175,7 @@ describe("SourcesScreen", () => {
     act(() => {
       tree = create(
         <SourcesScreen
-          heading="Sources"
+          leaveOut={[]}
           library={films}
           sources={[]}
           onChange={jest.fn()}
@@ -212,8 +214,8 @@ describe("SourcesScreen", () => {
     act(() => {
       tree = create(
         <SourcesScreen
-          heading="Leave out"
           library={RUN.library}
+          leaveOut={[]}
           sources={held}
           onChange={onChange}
           onDone={jest.fn()}
@@ -230,12 +232,37 @@ describe("SourcesScreen", () => {
       true,
     );
     act(() => row("An unnamed collection, Updates itself").props.onPress());
-    expect(onChange).toHaveBeenLastCalledWith([held[1], film]);
+    expect(onChange).toHaveBeenLastCalledWith({ sources: [held[1], film] });
     act(() => button("Genres").props.onPress());
     act(() => row("Gone genre, Updates itself").props.onPress());
-    expect(onChange).toHaveBeenLastCalledWith([gone, film]);
+    expect(onChange).toHaveBeenLastCalledWith({ sources: [gone, film] });
     act(() => button("Choose shows and films").props.onPress());
     act(() => row("An unnamed film").props.onPress());
-    expect(onChange).toHaveBeenLastCalledWith([gone, held[1]]);
+    expect(onChange).toHaveBeenLastCalledWith({ sources: [gone, held[1]] });
+  });
+
+  it("ticks what is left out once Leave out is on, and keeps the sources apart", () => {
+    const [first, second] = sourceRows(RUN.library, "genre", "");
+    const onChange = jest.fn();
+    act(() => {
+      tree = create(
+        <SourcesScreen
+          library={RUN.library}
+          sources={[first.source]}
+          leaveOut={[second.source]}
+          onChange={onChange}
+          onDone={jest.fn()}
+        />,
+      );
+    });
+    act(() => button("Genres").props.onPress());
+    act(() => button("Leave out: Off").props.onPress());
+    expect(button("Leave out: On")).toBeDefined();
+    expect(row(`${first.text}, Updates itself`).props.checked).toBe(false);
+    expect(row(`${second.text}, Updates itself`).props.checked).toBe(true);
+    act(() => row(`${first.text}, Updates itself`).props.onPress());
+    expect(onChange).toHaveBeenLastCalledWith({
+      leaveOut: [second.source, first.source],
+    });
   });
 });

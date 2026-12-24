@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { ratingCeilings, type DraftFilters } from "@stationbreak/core";
 import {
-  narrowText,
   onlyTurned,
   ratingTurned,
+  runtimeText,
   runtimeTurned,
+  yearsText,
   yearsTurned,
 } from "./narrowChoices";
 
@@ -32,14 +33,14 @@ const cycle = (turn: (f: DraftFilters) => DraftFilters, from = ANY) => {
 it("turns years, runtime and kind from Any round to Any", () => {
   const years = cycle(yearsTurned);
   expect(years).toHaveLength(12);
-  expect(narrowText(years[1])).toBe("1920 to 1929");
-  expect(narrowText(years[11])).toBe("2020 to 2029");
-  expect(cycle(runtimeTurned).slice(1).map(narrowText)).toEqual([
-    "Up to 30 minutes",
-    "30 to 60 minutes",
-    "60 to 90 minutes",
-    "90 to 120 minutes",
-    "120 or more minutes",
+  expect(yearsText(years[1])).toBe("1920 to 1929");
+  expect(yearsText(years[11])).toBe("2020 to 2029");
+  expect(cycle(runtimeTurned).slice(1).map(runtimeText)).toEqual([
+    "Up to 30",
+    "30 to 60",
+    "60 to 90",
+    "90 to 120",
+    "120 or more",
   ]);
   expect(cycle(onlyTurned).map((f) => f.only)).toEqual([
     null,
