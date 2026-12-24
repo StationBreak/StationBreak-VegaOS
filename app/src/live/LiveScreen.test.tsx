@@ -3784,12 +3784,28 @@ describe("LiveScreen", () => {
         });
         expect(pending).toHaveLength(1);
         expect(shown()).toContain("Paused");
+        expect(controller().stop.mock.calls.length).toBe(stops);
         // Play drops it and tunes the place anew; it is not sought again.
         const seeks = controller().seek.mock.calls.length;
         press("playpause");
         expect(controller().stop.mock.calls.length).toBe(stops + 1);
         expect(pending).toHaveLength(2);
         expect(controller().seek.mock.calls.length).toBe(seeks);
+      });
+
+      it("a held player that loses the audio focus is dropped, and stays held (#821)", async () => {
+        const { source, pending } = await playing();
+        controller().seek.mockReturnValue(true);
+        press("playpause");
+        press("rewind");
+        await wait(5000);
+        act(() => controller().deps.onError("timeout"));
+        const stops = controller().stop.mock.calls.length;
+        act(() => controller().deps.onAudioFocus("lost"));
+        expect(controller().stop.mock.calls.length).toBe(stops + 1);
+        expect(source.release).toHaveBeenCalledTimes(1);
+        expect(shown()).toContain("Paused");
+        expect(pending).toHaveLength(1);
       });
 
       it("a step still pending when the player fails is folded into the place", async () => {

@@ -347,6 +347,9 @@ interface Banner {
 /** A block of a programme, the only kind of air the transport runs on. */
 type ProgramAir = Extract<OnAir, { kind: "program" }>;
 
+/** `playerToken` for a held player kept up only for its frozen frame (#821): it is no tune's. */
+const KEPT_FOR_FRAME = -2;
+
 /** How often the transport is ticked: a step that fell due to settle, and the catch-up at a block's end. */
 const TRANSPORT_TICK_MS = 500;
 
@@ -746,7 +749,18 @@ export function LiveScreen(props: LiveScreenProps) {
       // The platform's player paused or lost the audio focus, or got it back (#199).
       onAudioFocus: (event) => {
         // A held picture never plays without a press: what its player says of the focus starts and drops nothing.
-        if (heldBroken.current === tuneToken.current) return;
+        if (heldBroken.current === tuneToken.current) {
+          // Except a player kept for its frame: one that says it resumed is paused again, one that lost the focus goes.
+          if (playerToken.current === KEPT_FOR_FRAME) {
+            if (event === "lost") {
+              controller.current?.stop();
+              latest.current.playback.release?.();
+            } else {
+              controller.current?.pause();
+            }
+          }
+          return;
+        }
         // A pause by the platform is a pause for the ledger too: the paused minutes are not watched time (#87). The grant
         // that follows tunes the channel again, which ends this visit.
         if (event === "paused") {
@@ -1353,6 +1367,8 @@ export function LiveScreen(props: LiveScreenProps) {
       setStatus({ kind: "loading" });
       // A seek's, a restart's or a fallback's old player keeps playing while the describe is in flight (a channel change has
       // released it already, `playAir`); its position is no longer the viewer's (#125).
+      // One held for its frozen frame goes now instead: a Pause and Play meanwhile must not resume it.
+      if (playerToken.current === KEPT_FOR_FRAME) controller.current?.stop();
       controller.current?.dropPosition();
       // Nothing plays now: the old player is stopped, and the source frees what it may have started before it threw
       // (`describe` records the new transcode before the parts that can throw), as for a failed stream (#181).
@@ -1730,8 +1746,6 @@ export function LiveScreen(props: LiveScreenProps) {
         toMs: number | null,
       ): "tune" | "live" | "lost" => {
         heldBroken.current = -1;
-        // A player kept for its frozen frame goes now, so a Pause and Play before the new one cannot resume it.
-        if (playerToken.current === -1) controller.current?.stop();
         // The new tune has to show its own picture before it can be held again.
         pictured.current = null;
         if (toMs !== null && transport.current?.atCut(toMs) === true) {
@@ -2304,7 +2318,7 @@ export function LiveScreen(props: LiveScreenProps) {
     controller.current?.dropPosition();
     if (keepPicture) {
       // Nothing more it says counts, and it is not sought again: Play tunes anew, which stops it.
-      playerToken.current = -1;
+      playerToken.current = KEPT_FOR_FRAME;
     } else {
       controller.current?.stop();
       latest.current.playback.release?.();
