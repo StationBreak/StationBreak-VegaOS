@@ -79,6 +79,7 @@ jest.mock("./ChannelsScreen", () => ({
 let mockSheet: {
   draft: ChannelDraft;
   copy?: boolean;
+  preview: { origin?: { value: string } };
   onBack: () => void;
   library?: unknown;
   message: string | null;
@@ -198,6 +199,29 @@ describe("Copy to customise", () => {
     expect(row.name).toBe("Mine");
     expect(row.labels).toContain("Custom");
     expect(row.number).toBe(copy.draft.number);
+  });
+
+  it("fills a blank name from the first source", () => {
+    const copy = draftCopy(LINEUP, ID, RANDOM)!;
+    const plan = planOf(LINEUP, copy, "  ");
+    if (plan.kind !== "edit") throw new Error(plan.reason.kind);
+    const lineup = apply(plan.edit);
+    const row = rowsOf(lineup, { ...CTX, lineup }).find(
+      (r) => r.id === plan.id.value,
+    )!;
+    expect(row.name).toBe(copy.draft.sources[0].label);
+  });
+
+  it("keeps the rules the builder cannot show, which need the channel copied", () => {
+    const copy = draftCopy(LINEUP, ID, RANDOM)!;
+    const draft: ChannelDraft = {
+      ...copy.draft,
+      kept: [{ kind: "years", from: 1980, to: 1989 }],
+    };
+    expect(createPlan(LINEUP, draft, copy.newId).kind).toBe("refused");
+    expect(createPlan(LINEUP, draft, copy.newId, copy.origin).kind).toBe(
+      "edit",
+    );
   });
 
   it("says why an adult one, or one past the free five, is not copied", () => {
@@ -357,6 +381,7 @@ describe("ChannelsRoute copying", () => {
     expect(mockSheet!.draft.name).toMatch(/ \(copy\)$/);
     expect(mockSheet!.draft.sources.map((s) => s.label)).toContain("Preschool");
     expect(mockSheet!.draft.tier).toBe("tots");
+    expect(mockSheet!.preview.origin?.value).toBe(ID.value);
   });
 
   it("leaves the picture showing under a builder page from Channels", async () => {

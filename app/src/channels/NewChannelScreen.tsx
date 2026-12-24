@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 // Making a new channel, or a copy of a built-in one, in Fire's three steps (`BuilderSteps`): sources (with Only include
-// and Leave out), how it plays, and its name, ending in Save and watch. Each step carries the preview of what it would air. Back goes a step back,
-// and from the first asks before it drops the choices; while the channel is stored it does nothing.
+// and Leave out), how it plays, and its name, ending in Save and watch. Each step carries the preview of what it would
+// air. Back goes a step back, and from the first asks before it drops the choices; while the channel is stored it does
+// nothing.
 
 import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
