@@ -3776,9 +3776,18 @@ describe("LiveScreen", () => {
         expect(pending).toHaveLength(1);
         expect(controller().stop.mock.calls.length).toBe(stops);
         expect(source.release).not.toHaveBeenCalled();
-        // Play tunes the place anew; the stalled player is not sought again.
+        // The stalled player starts nothing by itself, whatever it says afterwards.
+        act(() => {
+          controller().deps.onSeeked?.();
+          controller().deps.onAudioFocus("paused");
+          controller().deps.onAudioFocus("granted");
+        });
+        expect(pending).toHaveLength(1);
+        expect(shown()).toContain("Paused");
+        // Play drops it and tunes the place anew; it is not sought again.
         const seeks = controller().seek.mock.calls.length;
         press("playpause");
+        expect(controller().stop.mock.calls.length).toBe(stops + 1);
         expect(pending).toHaveLength(2);
         expect(controller().seek.mock.calls.length).toBe(seeks);
       });

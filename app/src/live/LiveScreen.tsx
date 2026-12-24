@@ -745,6 +745,8 @@ export function LiveScreen(props: LiveScreenProps) {
       onPlayer: () => undefined,
       // The platform's player paused or lost the audio focus, or got it back (#199).
       onAudioFocus: (event) => {
+        // A held picture never plays without a press: what its player says of the focus starts and drops nothing.
+        if (heldBroken.current === tuneToken.current) return;
         // A pause by the platform is a pause for the ledger too: the paused minutes are not watched time (#87). The grant
         // that follows tunes the channel again, which ends this visit.
         if (event === "paused") {
@@ -1728,6 +1730,8 @@ export function LiveScreen(props: LiveScreenProps) {
         toMs: number | null,
       ): "tune" | "live" | "lost" => {
         heldBroken.current = -1;
+        // A player kept for its frozen frame goes now, so a Pause and Play before the new one cannot resume it.
+        if (playerToken.current === -1) controller.current?.stop();
         // The new tune has to show its own picture before it can be held again.
         pictured.current = null;
         if (toMs !== null && transport.current?.atCut(toMs) === true) {
