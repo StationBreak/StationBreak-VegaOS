@@ -44,6 +44,7 @@ import {
   type ChannelsScreen as ChannelsScreenState,
 } from "./channelsModel";
 import { ChannelPropertiesSheet } from "./ChannelPropertiesSheet";
+import type { ChannelLibrary } from "./channelSources";
 import { formatClock } from "../guide/guideDetails";
 import type { Describe } from "../guide/holdings";
 import { useOkRepeat } from "../guide/okRepeat";
@@ -103,6 +104,7 @@ export interface ChannelsScreenProps {
   /** Today's days and the programmes' names, for the sheet's "What it holds" and the names of its sources. */
   readonly days?: () => readonly ChannelDay[];
   readonly describe?: Describe;
+  readonly library?: ChannelLibrary;
 }
 
 const DESIGN_WIDTH = 1920;
@@ -790,6 +792,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
           planned={ctx.lineup}
           day={sheetDay}
           describe={props.describe}
+          library={props.library}
           scroll={sheetScroll}
           notes={[readOnly, props.notice, screen.message]}
           s={s}

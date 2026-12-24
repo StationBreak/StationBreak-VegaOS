@@ -678,6 +678,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         // Read as the sheet opens: a run kept past its day's end holds that day still.
         days={() => currentDays(run.days, run.daysAt, Date.now())}
         describe={run.describe}
+        library={run.library}
         choices={opened}
         choosing={choosing}
         onSave={onSave}
