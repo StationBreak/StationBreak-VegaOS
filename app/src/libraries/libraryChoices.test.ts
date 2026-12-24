@@ -219,6 +219,21 @@ describe("Settings, Libraries: changing the choice at once", () => {
     expect(lines()).toEqual([null, "Removing…", "Removing…"]);
   });
 
+  it("an untick says nothing more once its choice is stored, though the rebuild runs on; a rebuild that fails ticks it again", async () => {
+    const { choices, open, changes } = make();
+    await open(new Set([A, B]));
+    const lines = () => choices.getState().rows.map(rowStatusText);
+    choices.move(false);
+    choices.select(); // B off
+    expect(lines()).toEqual([null, "Removing…", null]);
+    changes[0].stored();
+    expect(lines()).toEqual([null, null, null]);
+    expect(choices.getState().rows[1]).toMatchObject({ ticked: false });
+    changes[0].settle("Failed");
+    await flush();
+    expect(choices.getState().rows[1]).toMatchObject({ ticked: true });
+  });
+
   it("a library still being added does not let the last stored one be unticked, so a failed add never leaves an empty choice", async () => {
     const { choices, open, changes } = make();
     await open();

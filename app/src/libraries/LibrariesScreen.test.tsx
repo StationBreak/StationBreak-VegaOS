@@ -350,6 +350,24 @@ describe("the library picker screen", () => {
     expect(onFinished).toHaveBeenCalledTimes(1);
   });
 
+  it("the checklist stays while the choice is stored, Continue not greyed, and presses change nothing (Fire `Content`)", async () => {
+    let finish: (ok: boolean) => void = () => undefined;
+    const save = jest.fn(
+      (_ids: ReadonlySet<string>) =>
+        new Promise<boolean>((resolve) => (finish = resolve)),
+    );
+    const tree = mount({ list: () => Promise.resolve(ok(LIBS)), save });
+    await settled();
+    await press(tree, "Continue");
+    expect(rows(tree)).toHaveLength(3);
+    expect(button(tree, "Continue").props["aria-disabled"]).toBe(false);
+    await act(async () => (rows(tree)[0].props.onPress as () => void)());
+    await press(tree, "Continue");
+    expect(rows(tree)[0].props["aria-checked"]).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+    await act(async () => finish(true));
+  });
+
   it("a server with no usable library says so in Fire's words (the product, not the server) with its details line, and Retry asks again", async () => {
     const list = jest
       .fn<Promise<ServerResult<readonly Library[]>>, []>()
