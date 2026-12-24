@@ -58,6 +58,8 @@ export interface PreviewOf {
   readonly lineup: () => Lineup;
   /** The channel being edited; null for a new one. */
   readonly editing: ChannelId | null;
+  /** The channel a new one is copied from, whose kept rules it carries. */
+  readonly origin?: ChannelId;
 }
 
 /** The line for `draft`; null when there is no library to preview it from. */
@@ -89,7 +91,7 @@ export function usePreviewLine(
         previewSteps({
           draft: wanted,
           editing: target.editing,
-          origin: null,
+          origin: target.origin ?? null,
           lineup: target.lineup(),
           atMs: BigInt(Date.now()),
           readSnapshot: () => snapshot,

@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// "Copy to customise" (#90): the viewer's own channel made from a built-in one, through the core's builder. This slice
-// is Fire's name step only: the copy keeps the built-in's rules, takes a new seed and the first free custom number.
+// "Copy to customise" (#90): the viewer's own channel made from a built-in one, through the core's builder. It
+// opens New channel's three steps (Fire `openCopy`): the copy keeps the built-in's rules, takes a new seed and the
+// first free custom number.
 
 import {
   canAddCustom,
-  createChannel,
   FREE_CUSTOM_CHANNELS,
   openChannel,
   sourceLabelsOf,
-  type BuildPlan,
   type ChannelDraft,
   type ChannelId,
   type Lineup,
@@ -82,7 +81,7 @@ export function draftCopy(
   };
 }
 
-/** What the name step says it is copying (Fire `summaryOf`): the sources, then the play order and family tier. */
+/** What the name step says the channel will play (Fire `summaryOf`): the sources, then the play order and family tier. */
 export function copySummary(
   draft: ChannelDraft,
   library?: ChannelLibrary,
@@ -108,19 +107,4 @@ export function copySummary(
   const play =
     draft.tier === null ? order : `${order}, ${TIER_NAMES[draft.tier]} channel`;
   return sources === "" ? play : `From ${sources}. ${play}`;
-}
-
-/** The edit that saves `copy` under `name`. */
-export function copyPlan(
-  lineup: Lineup,
-  copy: ChannelCopy,
-  name: string,
-): BuildPlan {
-  return createChannel({
-    lineup,
-    draft: { ...copy.draft, name },
-    origin: copy.origin,
-    newId: copy.newId,
-    pro: PRO_ENTITLED,
-  });
 }
