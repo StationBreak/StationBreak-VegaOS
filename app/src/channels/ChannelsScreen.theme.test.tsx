@@ -507,7 +507,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
 });
 
 describe("Reset channels on the real screen", () => {
-  it("stays up saying it is choosing until the plan lands, then closes", async () => {
+  it("stays up saying it is choosing until the plan lands, then shows the list", async () => {
     const onDone = jest.fn();
     const tree = await open(KEEPER, null, onDone);
     const press = (eventType: string) =>
@@ -535,7 +535,15 @@ describe("Reset channels on the real screen", () => {
     await act(async () => {
       await jest.advanceTimersByTimeAsync(60_000);
     });
-    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(choosing()).toBe(0);
+    expect(onDone).not.toHaveBeenCalled();
+    // The list takes keys again, from the Reset row.
+    press("select");
+    expect(
+      tree.root.findAll(
+        (n) => (n.type as unknown) === "Text" && n.props.children === "Cancel",
+      ).length,
+    ).toBeGreaterThan(0);
     act(() => tree.unmount());
   });
 });

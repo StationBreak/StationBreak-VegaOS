@@ -423,10 +423,18 @@ describe("ChannelsRoute reset", () => {
     };
   };
 
-  it("stays up while it plans, and closes when the plan lands", async () => {
+  it("stays on the list when the plan lands, on the Reset row, with nothing to plan on Back", async () => {
     const reset = await resetting();
+    const drawn = screen()?.ctx;
     await act(async () => reset.land());
-    expect(reset.onDone).toHaveBeenCalledTimes(1);
+    expect(reset.onDone).not.toHaveBeenCalled();
+    expect(screen()?.choosing).toBe(false);
+    expect(screen()?.ctx).not.toBe(drawn);
+    expect(screen()?.focus).toBe("reset");
+    expect(screen()?.choices).toEqual([]);
+    act(() => screen()?.onClose());
+    expect(reset.onDone.mock.calls).toEqual([[RUN, null]]);
+    expect(mockReplanned).toHaveBeenCalledTimes(1);
   });
 
   it("forgets only once the plan is accepted, then keeps the new lineup", async () => {
@@ -491,7 +499,7 @@ describe("ChannelsRoute reset", () => {
     await act(async () => forgotten(true));
     await settle();
     expect(reset.kept).toHaveBeenCalledTimes(1);
-    expect(reset.onDone).toHaveBeenCalledTimes(1);
+    expect(screen()?.choosing).toBe(false);
   });
 
   it.each(["Back", "unmount"])(
@@ -663,7 +671,7 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     expect(screen()?.ctx?.lineup).toBe(lineup);
   });
 
-  it("closes once a reset of the stored lineup is made", async () => {
+  it("stays up once a reset of the stored lineup is made", async () => {
     mockReplanned.mockImplementationOnce(() =>
       Promise.resolve({ lineup: { channels: [] } }),
     );
@@ -680,7 +688,8 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     await settle();
     await act(async () => screen()?.onReset());
     await settle();
-    expect(onDone).toHaveBeenCalledWith(run, null);
+    expect(onDone).not.toHaveBeenCalled();
+    expect(screen()?.choosing).toBe(false);
   });
 
   it("carries a turned collections switch into a later screen's replan, which supersedes the first", async () => {
