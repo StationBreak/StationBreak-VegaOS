@@ -10,9 +10,19 @@ cat >"$tmp/bin/gh" <<'GH'
 #!/usr/bin/env bash
 args="$*"
 case "$args" in
-  *"/statuses/"*) printf '%s\n' "$args" >>"$FAKE/posted" ;;
+  *"/statuses/"*) printf '%s\n' "$args" >>"$FAKE/posted"; echo "${GH_TOKEN:-}" >"$FAKE/posted-as" ;;
   *"/compare/"*) cat "$FAKE/diff-${args##*...}" 2>/dev/null || exit 1 ;;
+  "api graphql"*) cat "$FAKE/forced" ;;
   *"/comments?"*) cat "$FAKE/comments" ;;
+  *"/timeline?"*) cat "$FAKE/timeline" ;;
+  *"/statuses?"*)
+    sha="${args%/statuses\?*}"
+    sha="${sha##*/}"
+    # A second file answers from the second read on: a record made while the script ran.
+    if [ -e "$FAKE/read-$sha" ] && [ -e "$FAKE/later-$sha" ]; then cat "$FAKE/later-$sha"; exit; fi
+    : >"$FAKE/read-$sha"
+    cat "$FAKE/statuses-$sha" 2>/dev/null || echo '[]'
+    ;;
   *"/commits?"*) cat "$FAKE/commits" ;;
   *"/pulls/7") cat "$FAKE/pull" ;;
   *) echo "unexpected: $args" >&2; exit 9 ;;
@@ -24,15 +34,23 @@ head="$(printf 'a%.0s' {1..40})"
 old="$(printf 'b%.0s' {1..40})"
 failures=0
 
+# What GraphQL returns: a page per object, the head each force push replaced (null when GitHub has lost it).
+forced() { # before-sha...
+  jq -n '{data:{repository:{pullRequest:{timelineItems:{pageInfo:{hasNextPage:false,endCursor:null},
+    nodes:[$ARGS.positional[] | {beforeCommit:(if . == "null" then null else {oid:.} end)}]}}}}}' --args "$@" >"$FAKE/forced"
+}
 reset() {
   export FAKE="$tmp/fake"
   rm -rf "$FAKE"
   mkdir "$FAKE"
   echo '[]' >"$FAKE/comments"
+  echo '[]' >"$FAKE/timeline"
+  forced
   pull owner
 }
-pull() {
-  jq -n --arg h "$head" --arg u "$1" '{head:{sha:$h},base:{sha:"base"},user:{login:$u}}' >"$FAKE/pull"
+pull() { # author [base-branch]
+  jq -n --arg h "$head" --arg u "$1" --arg r "${2:-main}" \
+    '{head:{sha:$h},base:{sha:"base",ref:$r,repo:{default_branch:"main"}},user:{login:$u}}' >"$FAKE/pull"
 }
 comment() { # login body
   jq --arg u "$1" --arg b "$2" '. + [{user:{login:$u},body:$b}]' "$FAKE/comments" >"$FAKE/next"
@@ -45,8 +63,11 @@ diff_of() { # sha line-number added-text
 }
 expect() { # name state
   local got
-  got="$(PATH="$tmp/bin:$PATH" REPO=o/r PR=7 REVIEWER=owner bash "$script" 2>&1)" || got="exit: $got"
-  if [ "${got%%:*}" = "$2" ] && tail -1 "$FAKE/posted" | grep -q "statuses/$head .*context=review-verdict -f state=$2 "; then
+  rm -f "$FAKE"/read-*
+  local posted="$2"
+  got="$(PATH="$tmp/bin:$PATH" REPO=o/r PR=7 REVIEWER="${REVIEWER:-owner}" bash "$script" 2>&1)" || got="exit: $got"
+  [ "$2" != exit ] || posted=error
+  if [ "${got%%:*}" = "$2" ] && tail -1 "$FAKE/posted" | grep -q "statuses/$head .*context=review-verdict -f state=$posted "; then
     echo "ok: $1"
   else
     echo "FAIL: $1: wanted $2, got: $got"
@@ -95,5 +116,102 @@ expect "Renovate with an unsigned commit" pending
 reset; pull "renovate[bot]"; echo '[{"author":{"login":"renovate[bot]"},"committer":{"login":"other"},"commit":{"verification":{"verified":true}}}]' >"$FAKE/commits"
 expect "a Renovate commit someone else amended" pending
 reset; pull "renovate[bot]"; review "$head" BLOCK; expect "Renovate with a BLOCK" failure
+
+# With the review App on, only the status is written with its token.
+reset; review "$head" OK; GH_TOKEN=actions STATUS_TOKEN=app expect "with a status token" success
+if [ "$(cat "$FAKE/posted-as")" = app ]; then echo "ok: the status is posted with it"; else echo "FAIL: the status is posted with it"; failures=$((failures + 1)); fi
+reset; review "$head" OK; GH_TOKEN=actions STATUS_TOKEN='' expect "with an empty status token" success
+if [ "$(cat "$FAKE/posted-as")" = actions ]; then echo "ok: the status is posted as before"; else echo "FAIL: the status is posted as before"; failures=$((failures + 1)); fi
+
+# Dormant, the App's records mean nothing.
+# The hash the App records for a commit's diff.
+hash_of() {
+  # shellcheck source=review-common.sh
+  (. "$(dirname "$script")/review-common.sh" && normalise <"$FAKE/diff-$1" | hash_change)
+}
+record() { # sha verdict [login] [context] [description]; the change is that of $H
+  local file="$FAKE/statuses-$1"
+  [ -e "$file" ] || echo '[]' >"$file"
+  jq --arg u "${3:-app[bot]}" --arg c "${4:-pr-review}" --arg d "${5:-VERDICT: $2 sha256:$H}" \
+    '[{context:$c,description:$d,creator:{login:$u}}] + .' "$file" >"$FAKE/next"
+  mv "$FAKE/next" "$file"
+}
+H="$(printf '0%.0s' {1..64})"
+reset; record "$head" OK; expect "without the App, a status is no review" pending
+
+# With the App: its statuses are the record, and comments are only hints.
+app() { APP_MODE=true REVIEWER='app[bot]' expect "$@"; }
+hint() { comment 'app[bot]' "Reviewed sha: $1"$'\r\n\r\nVERDICT: OK'; }
+pushed() { # event sha, as REST reports it
+  jq --arg e "$1" --arg s "$2" '. + [if $e == "committed" then {event:$e,sha:$s} else {event:$e,commit_id:$s} end]' \
+    "$FAKE/timeline" >"$FAKE/next"
+  mv "$FAKE/next" "$FAKE/timeline"
+}
+same_change() { diff_of "$old" 1 x; diff_of "$head" 9 x; }
+
+# A fresh pull request whose change is known: $H is its hash.
+areset() {
+  reset
+  diff_of "$head" 1 x
+  H="$(hash_of "$head")"
+}
+areset; record "$head" OK; app "App: a recorded OK" success
+areset; record "$head" CONCERN; app "App: a recorded CONCERN" success
+areset; record "$head" BLOCK; app "App: a recorded BLOCK" failure
+areset; hint "$head"; app "App: a comment alone, edited or forged, counts for nothing" pending
+areset; record "$head" BLOCK; hint "$head"; app "App: a comment edited to OK changes nothing" failure
+areset; record "$head" OK 'github-actions[bot]'; app "App: a status by another creator" pending
+areset; record "$head" BLOCK; record "$head" OK PCritchfield; app "App: nor does theirs clear a BLOCK" failure
+areset; record "$head" OK 'app[bot]' review-verdict; app "App: another context" pending
+for bad in "VERDICT: OK" "VERDICT: ok sha256:$H" "VERDICT: OK sha256:$H " "VERDICT: OK sha256:$H"$'\n' \
+  "Reviewed: VERDICT: OK sha256:$H" "VERDICT: OK sha256:${H:1}" "VERDICT: OK sha256:none" "VERDICT: BLOCK"; do
+  areset; record "$head" OK 'app[bot]' pr-review "$bad"; app "App: a description that does not count: $(printf %q "${bad//"$H"/H}")" pending
+done
+areset; record "$head" BLOCK; record "$head" OK; app "App: a later OK does not clear a BLOCK" failure
+areset; record "$head" BLOCK; app "App: no comment left, the BLOCK stays" failure
+areset; record "$head" OK; record "$head" BLOCK
+jq -c '.[0:1], .[1:]' "$FAKE/statuses-$head" >"$FAKE/next"; mv "$FAKE/next" "$FAKE/statuses-$head"; app "App: every page of statuses is read" failure
+
+# The same commit against another base is another change.
+areset; record "$head" OK; diff_of "$head" 1 'x and much more'; app "App: a pass does not follow the head to a larger diff" pending
+areset; record "$head" BLOCK; diff_of "$head" 1 'x and much more'; app "App: a BLOCK on the head does" failure
+areset; record "$head" OK; rm "$FAKE/diff-$head"; app "App: no pass when the diff cannot be fetched" pending
+areset; record "$old" BLOCK; hint "$old"; rm "$FAKE/diff-$head"; app "App: an earlier BLOCK counts when the diff cannot be fetched" failure
+areset; record "$old" BLOCK 'app[bot]' pr-review "VERDICT: BLOCK sha256:none"; hint "$old"; app "App: a too-large BLOCK sticks" failure
+areset; record "$head" BLOCK 'app[bot]' pr-review "VERDICT: BLOCK sha256:none"; app "App: a too-large BLOCK on the head" failure
+
+# A rebase: another commit, the same change. Its diff is never fetched.
+for event in committed reviewed; do
+  areset; record "$old" BLOCK; pushed "$event" "$old"; record "$head" OK; app "App: a BLOCK carried over a rebase ($event)" failure
+done
+# REST's force-push event names the new head; only GraphQL has the old one.
+areset; record "$old" BLOCK; pushed head_ref_force_pushed "$head"; forced null "$old"; record "$head" OK; app "App: a BLOCK carried over a force push, no comment left" failure
+areset; record "$old" BLOCK; forced; { forced null; cat "$FAKE/forced"; forced "$old"; cat "$FAKE/forced"; } >"$FAKE/pages"; cp "$FAKE/pages" "$FAKE/forced"; app "App: every page of force pushes is read" failure
+areset; record "$head" OK; echo '{"errors":[{}]}' >"$FAKE/forced"; app "App: an unreadable GraphQL answer sets an error" exit
+areset; record "$old" BLOCK; hint "$old"; app "App: a BLOCK carried over a rebase (comment)" failure
+areset; record "$old" OK; hint "$old"; app "App: a rebase keeps its OK" success
+areset; record "$old" OK; hint "$old"; diff_of "$head" 9 x; app "App: line numbers do not count" success
+areset; record "$old" OK; hint "$old"; diff_of "$head" 1 y; app "App: a changed diff" pending
+areset; record "$old" BLOCK; hint "$old"; diff_of "$head" 1 y; app "App: a BLOCK of a changed diff" pending
+areset; record "$old" BLOCK; comment outsider "Reviewed sha: $old"; app "App: only the App's comments give hints" pending
+
+# A status belongs to the commit: a pull request into another branch leaves none.
+areset; record "$head" OK; pull owner release
+if got="$(PATH="$tmp/bin:$PATH" REPO=o/r PR=7 APP_MODE=true REVIEWER='app[bot]' bash "$script")" && [ ! -e "$FAKE/posted" ]; then
+  echo "ok: App: no status into another branch"
+else
+  echo "FAIL: App: no status into another branch: $got"; failures=$((failures + 1))
+fi
+
+areset; record "$head" OK; echo "[{\"context\":\"pr-review\",\"description\":\"VERDICT: BLOCK sha256:$H\",\"creator\":{\"login\":\"app[bot]\"}}]" >"$FAKE/later-$head"
+app "App: a BLOCK recorded while it ran" failure
+areset; record "$head" OK; echo broken >"$FAKE/timeline"; app "App: an unreadable timeline sets an error" exit
+areset; record "$head" OK; echo broken >"$FAKE/statuses-$head"; app "App: unreadable statuses set an error" exit
+areset; record "$head" OK
+if PATH="$tmp/bin:$PATH" REPO=o/r PR=7 APP_MODE=true REVIEWER="" bash "$script" >/dev/null 2>&1 || [ -e "$FAKE/posted" ]; then
+  echo "FAIL: App: an empty login must fail"; failures=$((failures + 1))
+else
+  echo "ok: App: an empty login fails and posts nothing"
+fi
 
 [ "$failures" = 0 ] || { echo "$failures failed"; exit 1; }
