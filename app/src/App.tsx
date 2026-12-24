@@ -254,6 +254,8 @@ const LiveRoute = (props: {
   /** The line under that row: updating, when it updated, or why it did not. */
   updateLine?: string | null;
   startChannel: number | null;
+  /** Watch on the Channels screen, to tune in place (`LiveScreen`'s `tuneRequest`). */
+  tuneRequest?: { readonly number: number };
   /** The guide's Sign out: back to sign-in, signing out of the server (demo data just leaves). `false`: the server could not be told. */
   onSignOut: () => Promise<boolean>;
   /** Select or Back on the question's not-told step. */
@@ -322,6 +324,7 @@ const LiveRoute = (props: {
           onUpdate={props.onUpdate}
           updateLine={props.updateLine}
           startChannel={props.startChannel}
+          tuneRequest={props.tuneRequest}
           lastChannel={lastChannel}
           onDebugResults={props.onDebugResults}
         />
@@ -1452,11 +1455,9 @@ const AppScreens = ({
                   );
                 }}
                 onDone={(next, watch) => {
-                  // The live screen under it stays as it is (the same key) unless a change or Watch asks for a new one.
-                  const retuneTo = (startChannel: number | null) =>
-                    startChannel === null
-                      ? undefined
-                      : { startChannel, liveKey: `channels:${Date.now()}` };
+                  // The live screen under it stays as it is (the same key) unless a change asks for a new one; Watch alone tunes it in place.
+                  const tuneTo = (number: number | null) =>
+                    number === null ? undefined : { tune: { number } };
                   setScreen((now) =>
                     // Nothing new from the screen: what is under it stays, a reset's or a fetch's lineup included.
                     next === run
@@ -1466,7 +1467,7 @@ const AppScreens = ({
                             view: "live",
                             // The number is the old lineup's: the same channel may have another in the one now up.
                             ...(watch !== null &&
-                              retuneTo(
+                              tuneTo(
                                 now.run === run
                                   ? watch
                                   : renumbered(run, now.run, watch),
@@ -1506,6 +1507,7 @@ const AppScreens = ({
               : null
           }
           startChannel={screen.startChannel ?? null}
+          tuneRequest={screen.tune}
           run={run}
           media={media}
           holder={holder}

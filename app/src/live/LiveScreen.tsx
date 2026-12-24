@@ -250,6 +250,8 @@ export interface LiveScreenProps {
   readonly channelsSlot?: React.ReactNode;
   /** The channel number to tune first (Watch on the Channels screen); absent or not on the air, the saved channel, else the first. */
   readonly startChannel?: number | null;
+  /** Watch on the Channels screen: each new object tunes its channel in place, as a pick in the guide does (#729). */
+  readonly tuneRequest?: { readonly number: number };
   /**
    * The last channel watched, kept for the next launch (F1.4 S1.4.2): read once when the screen opens on no chosen channel,
    * written when a different channel is tuned. Null or absent: nothing is read or written (demo data, or ids the store has
@@ -3471,6 +3473,15 @@ export function LiveScreen(props: LiveScreenProps) {
     },
     [tune],
   );
+
+  // One held at mount was for the screen this one replaced.
+  const { tuneRequest } = props;
+  const takenRequest = useRef(tuneRequest);
+  useEffect(() => {
+    if (tuneRequest === takenRequest.current) return;
+    takenRequest.current = tuneRequest;
+    if (tuneRequest !== undefined) onGuideTune(tuneRequest.number);
+  }, [tuneRequest, onGuideTune]);
 
   const onGuideClose = useCallback(() => {
     // A sign-out still finishing ends on the sign-in screen; leaving the app meanwhile would skip the sign-out.
