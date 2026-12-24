@@ -38,13 +38,18 @@ describe("evaluatePoolSteps", () => {
     ["kidsOnly", POOL_KIDS_ONLY],
     ["grownUp", POOL_GROWN_UP],
   ])("driven to the end it equals evaluatePool (%s)", (_name, policy) => {
-    expect(runSync(evaluatePoolSteps(channel, big, policy))).toEqual(
-      evaluatePool(channel, big, policy),
+    // A library of its own on each side, so neither reads the other's held pool.
+    const count = big.items.length;
+    expect(runSync(evaluatePoolSteps(channel, library(count), policy))).toEqual(
+      evaluatePool(channel, library(count), policy),
     );
   });
 
   it("yields once per chunk of items, labelled, for a snapshot larger than the chunk", () => {
-    const steps = evaluatePoolSteps(channel, big, POOL_OPEN);
+    const fresh = library(big.items.length);
+    // The index is built by another channel's pool, so only this pool's own pass is left to walk.
+    evaluatePool({ ...channel, maxRating: null }, fresh, POOL_OPEN);
+    const steps = evaluatePoolSteps(channel, fresh, POOL_OPEN);
     const labels: unknown[] = [];
     for (;;) {
       const next = steps.next();
@@ -52,6 +57,33 @@ describe("evaluatePoolSteps", () => {
       labels.push(next.value);
     }
     expect(labels).toEqual(["pool-items", "pool-items", "pool-items"]);
+  });
+
+  it("hands out the held pool again for the same library, rules and policy, without a second pass", () => {
+    const first = evaluatePool(channel, big, POOL_OPEN);
+    // A new cut-off over the same items, series and collections, as the day build reads it.
+    const again = evaluatePoolSteps(
+      { ...channel },
+      { ...big, cutoffMs: big.cutoffMs + 1n },
+      POOL_OPEN,
+    ).next();
+    expect(again).toEqual({ done: true, value: first });
+    expect(again.value).toBe(first);
+  });
+
+  it("evaluates again when the rules, the policy, the series or the collections differ", () => {
+    const first = evaluatePool(channel, big, POOL_OPEN);
+    const others = [
+      evaluatePool({ ...channel, maxRating: "R" }, big, POOL_OPEN),
+      evaluatePool(channel, big, POOL_KIDS_ONLY),
+      evaluatePool(channel, { ...big, series: new Map(big.series) }, POOL_OPEN),
+      evaluatePool(
+        channel,
+        { ...big, collectionsSynced: !big.collectionsSynced },
+        POOL_OPEN,
+      ),
+    ];
+    for (const other of others) expect(other).not.toBe(first);
   });
 
   it("does not yield for a snapshot smaller than the chunk", () => {

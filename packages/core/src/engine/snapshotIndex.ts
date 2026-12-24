@@ -16,6 +16,7 @@ import {
   ruleSeriesHasEmptyStudioKey2,
 } from "../model/types";
 import type { Source } from "../rules/types";
+import type { Pool } from "./pool";
 import { foldAscii } from "./nameMatch";
 import type { Steps } from "./stepping";
 
@@ -99,6 +100,9 @@ export class SnapshotIndex {
   private years: Map<number, number[]> | null = null;
 
   private duplicateAt: number | null = null;
+
+  /** Pools already evaluated over these items (`evaluatePoolSteps` keys and fills it); gone with the index. */
+  readonly pools = new Map<string, Pool>();
 
   constructor(snapshot: RuleSnapshot) {
     this.snapshot = snapshot;

@@ -64,8 +64,10 @@ describe("a series whose provider ids are not a Map", () => {
     expect(
       evaluatePool(kids, snap, POOL_KIDS_ONLY).items.length,
     ).toBeGreaterThan(0);
-    breakIt(snap);
-    expect(() => evaluatePool(kids, snap, POOL_KIDS_ONLY)).toThrow(
+    // A broken snapshot as a load would hand over, with a series map of its own: one that was evaluated is not changed.
+    const bad = { ...snap, series: new Map(snap.series) };
+    breakIt(bad);
+    expect(() => evaluatePool(kids, bad, POOL_KIDS_ONLY)).toThrow(
       /providerIds must be a Map/,
     );
   });
