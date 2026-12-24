@@ -113,6 +113,8 @@ import {
   FIRST_VISIT_GUIDE,
   MAX_HELD_FLIPS,
   PREPARE_DAYS_DELAY_MS,
+  PRE_RESOLVE_LEAD_MS,
+  PRE_RESOLVE_SLACK_MS,
   FLIP_REPEAT_DELAY_MS,
   FLIP_REPEAT_EVERY_MS,
   FLIP_RELEASE_FALLBACK_MS,
@@ -565,6 +567,7 @@ export function LiveScreen(props: LiveScreenProps) {
   // equals `tuneToken`.
   const playerToken = useRef(-1);
   const blockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const nextUpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // How far the sitting runs ahead of the clock after a dead programme was moved on from (Fire `Sitting.driftMs`), and the end of the days it
   // was started in: a drift that reaches it goes back to the clock (`driftClears`).
   const driftRef = useRef(0);
@@ -1041,7 +1044,7 @@ export function LiveScreen(props: LiveScreenProps) {
     // Debug builds only: the file ended before its block, the card is up.
     trace("play:endedhold");
     endAir();
-    latest.current.playback.release?.();
+    latest.current.playback.release?.(true);
     // The transport is gone, so nothing recomputes its line: a "Paused" or "behind" label would stay over the card (the slate branch clears it too).
     setTransportLine("");
     // The banner of what was playing is not the card's.
@@ -1056,6 +1059,7 @@ export function LiveScreen(props: LiveScreenProps) {
     earlyFlips.current = [];
     if (blockTimer.current !== null) clearTimeout(blockTimer.current);
     blockTimer.current = null;
+    if (nextUpTimer.current !== null) clearTimeout(nextUpTimer.current);
     cancelDead();
     settler.current?.cancel();
     clearEntry();
@@ -1563,6 +1567,7 @@ export function LiveScreen(props: LiveScreenProps) {
         !quiet && airing.current !== null && airing.current.channel !== number;
       if (blockTimer.current !== null) clearTimeout(blockTimer.current);
       blockTimer.current = null;
+      if (nextUpTimer.current !== null) clearTimeout(nextUpTimer.current);
       // Any tune ends a dead hold or stand-ins in progress (a channel change, the next block).
       cancelDead();
       const token = ++tuneToken.current;
@@ -1593,7 +1598,7 @@ export function LiveScreen(props: LiveScreenProps) {
         endAir();
         // Nothing plays here, so the source frees what it holds elsewhere (the last stream's transcode) and overtakes a
         // describe in flight.
-        latest.current.playback.release?.();
+        latest.current.playback.release?.(quiet && air.kind === "slate");
         // A quiet tune keeps another channel's banner (a flip in hand); any other takes down what was up.
         if (quiet) clearBannerOf(air.channel);
         else clearBanner();
@@ -2133,10 +2138,58 @@ export function LiveScreen(props: LiveScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tune, flushEarlyFlips]);
 
+  // The programme after `on` on its channel, past station breaks shorter than the lead in all (Fire's `pastBreaks`);
+  // null when a longer break, or no programme, follows.
+  const programmeAfter = (on: Extract<OnAir, { kind: "program" }>) => {
+    let next = afterBlock(latest.current.days, on, on.blockEndMs);
+    while (
+      next?.kind === "slate" &&
+      next.blockEndMs - on.blockEndMs < PRE_RESOLVE_LEAD_MS
+    ) {
+      next = afterBlock(latest.current.days, next, next.blockEndMs);
+    }
+    return next?.kind === "program" &&
+      next.blockStartMs - on.blockEndMs < PRE_RESOLVE_LEAD_MS
+      ? next
+      : null;
+  };
+  // Fire's `NextUp`: that programme is asked for a lead before it starts, so the cut has no wait for the server in it
+  // (#815). Armed again each time a picture comes up.
+  const armNextUp = () => {
+    if (nextUpTimer.current !== null) clearTimeout(nextUpTimer.current);
+    const on = onAirNow.current;
+    const token = tuneToken.current;
+    if (on === null || fill.current?.token === token) return;
+    const soon = programmeAfter(on);
+    if (soon === null) return;
+    const ask = () => {
+      const prepare = latest.current.playback.prepare;
+      if (prepare === undefined || tuneToken.current !== token) return;
+      if (gate.current?.inBackground || signingOut.current) return;
+      if (transport.current?.behind === true || !airAllowedRef.current(on)) {
+        return;
+      }
+      // Read again: a lineup or a lock swapped in since applies.
+      const next = programmeAfter(on);
+      if (next === null || !airAllowedRef.current(next)) return;
+      prepare.call(
+        latest.current.playback,
+        next.itemId,
+        next.blockStartMs - vnow() + PRE_RESOLVE_SLACK_MS,
+        false,
+        true,
+      );
+    };
+    const wait = soon.blockStartMs - PRE_RESOLVE_LEAD_MS - vnow();
+    if (wait > 0) nextUpTimer.current = setTimeout(ask, wait);
+    else ask();
+  };
+
   // Once the picture plays, and only if the viewer is not choosing: the next channel up and down are described ahead, with the time left in
   // their block (the source keeps them a short while for a flip). Nothing is asked in the background, while signing out, or for a
   // neighbour that is in a slate or off air; the source never reports a failure of it.
   lookAheadRef.current = () => {
+    armNextUp();
     const prepare = latest.current.playback.prepare;
     const tuned = latest.current.channel;
     if (prepare === undefined || tuned === null) return;

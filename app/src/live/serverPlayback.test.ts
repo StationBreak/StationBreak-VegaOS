@@ -992,6 +992,81 @@ describe("the route ladder (one computed route for the request, the URL and the 
       expect(asked).toEqual([]);
     });
 
+    it("the next programme is kept apart from the neighbours, past their lifetime, and through a release that keeps it", async () => {
+      jest.useFakeTimers();
+      try {
+        const { source, asked } = rig({ now: () => Date.now() });
+        source.prepare(NEXT_ITEM, 55_000, false, true);
+        await jest.advanceTimersByTimeAsync(0);
+        // Two neighbours fill their own bound, and do not push it out.
+        source.prepare(ITEM, 30_000);
+        source.prepare("c".repeat(32), 30_000);
+        await jest.advanceTimersByTimeAsync(PREPARED_LIFETIME_MS + 1);
+        source.release(true);
+        const before = asked.length;
+        await source.describe(NEXT_ITEM, 0);
+        expect(asked.length).toBe(before);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("a next programme still being asked at a release that keeps it lands and is used", async () => {
+      let land: () => void = () => undefined;
+      let calls = 0;
+      const { source } = rig(
+        {},
+        {
+          playbackInfo: (_s, item) => {
+            calls += 1;
+            return new Promise((resolve) => {
+              land = () =>
+                resolve(
+                  ok(
+                    playbackInfo(
+                      item,
+                      playSessionId("play-next"),
+                      [copyable("src00001", true)],
+                      new HlsUrls(ADDRESS, item, null),
+                    ),
+                  ),
+                );
+            });
+          },
+        },
+      );
+      source.prepare(NEXT_ITEM, 55_000, false, true);
+      await flush();
+      source.release(true);
+      land();
+      await flush();
+      expect((await source.describe(NEXT_ITEM, 0)).kind).toBe("hlsMse");
+      expect(calls).toBe(1);
+      source.release();
+    });
+
+    it("asking again for the next programme already held asks the server nothing", async () => {
+      const { source, asked, stopped } = rig();
+      source.prepare(NEXT_ITEM, 55_000, false, true);
+      await flush();
+      const before = asked.length;
+      source.prepare(NEXT_ITEM, 55_000, false, true);
+      await flush();
+      expect(asked.length).toBe(before);
+      expect(stopped).toEqual([]);
+      source.release();
+    });
+
+    it("a plain release drops the next programme's answer too", async () => {
+      const { source, asked } = rig();
+      source.prepare(NEXT_ITEM, 55_000, false, true);
+      await flush();
+      source.release();
+      const before = asked.length;
+      await source.describe(NEXT_ITEM, 0);
+      expect(asked.length).toBe(before + 1);
+    });
+
     it("the switch (warmNeighbours false) asks nothing", async () => {
       const { source, asked } = rig({ warmNeighbours: false });
       source.prepare(NEXT_ITEM, 60_000);
