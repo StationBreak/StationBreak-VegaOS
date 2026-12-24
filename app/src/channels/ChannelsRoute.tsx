@@ -13,6 +13,7 @@ import {
 } from "./channelEdit";
 import { addBackListener } from "../stan/openingGate";
 import {
+  freeNumbers,
   isStepsCancelled,
   type ChannelEdit,
   type Lineup,
@@ -638,6 +639,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
             draft={editing.draft}
             library={run.library}
             preview={{ lineup, editing: editing.id }}
+            numbers={freeNumbers(lineup(), editing.draft.tier, editing.id)}
             message={copyProblem}
             onSave={(draft) => storeEdit(savePlan(lineup(), editing.id, draft))}
             onReshuffle={onReshuffle}
@@ -649,6 +651,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
             draft={editing.draft}
             library={run.library}
             preview={{ lineup, editing: null }}
+            numbers={freeNumbers(lineup(), editing.draft.tier)}
             message={copyProblem}
             onSave={(draft) =>
               storeNew(createPlan(lineup(), draft, editing.newId))

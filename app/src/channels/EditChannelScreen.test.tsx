@@ -65,7 +65,11 @@ describe("the edit sheet", () => {
         )!
         .props.onPress(),
     );
-  const open = (draft = DRAFT, message: string | null = null) => {
+  const open = (
+    draft = DRAFT,
+    message: string | null = null,
+    numbers: readonly number[] = [600, 601],
+  ) => {
     const calls = {
       onSave: jest.fn(),
       onReshuffle: jest.fn(),
@@ -74,7 +78,12 @@ describe("the edit sheet", () => {
     };
     act(() => {
       tree = create(
-        <EditChannelScreen draft={draft} message={message} {...calls} />,
+        <EditChannelScreen
+          draft={draft}
+          numbers={numbers}
+          message={message}
+          {...calls}
+        />,
       );
     });
     return calls;
@@ -86,6 +95,7 @@ describe("the edit sheet", () => {
       "Play order: Shuffle",
       "Episodes in a row: 3",
       "Films of a collection in a row: 1",
+      "Number: 600",
       "Save",
       "Reshuffle",
       "Delete channel",
@@ -105,9 +115,32 @@ describe("the edit sheet", () => {
     press(/^Play order/);
     expect(labels()).toEqual([
       "Play order: In order",
+      "Number: 600",
       "Save",
       "Delete channel",
     ]);
+  });
+
+  it("counts a new number as a change to save", () => {
+    const calls = open();
+    press("Number: 600");
+    expect(labels()).not.toContain("Reshuffle");
+    press("Save");
+    expect(calls.onSave).toHaveBeenCalledWith({
+      ...DRAFT,
+      number: 601,
+      numberChosen: true,
+    });
+  });
+
+  it("leaves the number alone with no other to take", () => {
+    open(DRAFT, null, [600]);
+    press("Number: 600");
+    expect(labels()).toContain("Reshuffle");
+    act(() => tree!.unmount());
+    open({ ...DRAFT, number: null }, null, []);
+    press("Number: None free");
+    expect(labels()).toContain("Number: None free");
   });
 
   it("asks on a page of its own, so the sheet's scroll cannot hide the question", () => {
@@ -187,6 +220,7 @@ describe("the edit sheet", () => {
     act(() => {
       tree = create(
         <EditChannelScreen
+          numbers={[]}
           draft={DRAFT}
           library={{} as never}
           message={null}
@@ -219,6 +253,7 @@ describe("the edit sheet", () => {
     act(() => {
       tree = create(
         <EditChannelScreen
+          numbers={[]}
           draft={DRAFT}
           library={{} as never}
           message={null}
@@ -255,6 +290,7 @@ describe("the edit sheet", () => {
     act(() => {
       tree = create(
         <EditChannelScreen
+          numbers={[]}
           draft={DRAFT}
           library={{} as never}
           message={null}
@@ -277,6 +313,7 @@ describe("the edit sheet", () => {
     act(() => {
       tree = create(
         <EditChannelScreen
+          numbers={[]}
           draft={DRAFT}
           library={{} as never}
           message={null}
