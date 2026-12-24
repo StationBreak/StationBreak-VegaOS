@@ -55,16 +55,18 @@ describe("BackgroundGate", () => {
   describe("a return with work to catch up (#872)", () => {
     function behind() {
       const calls: string[] = [];
-      const waits: { resolve(): void; reject(): void }[] = [];
+      const waits: {
+        resolve(): void;
+        reject(): void;
+        isWanted: () => boolean;
+      }[] = [];
       const gate = new BackgroundGate({
         dropTune: () => calls.push("drop"),
         releaseSource: () => calls.push("release"),
-        catchUp: () =>
+        catchUp: (isWanted) =>
           new Promise<void>((resolve, reject) => {
-            waits.push({
-              resolve,
-              reject: () => reject(new Error("given up")),
-            });
+            const fail = () => reject(new Error("given up"));
+            waits.push({ resolve, reject: fail, isWanted });
           }),
         retune: () => calls.push("retune"),
       });
@@ -89,7 +91,10 @@ describe("BackgroundGate", () => {
 
     it("gives the return up when the app leaves again, and the next return retunes once", async () => {
       const { gate, calls, waits } = behind();
+      expect(waits[0].isWanted()).toBe(true);
       gate.enter();
+      // The first build is told to stop, so two never run over each other.
+      expect(waits[0].isWanted()).toBe(false);
       waits[0].resolve();
       await settle();
       expect(gate.inBackground).toBe(true);

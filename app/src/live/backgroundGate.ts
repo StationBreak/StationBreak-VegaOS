@@ -6,8 +6,8 @@ export interface BackgroundGateDeps {
   dropTune(): void;
   /** Frees what the playback source holds elsewhere (the server transcode). */
   releaseSource(): void;
-  /** Work the return has to wait for before it tunes, or null for none. */
-  catchUp?(): Promise<unknown> | null;
+  /** Work the return has to wait for before it tunes, or null for none; `isWanted` turns false when the app leaves again. */
+  catchUp?(isWanted: () => boolean): Promise<unknown> | null;
   /** Tunes again once the app is back: the channel that was on, or the opening one. */
   retune(): void;
 }
@@ -46,14 +46,15 @@ export class BackgroundGate {
       this.away = false;
       this.deps.retune();
     };
-    const wait = this.deps.catchUp?.() ?? null;
+    const departure = this.departures;
+    const isWanted = () => departure === this.departures;
+    const wait = this.deps.catchUp?.(isWanted) ?? null;
     if (wait === null) {
       back();
       return;
     }
-    const departure = this.departures;
     const done = () => {
-      if (departure === this.departures && this.away) back();
+      if (isWanted() && this.away) back();
     };
     wait.then(done, done);
   }

@@ -1155,7 +1155,7 @@ export function LiveScreen(props: LiveScreenProps) {
       },
       releaseSource: () => latest.current.playback.release?.(),
       // Asleep past the day built ahead (#872): that day is built paced before anything tunes, not on the spot by the tune.
-      catchUp: () => {
+      catchUp: (isWanted) => {
         const prepare = runRef.current.prepareDays;
         const now = Date.now();
         // (A fake result in a test may have none.)
@@ -1165,10 +1165,12 @@ export function LiveScreen(props: LiveScreenProps) {
         return prepare(BigInt(now), {
           pause: yieldNow,
           budgetMs: LOAD_BUDGET_MS,
-          isLive: () => mountedRef.current && !signingOut.current,
+          isLive: () => isWanted() && mountedRef.current && !signingOut.current,
         });
       },
       retune: () => {
+        // A catch-up can end after the screen has gone.
+        if (!mountedRef.current) return;
         retuneRef.current();
         // The clock was not drawn while away: show the wall clock now, not at the next minute.
         tickClockRef.current();
