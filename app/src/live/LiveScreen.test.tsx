@@ -3776,12 +3776,14 @@ describe("LiveScreen", () => {
         expect(pending).toHaveLength(1);
         expect(controller().stop.mock.calls.length).toBe(stops);
         expect(source.release).not.toHaveBeenCalled();
-        // The stalled player starts nothing by itself, whatever it says afterwards.
+        // The stalled player starts nothing by itself, whatever it says afterwards: a focus event pauses it again.
+        const pauses = controller().pause.mock.calls.length;
         act(() => {
           controller().deps.onSeeked?.();
           controller().deps.onAudioFocus("paused");
           controller().deps.onAudioFocus("granted");
         });
+        expect(controller().pause.mock.calls.length).toBe(pauses + 2);
         expect(pending).toHaveLength(1);
         expect(shown()).toContain("Paused");
         expect(controller().stop.mock.calls.length).toBe(stops);

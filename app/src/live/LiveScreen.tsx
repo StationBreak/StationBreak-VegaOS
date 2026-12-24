@@ -1365,10 +1365,10 @@ export function LiveScreen(props: LiveScreenProps) {
       }
       const { playback: source } = latest.current;
       setStatus({ kind: "loading" });
-      // A seek's, a restart's or a fallback's old player keeps playing while the describe is in flight (a channel change has
-      // released it already, `playAir`); its position is no longer the viewer's (#125).
       // One held for its frozen frame goes now instead: a Pause and Play meanwhile must not resume it.
       if (playerToken.current === KEPT_FOR_FRAME) controller.current?.stop();
+      // A seek's, a restart's or a fallback's old player keeps playing while the describe is in flight (a channel change has
+      // released it already, `playAir`); its position is no longer the viewer's (#125).
       controller.current?.dropPosition();
       // Nothing plays now: the old player is stopped, and the source frees what it may have started before it threw
       // (`describe` records the new transcode before the parts that can throw), as for a failed stream (#181).
