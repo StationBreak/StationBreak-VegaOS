@@ -8750,6 +8750,32 @@ describe("LiveScreen", () => {
       expect(mockGuideProps?.currentChannel).toBe(1);
     });
 
+    it("tells the guide what its picture label says: the tune's banner, then what is playing (#806, Fire `pictureLabelOf`)", async () => {
+      const lead = () =>
+        (mockGuideProps as unknown as { pictureLead?: unknown }).pictureLead as
+          { label: string; title: string | null } | undefined;
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      openGuide();
+      expect(lead()?.label).toBe("now");
+      // A pick tunes another channel; the guide is opened again while it is on its way.
+      act(() => mockGuideProps?.onTune(2));
+      openGuide();
+      expect(lead()?.label).toBe("tuningIn");
+      const title = lead()?.title;
+      await act(async () => pending[pending.length - 1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+      });
+      expect(lead()).toEqual({ label: "now", title });
+      // A dead one is a card: the channel alone, or what is up next.
+      act(() => controller().deps.onError("timeout"));
+      expect(["now", "upNext"]).toContain(lead()?.label);
+    });
+
     it("and over a card: a channel in its slate is the playing channel", async () => {
       jest.setSystemTime(DAY_START + 70 * MIN);
       const { source } = fakePlayback();
