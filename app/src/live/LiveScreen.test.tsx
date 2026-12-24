@@ -33,6 +33,7 @@ import {
 } from "../layout/testing";
 import { pictureRect } from "../layout/pictureRect";
 import { safeInsets } from "../layout/screenFit";
+import { TuneBanner } from "./TuneBanner";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
 import { CRASH_BACKOFF_MS, LiveRecovery } from "./liveRecovery";
 import { StaticNoise } from "./StaticNoise";
@@ -4639,6 +4640,25 @@ describe("LiveScreen", () => {
         .findAllByType(Text)
         .map((t) => [t.props.children].flat().join(""));
       expect(lines).toContain("1987");
+    });
+
+    it("a flip that settles back where it started shows the programme's banner again", () => {
+      const { source } = fakePlayback();
+      mount(source, {
+        run: titled(info({ title: "Lone Episode" }), info({ kind: "Movie" })),
+      });
+      const banner = () =>
+        mounted!.root
+          .findByType(TuneBanner)
+          .findAllByType(Text)
+          .map((t) => [t.props.children].flat().join(""));
+      for (const eventType of ["up", "down"]) {
+        act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
+        act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
+      }
+      expect(banner()).not.toContain("Lone Episode");
+      act(() => jest.advanceTimersByTime(SETTLE_MS + 1));
+      expect(banner()).toContain("Lone Episode");
     });
 
     it("the switch off (bannerSeriesTitle: false) shows the item's own title, as before", () => {
