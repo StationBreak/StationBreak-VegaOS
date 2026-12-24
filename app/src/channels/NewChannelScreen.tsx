@@ -16,6 +16,7 @@ import { useThemedStyles } from "../layout/useThemedStyles";
 import { changed, SAVING, suggestedName } from "./channelEdit";
 import { usePreviewLine, type PreviewOf } from "./channelPreview";
 import type { ChannelLibrary } from "./channelSources";
+import type { NumbersOf } from "./FamilyRows";
 import { NarrowScreen } from "./NarrowScreen";
 import { NumberRow } from "./NumberRow";
 import { PlayRows } from "./PlayRows";
@@ -33,8 +34,8 @@ export function NewChannelScreen(props: {
   readonly library: ChannelLibrary;
   /** What the draft is previewed against. */
   readonly preview: PreviewOf;
-  /** The numbers the channel may take. */
-  readonly numbers: readonly number[];
+  /** The numbers the channel may take in each tier, its own among them. */
+  readonly numbers: NumbersOf;
   /** Why the channel was not made, or that it is being stored. */
   readonly message: string | null;
   readonly onSave: (draft: ChannelDraft) => void;
@@ -47,6 +48,7 @@ export function NewChannelScreen(props: {
   const [step, setStep] = useState<Step>("sources");
   const [narrowing, setNarrowing] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [asking, setAsking] = useState(false);
   // What the last save came to says nothing of the draft once it is changed (Fire clears it).
   const [stale, setStale] = useState<string | null>(null);
   const message = props.message === stale ? null : props.message;
@@ -58,6 +60,7 @@ export function NewChannelScreen(props: {
     const sub = addBackListener(() => {
       if (saving) return true;
       if (narrowing) setNarrowing(false);
+      else if (asking) setAsking(false);
       else if (leaving) setLeaving(false);
       else if (step === "name") setStep("play");
       else if (step === "play") setStep("sources");
@@ -66,7 +69,7 @@ export function NewChannelScreen(props: {
       return true;
     });
     return () => sub.remove();
-  }, [onBack, saving, narrowing, leaving, step, dirty]);
+  }, [onBack, saving, narrowing, asking, leaving, step, dirty]);
   const change = (next: Partial<ChannelDraft>) => {
     if (!saving) setStale(props.message);
     setDraft((was) => ({ ...was, ...next }));
@@ -151,7 +154,14 @@ export function NewChannelScreen(props: {
         {head}
         {step === "play" ? (
           <>
-            <PlayRows draft={draft} onChange={change} preferred />
+            <PlayRows
+              draft={draft}
+              onChange={change}
+              preferred
+              numbers={props.numbers}
+              asking={asking}
+              onAsk={setAsking}
+            />
             {previewed}
             <SetupButton
               label="Next"
@@ -173,7 +183,7 @@ export function NewChannelScreen(props: {
             />
             <NumberRow
               draft={draft}
-              numbers={props.numbers}
+              numbers={props.numbers(draft.tier)}
               onChange={change}
             />
             {previewed}

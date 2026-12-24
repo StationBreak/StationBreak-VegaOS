@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+// The builder's Family channel and Cap rows (Fire `PlayRowKind.Family` and `Cap`). On starts at Tots, off asks first,
+// and the cap goes round Tots, Kids and Teens. The tier is the channel's number band, so a turn takes that band's first
+// free number, and is not made when it has none.
+
+import React, { useState } from "react";
+import { StyleSheet } from "react-native";
+import {
+  withTier,
+  type ChannelDraft,
+  type FamilyTier,
+} from "@stationbreak/core";
+import { Text } from "../layout/Text";
+import { SetupButton } from "../setup/SetupFrame";
+import type { GuideColors } from "../layout/guideTheme";
+import { useThemedStyles } from "../layout/useThemedStyles";
+import { bandFullLine, TIER_NAMES } from "./familyText";
+
+const NEXT_TIER: Record<FamilyTier, FamilyTier> = {
+  tots: "kids",
+  kids: "teens",
+  teens: "tots",
+};
+
+/** The numbers a channel of a tier's band may take, lowest first. */
+export type NumbersOf = (tier: FamilyTier | null) => readonly number[];
+
+export function FamilyRows(props: {
+  readonly draft: ChannelDraft;
+  readonly numbers: NumbersOf;
+  readonly onChange: (next: Partial<ChannelDraft>) => void;
+  /** Whether the question before turning it off is up; Back closes it, so the screen holds it. */
+  readonly asking: boolean;
+  readonly onAsk: (asking: boolean) => void;
+}): React.JSX.Element {
+  const { draft, asking, onAsk } = props;
+  const styles = useThemedStyles(stylesFor);
+  const [full, setFull] = useState<string | null>(null);
+  const turn = (tier: FamilyTier | null) => {
+    const [free] = props.numbers(tier);
+    if (free === undefined) {
+      setFull(bandFullLine(tier));
+      return;
+    }
+    setFull(null);
+    props.onChange(withTier(draft, tier, free));
+  };
+  if (asking)
+    return (
+      <>
+        <Text style={styles.text}>
+          This channel will no longer be held to kids content
+        </Text>
+        <SetupButton
+          label="Keep it on"
+          preferred
+          onPress={() => onAsk(false)}
+        />
+        <SetupButton
+          label="Turn off"
+          onPress={() => {
+            onAsk(false);
+            turn(null);
+          }}
+        />
+      </>
+    );
+  return (
+    <>
+      <SetupButton
+        label={`Family channel: ${draft.tier === null ? "Off" : "On"}`}
+        onPress={() => (draft.tier === null ? turn("tots") : onAsk(true))}
+      />
+      {draft.tier === null ? null : (
+        <SetupButton
+          label={`Cap: ${TIER_NAMES[draft.tier]}`}
+          onPress={() => turn(NEXT_TIER[draft.tier!])}
+        />
+      )}
+      {full === null ? null : (
+        <Text aria-live="polite" style={styles.text}>
+          {full}
+        </Text>
+      )}
+    </>
+  );
+}
+
+const stylesFor = (c: GuideColors) =>
+  StyleSheet.create({ text: { color: c.textPrimary, fontSize: 32 } });

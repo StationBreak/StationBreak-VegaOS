@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The rows that say how a channel plays (Fire `PlayStep`): the order, and the two in-a-row caps where the order has
-// them. OK turns each, round past the last.
+// The rows that say how a channel plays (Fire `PlayStep`): the order, the two in-a-row caps where the order has
+// them, and the family rows. OK turns each value, round past the last.
 
 import React from "react";
 import {
@@ -15,6 +15,7 @@ import {
 } from "@stationbreak/core";
 import { SetupButton } from "../setup/SetupFrame";
 import { ORDER_NAMES } from "./channelSheetText";
+import { FamilyRows, type NumbersOf } from "./FamilyRows";
 
 const NEXT_ORDER: Record<PlayOrder, PlayOrder> = {
   shuffle: "rotation",
@@ -49,6 +50,10 @@ export function PlayRows(props: {
   readonly onChange: (next: Partial<ChannelDraft>) => void;
   /** Whether the focus starts on the order row. */
   readonly preferred: boolean;
+  readonly numbers: NumbersOf;
+  /** `FamilyRows`' question, which the screen holds. */
+  readonly asking: boolean;
+  readonly onAsk: (asking: boolean) => void;
 }): React.JSX.Element {
   const { draft, onChange } = props;
   return (
@@ -73,6 +78,13 @@ export function PlayRows(props: {
           />
         </>
       ) : null}
+      <FamilyRows
+        draft={draft}
+        numbers={props.numbers}
+        onChange={onChange}
+        asking={props.asking}
+        onAsk={props.onAsk}
+      />
     </>
   );
 }

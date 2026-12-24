@@ -28,6 +28,7 @@ const editable = (d: ChannelDraft) =>
   JSON.stringify([
     d.name,
     d.number,
+    d.tier,
     d.order,
     d.seriesCap,
     d.filmCap,

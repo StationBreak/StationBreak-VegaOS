@@ -17,6 +17,7 @@ import { changed, SAVING } from "./channelEdit";
 import { usePreviewLine, type PreviewOf } from "./channelPreview";
 import { sourcesText, type ChannelLibrary } from "./channelSources";
 import { SourcesScreen } from "./SourcesScreen";
+import type { NumbersOf } from "./FamilyRows";
 import { NarrowScreen } from "./NarrowScreen";
 import { NumberRow } from "./NumberRow";
 import { PlayRows } from "./PlayRows";
@@ -30,8 +31,8 @@ export function EditChannelScreen(props: {
   readonly library?: ChannelLibrary;
   /** What the draft is previewed against; no preview line without it. */
   readonly preview?: PreviewOf;
-  /** The numbers the channel may take, its own among them. */
-  readonly numbers: readonly number[];
+  /** The numbers the channel may take in each tier, its own among them. */
+  readonly numbers: NumbersOf;
   /** What happened to the last change: why it was not made, or that it was. */
   readonly message: string | null;
   readonly onSave: (draft: ChannelDraft) => void;
@@ -45,6 +46,7 @@ export function EditChannelScreen(props: {
   const [draft, setDraft] = useState(props.draft);
   const [asking, setAsking] = useState<"delete" | "leave" | null>(null);
   const [picking, setPicking] = useState<Page | null>(null);
+  const [askingOff, setAskingOff] = useState(false);
   // The sheet comes back with the focus on the row that opened the page (Fire).
   const [from, setFrom] = useState<Page | null>(null);
   const open = (page: Page) => {
@@ -61,13 +63,14 @@ export function EditChannelScreen(props: {
       // Back on a question is its way out.
       if (saving) return true;
       if (picking !== null) setPicking(null);
+      else if (askingOff) setAskingOff(false);
       else if (asking !== null) setAsking(null);
       else if (dirty) setAsking("leave");
       else onBack();
       return true;
     });
     return () => sub.remove();
-  }, [onBack, picking, asking, dirty, saving]);
+  }, [onBack, picking, askingOff, asking, dirty, saving]);
   const change = (next: Partial<ChannelDraft>) => {
     if (!saving) setStale(props.message);
     setDraft((was) => ({ ...was, ...next }));
@@ -150,10 +153,13 @@ export function EditChannelScreen(props: {
                 draft={draft}
                 onChange={change}
                 preferred={from === null}
+                numbers={props.numbers}
+                asking={askingOff}
+                onAsk={setAskingOff}
               />
               <NumberRow
                 draft={draft}
-                numbers={props.numbers}
+                numbers={props.numbers(draft.tier)}
                 onChange={change}
               />
               {previewLine === null ? null : (
