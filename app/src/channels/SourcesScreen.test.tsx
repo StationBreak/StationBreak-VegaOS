@@ -182,7 +182,15 @@ describe("SourcesScreen", () => {
       key: "f".repeat(32),
       label: "f".repeat(32),
     };
-    const held = [gone, genre("Gone genre")];
+    const film: DraftSource = {
+      kind: "pick",
+      key: "e".repeat(32),
+      label: "e".repeat(32),
+    };
+    const held = [gone, genre("Gone genre"), film];
+    expect(sourcesText(held)).toBe(
+      "A collection no longer listed, Gone genre, A title no longer listed",
+    );
     act(() => {
       tree = create(
         <SourcesScreen
@@ -201,9 +209,12 @@ describe("SourcesScreen", () => {
     act(() =>
       row("A collection no longer listed, Updates itself").props.onPress(),
     );
-    expect(onChange).toHaveBeenLastCalledWith([held[1]]);
+    expect(onChange).toHaveBeenLastCalledWith([held[1], film]);
     act(() => button("Genres").props.onPress());
     act(() => row("Gone genre, Updates itself").props.onPress());
-    expect(onChange).toHaveBeenLastCalledWith([gone]);
+    expect(onChange).toHaveBeenLastCalledWith([gone, film]);
+    act(() => button("Choose shows and films").props.onPress());
+    act(() => row("A title no longer listed").props.onPress());
+    expect(onChange).toHaveBeenLastCalledWith([gone, held[1]]);
   });
 });

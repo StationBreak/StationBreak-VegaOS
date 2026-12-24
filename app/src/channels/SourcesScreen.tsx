@@ -20,6 +20,13 @@ import {
 } from "./channelSources";
 import { TickList } from "./TickList";
 
+const tabOf = (kind: DraftSource["kind"]): SourceTab =>
+  kind === "library"
+    ? "collection"
+    : kind === "show" || kind === "pick"
+      ? "title"
+      : kind;
+
 export function SourcesScreen(props: {
   /** Says what a tick means: drawn from, or left out. */
   readonly heading: string;
@@ -33,13 +40,11 @@ export function SourcesScreen(props: {
   const [search, setSearch] = useState("");
   const { library, sources } = props;
   // What the channel held on arrival and its tab does not list is listed first, so it can be unticked. A source from
-  // a whole library has no tab of its own: it goes with the collections.
+  // a whole library has no tab of its own (it goes with the collections); shows and films go with the title search.
   const [held] = useState(sources);
   const rows = useMemo(() => {
     const listed = sourceRows(library, tab, search);
-    const here = held.filter((s) =>
-      s.kind === "library" ? tab === "collection" : s.kind === tab,
-    );
+    const here = held.filter((s) => tabOf(s.kind) === tab);
     return [...unlistedRows(here, listed), ...listed];
   }, [library, tab, search, held]);
 

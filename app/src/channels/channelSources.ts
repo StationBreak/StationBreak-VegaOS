@@ -80,9 +80,22 @@ export function toggled(
     : [...sources, source];
 }
 
+// What a source is called once the library has no name for it and only its ID is left.
+const UNNAMED: Partial<Record<DraftSource["kind"], string>> = {
+  library: "A library no longer listed",
+  collection: "A collection no longer listed",
+  show: "A title no longer listed",
+  pick: "A title no longer listed",
+};
+
+/** A source's words for the screen: its label, never its ID. */
+export const sourceName = (source: DraftSource): string =>
+  (source.label === source.key ? UNNAMED[source.kind] : undefined) ??
+  source.label;
+
 /**
  * The rows of the `held` sources that `listed` lacks, so what a channel holds and the library no longer lists can
- * still be unticked. A collection with no name left is said to be one, never shown by its ID.
+ * still be unticked.
  */
 export function unlistedRows(
   held: readonly DraftSource[],
@@ -90,20 +103,14 @@ export function unlistedRows(
 ): readonly SourceRow[] {
   return held
     .filter((h) => !listed.some((row) => sameSource(row.source, h)))
-    .map((source) => ({
-      source,
-      text:
-        source.kind === "collection" && source.label === source.key
-          ? "A collection no longer listed"
-          : source.label,
-    }));
+    .map((source) => ({ source, text: sourceName(source) }));
 }
 
 // The longest text the sheet's row draws before it says how many instead (Fire `SOURCES_FIT_CHARS`).
 const SOURCES_FIT_CHARS = 90;
 
 export function sourcesText(sources: readonly DraftSource[]): string {
-  const joined = sources.map((s) => s.label).join(", ");
+  const joined = sources.map(sourceName).join(", ");
   if (joined.length <= SOURCES_FIT_CHARS) return joined;
   return sources.length === 1 ? "1 source" : `${sources.length} sources`;
 }
