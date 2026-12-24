@@ -75,6 +75,8 @@ export const DESCRIBE_TIMEOUT_MS = 20_000;
 export const PRE_RESOLVE_LEAD_MS = 45_000;
 /** What that answer is kept past the programme's start, so the block's timer finds it. */
 export const PRE_RESOLVE_SLACK_MS = 10_000;
+/** How long after a neighbour's block ends they are looked at again (#814): past that answer's expiry. */
+export const LOOK_AGAIN_SLACK_MS = 1_000;
 /** The guide's now-line moves at every multiple of this (the minute boundary). */
 export const CLOCK_TICK_MS = 60_000;
 /** How long a held Up or Down waits after its first step before it steps again (Fire's flipRepeatDelay). */

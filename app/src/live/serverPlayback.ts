@@ -96,13 +96,12 @@ export const MAX_FAILED_COPIES = 64;
 
 // The neighbours' look-ahead (Fire's shipped resolve-only one): once the picture plays, the next channel up and down are described ahead
 // (PlaybackInfo only: no player, no stream), so a flip to one skips that request. `false` is the one-line revert. At most
-// `MAX_PREPARED` targets, each kept about `PREPARED_LIFETIME_MS` (or until its block ends, if sooner) and then dropped, its PlaySession stopped.
+// `MAX_PREPARED` targets, each kept until its block ends (Fire `Neighbours`, #814) and then dropped, its PlaySession stopped.
 const WARM_NEIGHBOURS = true;
 // `MAX_PREPARED` bounds the answers KEPT and the look-aheads still counted live; it does not bound the PlaybackInfo requests that were
 // ended but not yet answered (they run to the transport's own 15 s timeout): surfing quickly can have about one pair outstanding per few seconds.
 // The next programme (`nextUp`) is one more, outside the bound.
 export const MAX_PREPARED = 2;
-export const PREPARED_LIFETIME_MS = 30_000;
 /**
  * How long one look-ahead may take before it is given up (a request that never answers must not keep its item from being asked again).
  * The request itself is not aborted (the port's `playbackInfo` takes no signal): it ends by the transport's own whole-call timeout
@@ -445,7 +444,7 @@ export class ServerPlaybackSource implements PlaybackSource {
   /**
    * Describes `id` ahead of a tune to it (a look-ahead): PlaybackInfo, and for the next programme (`nextUp`) or a warmed neighbour a
    * copy's first bytes; no player. Kept for the next `describe` of that
-   * item under this sign-in, for `lifetimeMs` (at most `PREPARED_LIFETIME_MS`, or the lead and its slack for `nextUp`, which is
+   * item under this sign-in, for `lifetimeMs` from now (at most the lead and its slack for `nextUp`, which is
    * outside `MAX_PREPARED`). Silent:
    * a failure, or a look-ahead overtaken by a tune, a release or a sign-out, is dropped and never reaches the screen. At most
    * `MAX_PREPARED` are kept (the oldest goes first); every one dropped has its PlaySession stopped; a tune uses one and drops the rest.
@@ -533,12 +532,10 @@ export class ServerPlaybackSource implements PlaybackSource {
         item,
         key,
         forced,
-        Math.min(
-          lifetimeMs,
-          nextUp
-            ? PRE_RESOLVE_LEAD_MS + PRE_RESOLVE_SLACK_MS
-            : PREPARED_LIFETIME_MS,
-        ),
+        this.now() +
+          (nextUp
+            ? Math.min(lifetimeMs, PRE_RESOLVE_LEAD_MS + PRE_RESOLVE_SLACK_MS)
+            : lifetimeMs),
         this.prepareEpoch,
         ask,
         warmBytes,
@@ -594,7 +591,8 @@ export class ServerPlaybackSource implements PlaybackSource {
     item: ItemId,
     key: number,
     forced: boolean,
-    lifetimeMs: number,
+    // When the answer is let go: counted from the ask, so it is the block's end however long the answer took.
+    until: number,
     epoch: number,
     ask: Ask,
     warmBytes: boolean,
@@ -641,10 +639,13 @@ export class ServerPlaybackSource implements PlaybackSource {
       taken: false,
       flying: 0,
       ask,
-      until: this.now() + lifetimeMs,
-      timer: setTimeout(() => {
-        this.dropPrepared((p) => p === entry, "expiry");
-      }, lifetimeMs),
+      until,
+      timer: setTimeout(
+        () => {
+          this.dropPrepared((p) => p === entry, "expiry");
+        },
+        Math.max(0, until - this.now()),
+      ),
     };
     this.prepared.push(entry);
     ask.stopWarm = () => {

@@ -2618,6 +2618,31 @@ describe("LiveScreen", () => {
       expect(source.prepare.mock.calls[0][0]).toBe("a");
     });
 
+    it("looks again when a neighbour's block ends, for what is on there then (#814)", async () => {
+      const days = [
+        dayOf(1, [[0, 24 * 60, "a", 0]]),
+        dayOf(2, [
+          [0, 12, "c", 0],
+          [12, 24 * 60, "d", 0],
+        ]),
+      ];
+      const run = {
+        days,
+        daysAt: () => days,
+        lineup: { catalogVersion: 12, channels: [] },
+        describe: () => null,
+      } as unknown as LineupResult;
+      const { source, pending } = fakePlayback();
+      mount(source, { run });
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      expect(source.prepare.mock.calls.map((c) => c[0])).toEqual(["c"]);
+      await act(async () => {
+        jest.advanceTimersByTime(3 * MIN);
+      });
+      expect(source.prepare.mock.calls.map((c) => c[0])).toEqual(["c", "d"]);
+    });
+
     describe("the programme after the block on is asked for 45 s before the cut (#815, Fire NextUp)", () => {
       const nextUps = (source: { prepare: jest.Mock }) =>
         source.prepare.mock.calls
