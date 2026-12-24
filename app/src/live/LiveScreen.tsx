@@ -115,6 +115,7 @@ import {
   MAX_HELD_FLIPS,
   PREPARE_DAYS_DELAY_MS,
   PRE_RESOLVE_LEAD_MS,
+  LOOK_AGAIN_SLACK_MS,
   PRE_RESOLVE_SLACK_MS,
   FLIP_REPEAT_DELAY_MS,
   FLIP_REPEAT_EVERY_MS,
@@ -571,6 +572,7 @@ export function LiveScreen(props: LiveScreenProps) {
   // equals `tuneToken`.
   const playerToken = useRef(-1);
   const blockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lookAheadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nextUpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const armNextUpRef = useRef<
     (
@@ -1088,6 +1090,7 @@ export function LiveScreen(props: LiveScreenProps) {
     if (blockTimer.current !== null) clearTimeout(blockTimer.current);
     blockTimer.current = null;
     if (nextUpTimer.current !== null) clearTimeout(nextUpTimer.current);
+    if (lookAheadTimer.current !== null) clearTimeout(lookAheadTimer.current);
     cancelDead();
     settler.current?.cancel();
     clearEntry();
@@ -2268,6 +2271,7 @@ export function LiveScreen(props: LiveScreenProps) {
   // their block (the source keeps them a short while for a flip). Nothing is asked in the background, while signing out, or for a
   // neighbour that is in a slate or off air; the source never reports a failure of it.
   lookAheadRef.current = () => {
+    if (lookAheadTimer.current !== null) clearTimeout(lookAheadTimer.current);
     armNextUp();
     const prepare = latest.current.playback.prepare;
     const tuned = latest.current.channel;
@@ -2291,14 +2295,27 @@ export function LiveScreen(props: LiveScreenProps) {
         (neighbours.get(next) ?? false) || direction === lastFlip.current,
       );
     }
+    // Fire `keepAround`: looked again when the first neighbour's block ends, so a flip long after still finds an answer.
+    let soonest: number | null = null;
     for (const [next, warm] of neighbours) {
       const air = onAirAt(dayList, next, now);
-      if (air === null || air.kind !== "program" || !airAllowed(air)) continue;
+      if (air === null || air.kind === "offAir" || !airAllowed(air)) continue;
+      soonest = Math.min(soonest ?? air.blockEndMs, air.blockEndMs);
+      if (air.kind !== "program") continue;
       prepare.call(
         latest.current.playback,
         air.itemId,
         air.blockEndMs - now,
         warm,
+      );
+    }
+    if (soonest !== null) {
+      const token = tuneToken.current;
+      lookAheadTimer.current = setTimeout(
+        () => {
+          if (tuneToken.current === token) lookAheadRef.current();
+        },
+        soonest - now + LOOK_AGAIN_SLACK_MS,
       );
     }
   };

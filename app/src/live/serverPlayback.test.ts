@@ -42,7 +42,6 @@ import {
   type ServerPlaybackOptions,
   MAX_FAILED_COPIES,
   MAX_ITEM_ID_CHARS,
-  PREPARED_LIFETIME_MS,
   PREPARE_LIMIT_MS,
   WARM_BYTES_CAP,
 } from "./serverPlayback";
@@ -604,17 +603,19 @@ describe("the route ladder (one computed route for the request, the URL and the 
       expect(asked).toHaveLength(1);
     });
 
-    it("lives about 30 s, or until its block ends if that is sooner, and is stopped when it expires unused", async () => {
+    it("lives until its block ends, however long that is (#814), and is stopped when it expires unused", async () => {
       jest.useFakeTimers();
       try {
-        const { source, stopped } = rig({ now: () => Date.now() });
-        source.prepare(NEXT_ITEM, 120_000);
+        const { source, stopped, asked } = rig({ now: () => Date.now() });
+        source.prepare(NEXT_ITEM, 3_600_000);
         source.prepare(THIRD_ITEM, 10_000);
         await jest.advanceTimersByTimeAsync(0);
         await jest.advanceTimersByTimeAsync(10_001);
         expect(stopped).toEqual(["play-2"]);
-        await jest.advanceTimersByTimeAsync(PREPARED_LIFETIME_MS);
-        expect(stopped.sort()).toEqual(["play-1", "play-2"]);
+        await jest.advanceTimersByTimeAsync(600_000);
+        const before = asked.length;
+        await source.describe(NEXT_ITEM, 0);
+        expect(asked.length).toBe(before);
       } finally {
         jest.useRealTimers();
       }
@@ -626,7 +627,7 @@ describe("the route ladder (one computed route for the request, the URL and the 
         const { source, asked } = rig({ now: () => Date.now() });
         source.prepare(NEXT_ITEM, 60_000);
         await flush();
-        jest.setSystemTime(Date.now() + PREPARED_LIFETIME_MS + 1);
+        jest.setSystemTime(Date.now() + 60_001);
         await describeOf(source, NEXT_ITEM);
         expect(asked).toHaveLength(2);
       } finally {
@@ -1001,7 +1002,7 @@ describe("the route ladder (one computed route for the request, the URL and the 
         // Two neighbours fill their own bound, and do not push it out.
         source.prepare(ITEM, 30_000);
         source.prepare("c".repeat(32), 30_000);
-        await jest.advanceTimersByTimeAsync(PREPARED_LIFETIME_MS + 1);
+        await jest.advanceTimersByTimeAsync(30_001);
         source.release(true);
         const before = asked.length;
         await source.describe(NEXT_ITEM, 0);
