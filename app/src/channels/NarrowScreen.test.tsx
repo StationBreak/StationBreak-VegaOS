@@ -3,6 +3,7 @@
 // The Only include page over the synthetic library.
 
 import React, * as mockReact from "react";
+import { View } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { DraftFilters } from "@stationbreak/core";
 import { runEngine } from "../runEngine";
@@ -63,6 +64,10 @@ describe("NarrowScreen", () => {
           onDone={jest.fn()}
         />,
       );
+    });
+    // Left of the picture's hole, so the rows never cross it.
+    expect(tree!.root.findAllByType(View)[0].props.style).toMatchObject({
+      width: "50%",
     });
     const genre = sourceRows(RUN.library, "genre", "")[0];
     expect(row(genre.text).props.checked).toBe(false);
