@@ -42,6 +42,7 @@ import {
   type ChannelRow,
   type ChannelsScreen,
 } from "./channelsModel";
+import type { ChannelLibrary } from "./channelSources";
 import { playRows, runRows, sheetWords } from "./channelSheetText";
 
 // The properties sheet of one channel (Fire `ChannelPropertiesSheet`, #631): who it is, whether it is on the air, and
@@ -83,18 +84,33 @@ export function statusLine(
   return parts.filter((p) => p !== "").join("  \u00B7  ");
 }
 
+// A channel of the viewer's own that this version cannot read (Fire `UnusableCustom`).
+function fromNewerApp(channel: LineupChannel): boolean {
+  if (channel.source.kind !== "unusable") return false;
+  try {
+    return JSON.parse(channel.source.rawJson)?.kind === "custom";
+  } catch {
+    return false;
+  }
+}
+
 // The sheet's blocks, read once per channel; null until they are.
 function useSheetRead(
   channel: LineupChannel | undefined,
   day: ChannelDay | undefined,
   describe: Describe | undefined,
+  library: ChannelLibrary | undefined,
 ): SheetRead | null {
   const [read, setRead] = useState<(SheetRead & { id: string }) | null>(null);
   useEffect(() => {
     if (channel === undefined) return;
     let live = true;
     Promise.all([
-      channelPropertiesOf(channel, StarterCatalog, sheetWords(day, describe)),
+      channelPropertiesOf(
+        channel,
+        StarterCatalog,
+        sheetWords(day, describe, library),
+      ),
       day && describe ? holdingsOfDay(day, describe) : null,
     ])
       .then(([properties, held]) => {
@@ -105,7 +121,7 @@ function useSheetRead(
     return () => {
       live = false;
     };
-  }, [channel, day, describe]);
+  }, [channel, day, describe, library]);
   return read?.id === channel?.id.value ? read : null;
 }
 
@@ -189,6 +205,8 @@ export function ChannelPropertiesSheet(props: {
   readonly choiceStyle: (focused: boolean) => ViewStyle;
   readonly day: ChannelDay | undefined;
   readonly describe: Describe | undefined;
+  /** Names the collections and shows the day does not hold. */
+  readonly library?: ChannelLibrary;
   /** Filled with what scrolls the blocks between the identity and the actions. */
   readonly scroll: React.MutableRefObject<((down: boolean) => void) | null>;
 }): React.JSX.Element | null {
@@ -199,7 +217,7 @@ export function ChannelPropertiesSheet(props: {
     (c) => c.id.value === screen.about,
   );
   const row = screen.rows[screen.rowIndex.get(screen.about ?? "") ?? -1];
-  const read = useSheetRead(channel, props.day, props.describe);
+  const read = useSheetRead(channel, props.day, props.describe, props.library);
   const view = useRef<ScrollView>(null);
   // Only these presses scroll it, so where it stands is kept here, held within what there is to show.
   const offset = useRef(0);
@@ -310,7 +328,15 @@ export function ChannelPropertiesSheet(props: {
         >
           {identity === null ? (
             // A channel that cannot be read has no rules to tell (Fire `Rules`, on `row.kind.unreadable`).
-            <Text style={body}>Can&apos;t be read</Text>
+            <>
+              <Text style={body}>Can&apos;t be read</Text>
+              {fromNewerApp(channel) && (
+                <Text style={small}>
+                  Made by a newer version of the app. Update the app to edit or
+                  delete it.
+                </Text>
+              )}
+            </>
           ) : read === null ? (
             <Text accessibilityLiveRegion="polite" style={small}>
               {"Loading\u2026"}

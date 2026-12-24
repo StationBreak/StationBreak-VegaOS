@@ -428,42 +428,49 @@ describe("the sheet opened from the guide", () => {
     scrollTo.mockRestore();
   });
 
-  it("says a channel that cannot be read cannot be read, not that it is the leftovers", async () => {
-    const id = openChannels(CTX, []).rows[0].id;
-    const lineup = {
-      ...CTX.lineup,
-      channels: CTX.lineup.channels.map((c) =>
-        c.id.value === id
-          ? { ...c, source: { kind: "unusable" as const, rawJson: "{}" } }
-          : c,
-      ),
-    };
-    const screen = openChannels({ ...CTX, lineup }, [], false, id);
-    let tree!: ReturnType<typeof create>;
-    await act(async () => {
-      tree = create(
-        withTheme(
-          <ChannelPropertiesSheet
-            screen={screen}
-            planned={lineup}
-            notes={[]}
-            s={(px) => px}
-            choiceStyle={() => ({})}
-            day={undefined}
-            describe={undefined}
-            scroll={{ current: null }}
-          />,
-          null,
+  it.each([
+    ["{}", false],
+    ['{"kind":"custom"}', true],
+  ])(
+    "says %s cannot be read, not that it is the leftovers",
+    async (rawJson, newer) => {
+      const id = openChannels(CTX, []).rows[0].id;
+      const lineup = {
+        ...CTX.lineup,
+        channels: CTX.lineup.channels.map((c) =>
+          c.id.value === id
+            ? { ...c, source: { kind: "unusable" as const, rawJson } }
+            : c,
         ),
-      );
-    });
-    const texts = tree.root
-      .findAll((n) => (n.type as unknown) === "Text")
-      .map((n) => [n.props.children].flat(Infinity).join(""));
-    expect(texts).toContain("Can't be read");
-    expect(texts.join()).not.toContain("Plays what has no channel");
-    act(() => tree.unmount());
-  });
+      };
+      const screen = openChannels({ ...CTX, lineup }, [], false, id);
+      let tree!: ReturnType<typeof create>;
+      await act(async () => {
+        tree = create(
+          withTheme(
+            <ChannelPropertiesSheet
+              screen={screen}
+              planned={lineup}
+              notes={[]}
+              s={(px) => px}
+              choiceStyle={() => ({})}
+              day={undefined}
+              describe={undefined}
+              scroll={{ current: null }}
+            />,
+            null,
+          ),
+        );
+      });
+      const texts = tree.root
+        .findAll((n) => (n.type as unknown) === "Text")
+        .map((n) => [n.props.children].flat(Infinity).join(""));
+      expect(texts).toContain("Can't be read");
+      expect(texts.join().includes("Made by a newer version")).toBe(newer);
+      expect(texts.join()).not.toContain("Plays what has no channel");
+      act(() => tree.unmount());
+    },
+  );
 
   it("is handed the days and names for What it holds", async () => {
     const id = RUN.days.find((d) => d.hidden === null && d.pool.length > 0)!

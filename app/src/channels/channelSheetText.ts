@@ -2,6 +2,7 @@
 
 import {
   playsRowsOf,
+  sourceLabelsOf,
   type ChannelDay,
   type ChannelProperties,
   type ChannelWords,
@@ -13,6 +14,7 @@ import {
 } from "@stationbreak/core";
 import { displayText } from "../data/titles";
 import type { Describe } from "../guide/holdings";
+import type { ChannelLibrary } from "./channelSources";
 
 // The words of the properties sheet's "What it plays" and "How it runs" (Fire `ChannelPropertiesRows.kt`).
 
@@ -20,13 +22,14 @@ import type { Describe } from "../guide/holdings";
 export type PropertyRow = readonly [label: string, value: string];
 
 /**
- * The library's names for the sources of a channel, as far as its day tells them: genres and tags are their own names,
- * a title by the library, a show by the day's programmes. A collection, a library or a show not on today has no name
- * here and comes back empty: the sheet counts it, and never shows an ID (docs/parity.md).
+ * The library's names for the sources of a channel: genres and tags are their own names; a collection, show or film by
+ * `library`, else a film or show as far as the day's programmes tell it. A source neither names (a whole library above
+ * all, which no run holds a name for) comes back empty: the sheet counts it, and never shows an ID (docs/parity.md).
  */
 export function sheetWords(
   day: ChannelDay | undefined,
   describe: Describe | undefined,
+  library?: ChannelLibrary,
 ): ChannelWords {
   const nameOf = (kind: DraftSource["kind"], key: string): string => {
     if (kind === "genre" || kind === "tag") return key;
@@ -37,8 +40,28 @@ export function sheetWords(
     return info?.seriesName ?? "";
   };
   return {
-    sourceLabels: async (sources) =>
-      new Map(sources.map((s) => [s, nameOf(s.kind, s.key)])),
+    sourceLabels: async (sources) => {
+      const named =
+        library &&
+        sourceLabelsOf(
+          library.snapshot,
+          library.collectionNames,
+          new Map(),
+          sources,
+        );
+      return new Map(
+        sources.map((s) => {
+          // The core gives a source it cannot name its own key back.
+          const known = named?.get(s);
+          return [
+            s,
+            known !== undefined && known !== s.key
+              ? known
+              : nameOf(s.kind, s.key),
+          ];
+        }),
+      );
+    },
     studioNames: async () => new Map(),
   };
 }

@@ -2,12 +2,15 @@
 import {
   StarterCatalog,
   channelPropertiesOf,
+  canonicalId,
+  CollectionNames,
   type ChannelDay,
   type ChannelProperties,
 } from "@stationbreak/core";
 import { runEngine } from "../runEngine";
 import { holdingsLine, holdingsList, holdingsOfDay } from "../guide/holdings";
 import { playRows, playsLine, runRows, sheetWords } from "./channelSheetText";
+import type { ChannelLibrary } from "./channelSources";
 
 // The sheet's blocks, from the synthetic library.
 
@@ -48,6 +51,30 @@ describe("the sheet's words", () => {
       expect.arrayContaining(["Order", "Matching code"]),
     );
     expect(runs[runs.length - 1]?.[1]).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}$/);
+  });
+
+  it("names a collection and a show from the library, whether or not on today", async () => {
+    const id = "c".repeat(32);
+    const show = "a".repeat(32);
+    const library = {
+      snapshot: {
+        items: [],
+        series: new Map([[canonicalId(show), { name: "Quiet Show" }]]),
+      },
+      collectionNames: new CollectionNames(
+        new Map([[canonicalId(id), "Saturday"]]),
+      ),
+    } as unknown as ChannelLibrary;
+    const words = sheetWords(undefined, undefined, library);
+    expect([
+      ...(
+        await words.sourceLabels([
+          { kind: "collection", key: id },
+          { kind: "show", key: show },
+          { kind: "collection", key: "d".repeat(32) },
+        ])
+      ).values(),
+    ]).toEqual(["Saturday", "Quiet Show", ""]);
   });
 
   it("counts a source it cannot name, and never shows its ID", async () => {
