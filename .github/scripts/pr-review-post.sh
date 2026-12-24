@@ -6,7 +6,9 @@
 #   REPO=owner/name PR=123 OUT=dir REVIEWER=app-login APP_TOKEN=... pr-review-post.sh
 #
 # OUT holds meta.json and review.md. Without them there is nothing to post. The record that counts is a `pr-review`
-# status on the reviewed commit (review-common.sh); the comment is for people to read. GH_TOKEN only reads: everything
+# status on the reviewed commit (review-common.sh), whose link opens this run; the run's summary and log hold the
+# review. Comments are for people to read, and few, as each new one emails the owner: a BLOCK is always a new one; a
+# CONCERN edits the newest one that is not a BLOCK, or starts one; an OK only edits it. GH_TOKEN only reads: everything
 # written uses APP_TOKEN. The reviewer's text is untrusted: it goes inside a code fence, and the verdict is taken from
 # its last line only. Running twice for one head is harmless: a BLOCK stays a BLOCK.
 set -euo pipefail
@@ -69,16 +71,49 @@ fence="$(printf '%*s' "$((longest < 3 ? 4 : longest + 1))" '' | tr ' ' '`')"
 } >"$tmp/body"
 
 as_app() { GH_TOKEN="$APP_TOKEN" gh api -X POST "$@" >/dev/null; }
-status() { # context state description
-  as_app "repos/$REPO/statuses/$head" -f context="$1" -f state="$2" -f description="$3"
+status() { # context state description [link]
+  as_app "repos/$REPO/statuses/$head" -f context="$1" -f state="$2" ${4:+-f "target_url=$4"} -f description="$3"
 }
+# How an OK, which may have no comment, is found again.
+link=""
+if [ -n "${GITHUB_SERVER_URL:-}" ] && [ -n "${GITHUB_RUN_ID:-}" ]; then
+  link="$GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID"
+fi
 
 # The record first. A BLOCK then fails review-verdict at once, so that no failure further down leaves an earlier pass.
 state=success
 [ "$verdict" != BLOCK ] || state=failure
-status pr-review "$state" "VERDICT: $verdict sha256:$change"
+status pr-review "$state" "VERDICT: $verdict sha256:$change" "$link"
 [ "$verdict" != BLOCK ] || [ -n "$moved" ] || status review-verdict failure "A review ended BLOCK: it needs the owner"
-as_app "repos/$REPO/issues/$PR/comments" -F body=@"$tmp/body"
+# A failed summary must not stop what follows, which may be all that replaces an earlier pass.
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  cat "$tmp/body" >>"$GITHUB_STEP_SUMMARY" || echo "::warning::the review is not in the job summary"
+fi
+# Actions obeys workflow commands on stdout: off while the untrusted text is printed, until a token it cannot guess.
+token="$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+printf '::stop-commands::%s\n' "$token"
+cat "$tmp/body"
+printf '\n::%s::\n' "$token"
+
+# The comment to edit: the App's newest review that is not a BLOCK. A BLOCK is never edited: records() reads its sha.
+old=""
+if [ "$verdict" != BLOCK ]; then
+  old="$(gh api --paginate "repos/$REPO/issues/$PR/comments?per_page=100" | jq -rs --arg me "$REVIEWER" '
+    [add // [] | .[] | select(.user.login == $me) | . as {$id} | (.body // "")
+      | select(startswith("Reviewed sha: "))
+      | select([split("\n")[] | sub("\r$"; "") | select(test("\\S"))] | last != "VERDICT: BLOCK")
+      | $id] | max // empty')"
+  [[ "$old" =~ ^[0-9]*$ ]] || { echo "no comment id" >&2; exit 2; }
+fi
+if [ -n "$old" ]; then
+  GH_TOKEN="$APP_TOKEN" gh api -X PATCH "repos/$REPO/issues/comments/$old" -F body=@"$tmp/body" >/dev/null
+  did="edited"
+elif [ "$verdict" != OK ]; then
+  as_app "repos/$REPO/issues/$PR/comments" -F body=@"$tmp/body"
+  did="posted"
+else
+  did="no comment"
+fi
 [ "$verdict" != BLOCK ] || as_app "repos/$REPO/issues/$PR/labels" -f 'labels[]=needs-phil'
 APP_MODE=true STATUS_TOKEN="$APP_TOKEN" bash "$(dirname "$0")/review-verdict.sh"
-echo "posted: $verdict"
+echo "$did: $verdict"
