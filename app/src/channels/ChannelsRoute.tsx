@@ -19,7 +19,6 @@ import {
   type Lineup,
   channelId,
   type BuildPlan,
-  type BuildRefusal,
   type LineupEdit,
   type ChannelDraft,
   type ChannelId,
@@ -52,12 +51,8 @@ import {
   type ChannelCopy,
 } from "./channelCopy";
 import { CopyChannelScreen } from "./CopyChannelScreen";
-import {
-  failedText,
-  noNumberText,
-  type ChannelsContext,
-  NEW_FOCUS,
-} from "./channelsModel";
+import { failedText, type ChannelsContext, NEW_FOCUS } from "./channelsModel";
+import { bandFullLine, refusalLine } from "./familyText";
 import { numberOfChannel, replanned } from "./replanned";
 import type { ViewerChoices } from "./viewerChoices";
 import {
@@ -102,27 +97,10 @@ export interface ChannelsRouteProps {
 
 const NO_CHOICES: ViewerChoices = [];
 
-// Fire's words for a copy with no number left in its band.
-const noNumberLine = (tier: ChannelCopy["draft"]["tier"]) =>
-  tier === "tots"
-    ? "No free Tots number; free one up in Channels"
-    : noNumberText();
-
 // `lineup` showing the switch as last turned over `run`, when the stored lineup is what a screen edits.
 function withSwitch(lineup: Lineup, run: LineupResult): Lineup {
   const on = run.edit === undefined ? undefined : switched.get(run);
   return on === undefined ? lineup : { ...lineup, useMyCollections: on };
-}
-
-// What the name step says of a change the builder refuses.
-function refusalLine(reason: BuildRefusal): string {
-  if (reason.kind === "invalid") {
-    if (reason.problem === "nameEmpty") return "Give the channel a name.";
-    if (reason.problem === "nameTooLong") return "That name is too long.";
-    if (reason.problem === "noSources") return "Choose at least one source.";
-    if (reason.problem === "tooManySources") return "Too many sources.";
-  }
-  return "Couldn't save the channel. Try again.";
 }
 
 export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
@@ -452,7 +430,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
               outcome.kind === "refused" ? outcome.refusal.kind : null;
             failed(
               why === "noFreeNumber"
-                ? noNumberLine(tier)
+                ? bandFullLine(tier)
                 : why === "lastOn"
                   ? "Keep at least one channel on."
                   : "Couldn't save the channel. Try again.",
@@ -515,13 +493,13 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   // A save or a delete of the channel being edited: the list comes back once it is stored.
   const storeEdit = useCallback(
-    (plan: BuildPlan) => {
+    (plan: BuildPlan, tier: ChannelDraft["tier"]) => {
       if (editing === null || saving.current) return;
       if (plan.kind === "refused") {
         setCopyProblem(refusalLine(plan.reason));
         return;
       }
-      store(plan.edit, editing.draft.tier, () => {
+      store(plan.edit, tier, () => {
         saving.current = false;
         setEditing(null);
       });
@@ -552,13 +530,13 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   // Save and watch, as a copy is.
   const storeNew = useCallback(
-    (plan: BuildPlan) => {
+    (plan: BuildPlan, tier: ChannelDraft["tier"]) => {
       if (editing === null || saving.current) return;
       if (plan.kind === "refused") {
         setCopyProblem(refusalLine(plan.reason));
         return;
       }
-      store(plan.edit, editing.draft.tier, () => {
+      store(plan.edit, tier, () => {
         watchId.current = plan.id.value;
         onClose();
       });
@@ -653,11 +631,15 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
             draft={editing.draft}
             library={run.library}
             preview={{ lineup, editing: editing.id }}
-            numbers={freeNumbers(lineup(), editing.draft.tier, editing.id)}
+            numbers={(tier) => freeNumbers(lineup(), tier, editing.id)}
             message={copyProblem}
-            onSave={(draft) => storeEdit(savePlan(lineup(), editing.id, draft))}
+            onSave={(draft) =>
+              storeEdit(savePlan(lineup(), editing.id, draft), draft.tier)
+            }
             onReshuffle={onReshuffle}
-            onDelete={() => storeEdit(deletePlan(lineup(), editing.id))}
+            onDelete={() =>
+              storeEdit(deletePlan(lineup(), editing.id), editing.draft.tier)
+            }
             onBack={onLeaveCopy}
           />
         ) : (
@@ -665,10 +647,10 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
             draft={editing.draft}
             library={run.library}
             preview={{ lineup, editing: null }}
-            numbers={freeNumbers(lineup(), editing.draft.tier)}
+            numbers={(tier) => freeNumbers(lineup(), tier)}
             message={copyProblem}
             onSave={(draft) =>
-              storeNew(createPlan(lineup(), draft, editing.newId))
+              storeNew(createPlan(lineup(), draft, editing.newId), draft.tier)
             }
             onBack={onLeaveCopy}
           />

@@ -80,7 +80,7 @@ describe("the edit sheet", () => {
       tree = create(
         <EditChannelScreen
           draft={draft}
-          numbers={numbers}
+          numbers={() => numbers}
           message={message}
           {...calls}
         />,
@@ -95,6 +95,7 @@ describe("the edit sheet", () => {
       "Play order: Shuffle",
       "Episodes in a row: 3",
       "Films of a collection in a row: 1",
+      "Family channel: Off",
       "Number: 600",
       "Save",
       "Reshuffle",
@@ -115,6 +116,7 @@ describe("the edit sheet", () => {
     press(/^Play order/);
     expect(labels()).toEqual([
       "Play order: In order",
+      "Family channel: Off",
       "Number: 600",
       "Save",
       "Delete channel",
@@ -220,7 +222,7 @@ describe("the edit sheet", () => {
     act(() => {
       tree = create(
         <EditChannelScreen
-          numbers={[]}
+          numbers={() => []}
           draft={DRAFT}
           library={{} as never}
           message={null}
@@ -253,7 +255,7 @@ describe("the edit sheet", () => {
     act(() => {
       tree = create(
         <EditChannelScreen
-          numbers={[]}
+          numbers={() => []}
           draft={DRAFT}
           library={{} as never}
           message={null}
@@ -290,7 +292,7 @@ describe("the edit sheet", () => {
     act(() => {
       tree = create(
         <EditChannelScreen
-          numbers={[]}
+          numbers={() => []}
           draft={DRAFT}
           library={{} as never}
           message={null}
@@ -313,7 +315,7 @@ describe("the edit sheet", () => {
     act(() => {
       tree = create(
         <EditChannelScreen
-          numbers={[]}
+          numbers={() => []}
           draft={DRAFT}
           library={{} as never}
           message={null}
@@ -330,6 +332,18 @@ describe("the edit sheet", () => {
     act(() => page.props.onDone());
     act(() => void mockBack!());
     expect(labels()).toContain("Keep editing");
+  });
+
+  it("closes the family question on Back, and counts a new tier as a change", () => {
+    const calls = open();
+    press("Family channel: Off");
+    expect(labels()).not.toContain("Reshuffle");
+    press("Family channel: On");
+    act(() => void mockBack!());
+    expect(labels()).toContain("Family channel: On");
+    act(() => void mockBack!());
+    expect(labels()).toContain("Keep editing");
+    expect(calls.onBack).not.toHaveBeenCalled();
   });
 
   it("asks before Delete; Cancel and Back keep the channel", () => {

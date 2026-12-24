@@ -15,6 +15,7 @@ import {
   type Lineup,
 } from "@stationbreak/core";
 import { ORDER_NAMES } from "./channelSheetText";
+import { TIER_NAMES } from "./familyText";
 import type { ChannelLibrary } from "./channelSources";
 import { PRO_ENTITLED } from "../kids/proGate";
 import { findPbkdfPort } from "../kids/pbkdfPort";
@@ -80,8 +81,6 @@ export function draftCopy(
     newId: random.newId,
   };
 }
-
-const TIER_NAMES = { tots: "Tots", kids: "Kids", teens: "Teens" } as const;
 
 /** What the name step says it is copying (Fire `summaryOf`): the sources, then the play order and family tier. */
 export function copySummary(

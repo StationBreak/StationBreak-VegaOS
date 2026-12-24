@@ -59,7 +59,7 @@ describe("a new channel", () => {
       draft={DRAFT}
       library={{} as never}
       preview={{ lineup: () => ({}) as never, editing: null }}
-      numbers={[600, 601]}
+      numbers={() => [600, 601]}
       message={message}
       onSave={onSave}
       onBack={onBack}
@@ -142,6 +142,18 @@ describe("a new channel", () => {
     back();
     press("Leave");
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes the family question on Back, staying on the step", () => {
+    pick();
+    act(() => sources().props.onDone());
+    press("Family channel: Off");
+    press("Family channel: On");
+    expect(said()).toContain("no longer be held to kids content");
+    back();
+    expect(said()).not.toContain("no longer be held to kids content");
+    expect(tree.root.findAllByType(SourcesScreen)).toHaveLength(0);
+    expect(said()).not.toContain("Choose at least one source");
   });
 
   it("opens Only include from the sources step and comes back to it", () => {
