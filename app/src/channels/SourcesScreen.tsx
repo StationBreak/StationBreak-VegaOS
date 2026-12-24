@@ -85,7 +85,8 @@ export function SourcesScreen(props: {
 
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
-    page: { flex: 1, rowGap: 16 },
+    // Left of the picture's hole, as the sheet is (Fire `BuilderSteps`).
+    page: { flex: 1, width: "50%", rowGap: 16 },
     columns: { flex: 1, flexDirection: "row", columnGap: 32 },
     // Fire's 168 dp.
     tabs: { width: 336, rowGap: 8 },

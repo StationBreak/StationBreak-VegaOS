@@ -3,6 +3,7 @@
 // The Sources page over the synthetic library.
 
 import React, * as mockReact from "react";
+import { View } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { DraftSource } from "@stationbreak/core";
 import { runEngine } from "../runEngine";
@@ -100,6 +101,10 @@ describe("SourcesScreen", () => {
           onDone={jest.fn()}
         />,
       );
+    });
+    // Left of the picture's hole, so the rows never cross it.
+    expect(tree!.root.findAllByType(View)[0].props.style).toMatchObject({
+      width: "50%",
     });
     act(() => button("Genres").props.onPress());
     expect(row(`${first.text}, Updates itself`).props.checked).toBe(true);
