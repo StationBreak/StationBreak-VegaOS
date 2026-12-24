@@ -8,7 +8,7 @@ import { Text } from "../layout/Text";
 import { SetupButton, SetupField } from "../setup/SetupFrame";
 import { addBackListener } from "../stan/openingGate";
 import type { GuideColors } from "../layout/guideTheme";
-import { useSafeInsets } from "../layout/ScreenFitContext";
+import { useScreenPadding } from "../layout/ScreenFitContext";
 import { useThemedStyles } from "../layout/useThemedStyles";
 
 export function CopyChannelScreen(props: {
@@ -22,7 +22,7 @@ export function CopyChannelScreen(props: {
   readonly summary: string;
 }): React.JSX.Element {
   const { onBack } = props;
-  const insets = useSafeInsets();
+  const padding = useScreenPadding();
   const styles = useThemedStyles(stylesFor);
   const [name, setName] = useState(props.name);
   useEffect(() => {
@@ -33,12 +33,8 @@ export function CopyChannelScreen(props: {
     return () => sub.remove();
   }, [onBack]);
   return (
-    <View
-      style={[
-        styles.screen,
-        { paddingLeft: insets.left, paddingTop: insets.top },
-      ]}
-    >
+    // Both margins, so half the page ends left of the picture's hole.
+    <View style={[styles.screen, padding]}>
       <View style={styles.column}>
         <Text style={styles.text}>Copy to customise</Text>
         <SetupField
