@@ -89,7 +89,7 @@ export type LaunchEvent =
   | { readonly kind: "selectionRead"; readonly stored: StoredSelection }
   /** The server refused the held session (a listing said so): signed out, and sign-in says why. */
   | { readonly kind: "sessionLost"; readonly error: MediaServerError }
-  /** The holder was cleared (a sign-out, or an expired token): sign-in at the server step. */
+  /** The holder was cleared (a sign-out, or an expired token). */
   | { readonly kind: "cleared" }
   /** Change server on the unavailable screen: sign-in at the server step, with no old notice. */
   | { readonly kind: "changeServer" };
@@ -141,7 +141,14 @@ export function routeLaunch(screen: Screen, event: LaunchEvent): LaunchStep {
         notice: refusalText(event.error),
       };
     case "cleared":
-      return { screen: SERVER_STEP };
+      // A session that ends while watching opens sign-in for the stored server (Fire: back to its launch route). A sign-out
+      // the viewer asked for says where it goes itself, after this.
+      return {
+        screen:
+          screen.kind === "channels"
+            ? { kind: "signin", start: "launch" }
+            : SERVER_STEP,
+      };
     case "changeServer":
       return { screen: SERVER_STEP, notice: null };
     default:
