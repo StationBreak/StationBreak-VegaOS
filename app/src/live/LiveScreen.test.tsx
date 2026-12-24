@@ -320,6 +320,7 @@ function fakePlayback() {
         ),
     ),
     release: jest.fn(),
+    dropNextUp: jest.fn(),
     rememberFailedCopy: jest.fn(),
     prepare: jest.fn(),
   };
@@ -2634,8 +2635,11 @@ describe("LiveScreen", () => {
         } as unknown as LineupResult;
         const played = fakePlayback();
         mount(played.source, { run });
-        await act(async () => played.pending[0].answer(TARGET));
-        act(() => controller().deps.onPlaying());
+        // A tune into a break describes nothing.
+        if (played.pending.length > 0) {
+          await act(async () => played.pending[0].answer(TARGET));
+          act(() => controller().deps.onPlaying());
+        }
         return played;
       };
       const wait = (ms: number) =>
@@ -2692,16 +2696,49 @@ describe("LiveScreen", () => {
         expect(nextUps(source)).toEqual([]);
       });
 
-      it("asks nothing across a long slate", async () => {
-        const { source } = await watch(
-          [
-            [0, 60, "a", 0],
-            [60, 90, null],
-            [90, 24 * 60, "b", 0],
-          ],
-          59.5,
-        );
+      const LONG: readonly Spec[] = [
+        [0, 60, "a", 0],
+        [60, 90, null],
+        [90, 24 * 60, "b", 0],
+      ];
+
+      it("across a long break asks a lead before the programme, not before", async () => {
+        const { source } = await watch(LONG, 59.5);
+        // 30 s of the programme, then the break until 45 s before b.
+        await wait(29 * MIN);
         expect(nextUps(source)).toEqual([]);
+        await wait(MIN);
+        expect(nextUps(source).map((c) => c[0])).toEqual(["b"]);
+      });
+
+      it("tuned into a break, asks a lead before the programme after it", async () => {
+        const { source } = await watch(LONG, 75);
+        expect(nextUps(source)).toEqual([]);
+        await wait(15 * MIN - 40_000);
+        expect(nextUps(source).map((c) => c[0])).toEqual(["b"]);
+      });
+
+      it("a viewer who goes behind drops the answer and asks again only when live", async () => {
+        const { source } = await watch(AB, 59.5);
+        const press = () =>
+          act(() => {
+            mockKeyHandler?.({ eventType: "playpause", eventKeyAction: 0 });
+            mockKeyHandler?.({ eventType: "playpause", eventKeyAction: 1 });
+          });
+        press();
+        expect(source.dropNextUp).toHaveBeenCalledTimes(1);
+        press();
+        await wait(5_000);
+        // Still behind (playing from the paused place): nothing is asked again.
+        expect(nextUps(source)).toHaveLength(1);
+        // A step ahead reaches live: asked again.
+        act(() => {
+          mockKeyHandler?.({ eventType: "skip_forward", eventKeyAction: 0 });
+          mockKeyHandler?.({ eventType: "skip_forward", eventKeyAction: 1 });
+        });
+        await wait(3_000);
+        expect(nextUps(source)).toHaveLength(2);
+        expect(nextUps(source)[1][0]).toBe("b");
       });
 
       it("asks nothing for a paused viewer", async () => {

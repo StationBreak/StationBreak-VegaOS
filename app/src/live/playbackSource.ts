@@ -141,8 +141,8 @@ export interface PlaybackSource {
    * Describes `itemId` ahead of a flip to it, for `lifetimeMs` (a look-ahead: no player, no stream); the next `describe` of that item
    * uses it. With `warmBytes` (the one neighbour in the direction of the last flip) a copy's first bytes are kept too. Silent: it never
    * fails or signs out. A hint, absent for a source with nothing to ask ahead. With `nextUp` it is the programme after this
-   * one on the channel on: kept until just past its
-   * start, apart from the neighbours, and `release(true)` leaves it (a station break, a file that ends early).
+   * one on the channel on: a copy's first bytes are always kept, it is held until just past its start, apart from the neighbours,
+   * and `release(true)` leaves it (a station break, a file that ends early).
    */
   prepare?(
     itemId: string,
@@ -150,6 +150,8 @@ export interface PlaybackSource {
     warmBytes?: boolean,
     nextUp?: boolean,
   ): void;
+  /** Lets go of the `nextUp` answer, asked or held: the viewer went behind, so it is not what follows. */
+  dropNextUp?(): void;
   /** Forgets everything `rememberFailedCopy` kept: called when the user signs out. */
   forgetFailedCopies?(): void;
   /** The pickers' side of the source (#88); absent for a source with no versions or tracks to choose from. */

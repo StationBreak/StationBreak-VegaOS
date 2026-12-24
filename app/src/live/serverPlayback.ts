@@ -100,6 +100,7 @@ export const MAX_FAILED_COPIES = 64;
 const WARM_NEIGHBOURS = true;
 // `MAX_PREPARED` bounds the answers KEPT and the look-aheads still counted live; it does not bound the PlaybackInfo requests that were
 // ended but not yet answered (they run to the transport's own 15 s timeout): surfing quickly can have about one pair outstanding per few seconds.
+// The next programme (`nextUp`) is one more, outside the bound.
 export const MAX_PREPARED = 2;
 export const PREPARED_LIFETIME_MS = 30_000;
 /**
@@ -650,16 +651,17 @@ export class ServerPlaybackSource implements PlaybackSource {
       if (entry.flying > 0) trace("warm:abort", "limit", entry.flying);
       entry.abort.abort();
     };
+    // The next programme's first bytes are kept always: it is going to be watched. A neighbour's only behind the switch.
     if (
-      warmBytes &&
-      (this.options.warmNeighbourBytes ?? WARM_NEIGHBOUR_BYTES)
+      ask.nextUp ||
+      (warmBytes && (this.options.warmNeighbourBytes ?? WARM_NEIGHBOUR_BYTES))
     ) {
       await this.warmBytesOf(session, item, entry, capabilities, forced, epoch);
     }
   }
 
   /**
-   * Keeps the neighbour's first bytes with its target: the master, the first variant's media playlist, its init segment and its first
+   * Keeps a neighbour's or the next programme's first bytes with its target: the master, the first variant's media playlist, its init segment and its first
    * segment, fetched in that order through `authorizedBytes` (which checks the origin and the item's path of every URL itself), within
    * `WARM_BYTES_CAP` in all. Only for a copy; it stops the moment the look-ahead is ended or the target is gone. Silent: whatever goes
    * wrong keeps what was fetched so far and says nothing, and nothing here signs anybody out.
@@ -683,7 +685,7 @@ export class ServerPlaybackSource implements PlaybackSource {
         undefined,
         null,
       );
-      // Never a transcode for a neighbour: starting one the viewer may never watch is the cost this level must not have.
+      // Never a transcode ahead: not for a neighbour the viewer may never watch, nor a second encode beside the one playing.
       if (plan === null || plan.route !== "stream") return;
       let left = WARM_BYTES_CAP;
       // Also the SAME session: a direct sign-in change does not move the epoch, and the old token must send nothing more.
@@ -1260,6 +1262,16 @@ export class ServerPlaybackSource implements PlaybackSource {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  dropNextUp(): void {
+    for (const [flight, ask] of this.askingAhead) {
+      if (!ask.nextUp) continue;
+      ask.live = false;
+      ask.stopWarm?.();
+      this.askingAhead.delete(flight);
+    }
+    this.dropPrepared((p) => p.ask.nextUp);
   }
 
   release(keepNextUp = false): void {
