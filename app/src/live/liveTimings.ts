@@ -71,6 +71,10 @@ export function claimColdPlay(): boolean {
  * release the failure makes). A 403's session check is waited for only as far as this leaves room.
  */
 export const DESCRIBE_TIMEOUT_MS = 20_000;
+/** How long before a block ends the next programme on the channel is asked for (Fire `preResolveLead`). */
+export const PRE_RESOLVE_LEAD_MS = 45_000;
+/** What that answer is kept past the programme's start, so the block's timer finds it. */
+export const PRE_RESOLVE_SLACK_MS = 10_000;
 /** The guide's now-line moves at every multiple of this (the minute boundary). */
 export const CLOCK_TICK_MS = 60_000;
 /** How long a held Up or Down waits after its first step before it steps again (Fire's flipRepeatDelay). */

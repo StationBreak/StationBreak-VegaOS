@@ -70,6 +70,7 @@ import type {
 import type { TextSubtitle } from "./player/streamEngine";
 import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
 import { DESCRIBE_TIMEOUT_MS } from "./liveTimings";
+import { PRE_RESOLVE_LEAD_MS, PRE_RESOLVE_SLACK_MS } from "./liveTimings";
 import { trace } from "../debugTrace";
 import { limitsOf } from "./streamLimits";
 import { monotonicMs } from "../input/quietGate";
@@ -321,6 +322,8 @@ interface Programme extends PlayingProgramme {
 /** One look-ahead request in flight: `live` is false once it was given up. */
 interface Ask {
   live: boolean;
+  /** The programme after the one on, not a neighbour channel: outside the neighbours' bound. */
+  readonly nextUp: boolean;
   /** Cuts the byte warm-up's requests in flight, once the look-ahead has a target; the look-ahead's own limit calls it. */
   stopWarm?: () => void;
 }
@@ -445,7 +448,12 @@ export class ServerPlaybackSource implements PlaybackSource {
    * `MAX_PREPARED` are kept (the oldest goes first); every one dropped has its PlaySession stopped; a tune uses one and drops the rest.
    * The failed-copy memory wins (a remembered item is prepared as a transcode). Holds no session: a sign-in number and the answer.
    */
-  prepare(id: string, lifetimeMs: number, warmBytes = false): void {
+  prepare(
+    id: string,
+    lifetimeMs: number,
+    warmBytes = false,
+    nextUp = false,
+  ): void {
     if (!(this.options.warmNeighbours ?? WARM_NEIGHBOURS)) return;
     const session = this.currentSession();
     if (
@@ -468,6 +476,10 @@ export class ServerPlaybackSource implements PlaybackSource {
       !(this.options.ladder ?? !FORCE_TRANSCODE),
     );
     const flight = `${key}:${item.value}:${forced}`;
+    // One programme ahead at a time, and a neighbour's shorter-lived answer for the same item does not stand in for it.
+    if (nextUp) {
+      this.dropPrepared((p) => p.ask.nextUp || p.item === item.value);
+    }
     if (
       this.askingAhead.has(flight) ||
       this.prepared.some(
@@ -480,15 +492,13 @@ export class ServerPlaybackSource implements PlaybackSource {
     this.dropPrepared((p) => p.item === item.value);
     // Answers already landed AND requests still in flight count toward the bound: the oldest landed one makes room; if the room is
     // taken by requests in flight, no new one is made.
-    while (
-      this.prepared.length > 0 &&
-      this.prepared.length + this.askingAhead.size >= MAX_PREPARED
-    ) {
-      const oldest = this.prepared[0];
-      this.dropPrepared((p) => p === oldest);
+    if (!nextUp) {
+      const asking = (): number =>
+        [...this.askingAhead.values()].filter((a) => !a.nextUp).length;
+      this.makeRoom(MAX_PREPARED - asking());
+      if (this.neighbours().length + asking() >= MAX_PREPARED) return;
     }
-    if (this.prepared.length + this.askingAhead.size >= MAX_PREPARED) return;
-    const ask: Ask = { live: true };
+    const ask: Ask = { live: true, nextUp };
     this.askingAhead.set(flight, ask);
     const done = (): void => {
       if (this.askingAhead.get(flight) === ask) this.askingAhead.delete(flight);
@@ -511,7 +521,12 @@ export class ServerPlaybackSource implements PlaybackSource {
         item,
         key,
         forced,
-        Math.min(lifetimeMs, PREPARED_LIFETIME_MS),
+        Math.min(
+          lifetimeMs,
+          nextUp
+            ? PRE_RESOLVE_LEAD_MS + PRE_RESOLVE_SLACK_MS
+            : PREPARED_LIFETIME_MS,
+        ),
         this.prepareEpoch,
         ask,
         warmBytes,
@@ -530,6 +545,18 @@ export class ServerPlaybackSource implements PlaybackSource {
   }
 
   private prepared: Prepared[] = [];
+
+  private neighbours(): Prepared[] {
+    return this.prepared.filter((p) => !p.ask.nextUp);
+  }
+
+  /** Drops the oldest neighbours' targets until fewer than `bound` are kept. */
+  private makeRoom(bound: number): void {
+    while (this.neighbours().length > 0 && this.neighbours().length >= bound) {
+      const oldest = this.neighbours()[0];
+      this.dropPrepared((p) => p === oldest);
+    }
+  }
 
   // Bumped by every tune, release and sign-out: a look-ahead that lands after one is dropped.
   private prepareEpoch = 0;
@@ -587,10 +614,7 @@ export class ServerPlaybackSource implements PlaybackSource {
       return;
     }
     // The bound again, at landing: answers that landed meanwhile may have filled it; the oldest goes (its PlaySession stopped) first.
-    while (this.prepared.length >= MAX_PREPARED) {
-      const oldest = this.prepared[0];
-      this.dropPrepared((p) => p === oldest);
-    }
+    if (!ask.nextUp) this.makeRoom(MAX_PREPARED);
     const entry: Prepared = {
       item: item.value,
       key,
@@ -1224,7 +1248,7 @@ export class ServerPlaybackSource implements PlaybackSource {
     }
   }
 
-  release(): void {
+  release(keepNextUp = false): void {
     this.programme = null;
     // A confirm still waiting ends as unknown: its timer goes, and a late answer signs nobody out.
     this.cancelConfirm?.();
@@ -1233,7 +1257,8 @@ export class ServerPlaybackSource implements PlaybackSource {
     this.stopPrevious();
     // Nothing plays, so nothing is looked ahead for: the targets are dropped and their PlaySessions stopped.
     this.endLookAhead();
-    this.dropPrepared(() => true);
+    // A station break frees the player but keeps the programme asked for after it.
+    this.dropPrepared((p) => !(keepNextUp && p.ask.nextUp));
   }
 
   /**

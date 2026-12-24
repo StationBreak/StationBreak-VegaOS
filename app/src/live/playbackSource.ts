@@ -131,7 +131,7 @@ export interface PlaybackSource {
    * reachable today (the app builds the source from stable inputs; see #173), but a caller that swaps sources must end
    * and restart the tune itself. Never throws.
    */
-  release?(): void;
+  release?(keepNextUp?: boolean): void;
   /**
    * The copy of `itemId` failed on the player (a player or decode error) or with a plain 500 (a missing file) and the fallback ran: the
    * source may send its next tunes and seeks straight to a transcode. A hint only, never persisted; absent for a source that has no copy to fail.
@@ -140,9 +140,15 @@ export interface PlaybackSource {
   /**
    * Describes `itemId` ahead of a flip to it, for `lifetimeMs` (a look-ahead: no player, no stream); the next `describe` of that item
    * uses it. With `warmBytes` (the one neighbour in the direction of the last flip) a copy's first bytes are kept too. Silent: it never
-   * fails or signs out. A hint, absent for a source with nothing to ask ahead.
+   * fails or signs out. A hint, absent for a source with nothing to ask ahead. With `nextUp` it is the programme after this
+   * one on the channel on: kept up to the lead before the block's end, apart from the neighbours.
    */
-  prepare?(itemId: string, lifetimeMs: number, warmBytes?: boolean): void;
+  prepare?(
+    itemId: string,
+    lifetimeMs: number,
+    warmBytes?: boolean,
+    nextUp?: boolean,
+  ): void;
   /** Forgets everything `rememberFailedCopy` kept: called when the user signs out. */
   forgetFailedCopies?(): void;
   /** The pickers' side of the source (#88); absent for a source with no versions or tracks to choose from. */

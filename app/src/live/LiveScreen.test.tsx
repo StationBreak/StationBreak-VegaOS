@@ -2578,6 +2578,91 @@ describe("LiveScreen", () => {
       expect(source.prepare.mock.calls[0][0]).toBe("a");
     });
 
+    describe("the programme after the block on is asked for 45 s before the cut (#815, Fire NextUp)", () => {
+      const nextUps = (source: { prepare: jest.Mock }) =>
+        source.prepare.mock.calls
+          .filter((c) => c[3] === true)
+          .map((c) => [c[0], c[1]]);
+      /** One channel, tuned at minute `minute` with its picture up. */
+      const watch = async (specs: readonly Spec[], minute: number) => {
+        jest.setSystemTime(DAY_START + minute * MIN);
+        const days = [dayOf(1, specs)];
+        const run = {
+          days,
+          daysAt: () => days,
+          lineup: { catalogVersion: 12, channels: [] },
+          describe: () => null,
+        } as unknown as LineupResult;
+        const played = fakePlayback();
+        mount(played.source, { run });
+        await act(async () => played.pending[0].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        return played;
+      };
+      const wait = (ms: number) =>
+        act(async () => {
+          jest.advanceTimersByTime(ms);
+        });
+      const AB: readonly Spec[] = [
+        [0, 60, "a", 0],
+        [60, 24 * 60, "b", 0],
+      ];
+
+      it("asks at the lead, not before, and the block's end then tunes that item", async () => {
+        const { source, pending } = await watch(AB, 50);
+        await wait(9 * MIN);
+        expect(nextUps(source)).toEqual([]);
+        await wait(MIN - 45_000 + 1_000);
+        expect(nextUps(source)).toEqual([["b", expect.any(Number)]]);
+        expect(nextUps(source)[0][1]).toBeGreaterThan(45_000);
+        await wait(45_000);
+        expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
+      });
+
+      it("asks at once when tuned inside the lead", async () => {
+        const { source } = await watch(AB, 59.5);
+        expect(nextUps(source).map((c) => c[0])).toEqual(["b"]);
+      });
+
+      it("looks past a station break shorter than the lead, and keeps the answer through it", async () => {
+        const { source } = await watch(
+          [
+            [0, 60, "a", 0],
+            [60, 60.5, null],
+            [60.5, 24 * 60, "b", 0],
+          ],
+          59.5,
+        );
+        expect(nextUps(source).map((c) => c[0])).toEqual(["b"]);
+        await wait(31_000);
+        expect(source.release).toHaveBeenLastCalledWith(true);
+      });
+
+      it("asks nothing across a long slate", async () => {
+        const { source } = await watch(
+          [
+            [0, 60, "a", 0],
+            [60, 90, null],
+            [90, 24 * 60, "b", 0],
+          ],
+          59.5,
+        );
+        expect(nextUps(source)).toEqual([]);
+      });
+
+      it("asks nothing for a paused viewer", async () => {
+        const { source } = await watch(AB, 50);
+        act(() =>
+          mockKeyHandler?.({ eventType: "playpause", eventKeyAction: 0 }),
+        );
+        act(() =>
+          mockKeyHandler?.({ eventType: "playpause", eventKeyAction: 1 }),
+        );
+        await wait(10 * MIN);
+        expect(nextUps(source)).toEqual([]);
+      });
+    });
+
     describe("which neighbour has its bytes kept (the one in the direction of the last flip)", () => {
       const TWELVE = Array.from({ length: 12 }, (_, i) =>
         dayOf(i + 1, [[0, 24 * 60, `i${i + 1}`, 0]]),

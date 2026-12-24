@@ -992,6 +992,35 @@ describe("the route ladder (one computed route for the request, the URL and the 
       expect(asked).toEqual([]);
     });
 
+    it("the next programme is kept apart from the neighbours, past their lifetime, and through a release that keeps it", async () => {
+      jest.useFakeTimers();
+      try {
+        const { source, asked } = rig({ now: () => Date.now() });
+        source.prepare(NEXT_ITEM, 55_000, false, true);
+        await jest.advanceTimersByTimeAsync(0);
+        // Two neighbours fill their own bound, and do not push it out.
+        source.prepare(ITEM, 30_000);
+        source.prepare("c".repeat(32), 30_000);
+        await jest.advanceTimersByTimeAsync(PREPARED_LIFETIME_MS + 1);
+        source.release(true);
+        const before = asked.length;
+        await source.describe(NEXT_ITEM, 0);
+        expect(asked.length).toBe(before);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("a plain release drops the next programme's answer too", async () => {
+      const { source, asked } = rig();
+      source.prepare(NEXT_ITEM, 55_000, false, true);
+      await flush();
+      source.release();
+      const before = asked.length;
+      await source.describe(NEXT_ITEM, 0);
+      expect(asked.length).toBe(before + 1);
+    });
+
     it("the switch (warmNeighbours false) asks nothing", async () => {
       const { source, asked } = rig({ warmNeighbours: false });
       source.prepare(NEXT_ITEM, 60_000);
