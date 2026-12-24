@@ -29,12 +29,15 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { Text } from "../layout/Text";
 import type { LineupResult } from "../data/lineupSource";
 import { currentDays } from "../data/liveDays";
 import { hiddenReasons } from "../data/plan";
+import { useGuideColors } from "../layout/GuideThemeContext";
+import { pictureRect } from "../layout/pictureRect";
 import { useSafeInsets } from "../layout/ScreenFitContext";
+import { PictureSurround } from "./PictureSurround";
 import type { GuideColors } from "../layout/guideTheme";
 import { useThemedStyles } from "../layout/useThemedStyles";
 import { ChannelsScreen } from "./ChannelsScreen";
@@ -123,6 +126,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // The loading line and the could-not-be-saved note keep to the safe area of the viewer's screen fit (S3b).
   const insets = useSafeInsets();
   const styles = useThemedStyles(stylesFor);
+  const { page } = useGuideColors();
+  const pictureLeft = pictureRect(useWindowDimensions().width, insets).left;
   const { run, onDone, onReplanning, mustStore } = props;
   // Changes go to the stored lineup, so the viewer's choices are neither read nor written.
   const stored = run.edit !== undefined;
@@ -607,15 +612,20 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       </View>
     );
   }
-  // From the guide's About sheet the guide stays drawn behind this route, so a builder page covers it.
-  const builderGround = [
-    styles.screen,
-    props.about !== undefined && styles.cover,
-  ];
+  // From the guide's About sheet the guide stays drawn behind this route, so a builder page covers it, all but the
+  // picture.
+  const cover =
+    props.about === undefined ? null : (
+      <>
+        <View style={[styles.cover, { width: pictureLeft }]} />
+        <PictureSurround color={page} />
+      </>
+    );
   if (editing !== null) {
     const lineup = () => saved.get(run) ?? run.lineup;
     return (
-      <View style={builderGround}>
+      <View style={styles.screen}>
+        {cover}
         <EditChannelScreen
           draft={editing.draft}
           library={run.library}
@@ -638,7 +648,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   }
   if (copying !== null) {
     return (
-      <View style={builderGround}>
+      <View style={styles.screen}>
+        {cover}
         <CopyChannelScreen
           name={copying.draft.name}
           number={copying.draft.number}
@@ -690,12 +701,18 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 }
 
 // The route has no ground of its own: the live screen under it paints the page colour and keeps the picture's hole clear (#473), so
-// an opaque fill here would cover the picture. The exception is `cover`, under a builder page over the
-// guide (#825). The loading line is the viewer's primary text. (The could-not-be-saved note is drawn by the
+// an opaque fill here would cover the picture. The exception is `cover`, left of the picture under a builder
+// page over the guide (`PictureSurround` does the rest). The loading line is the viewer's primary text. (The could-not-be-saved note is drawn by the
 // screen, under its title.)
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
     screen: { flex: 1 },
-    cover: { backgroundColor: c.page },
+    cover: {
+      position: "absolute",
+      left: 0,
+      top: 0,
+      bottom: 0,
+      backgroundColor: c.page,
+    },
     text: { color: c.textPrimary, fontSize: 32 },
   });

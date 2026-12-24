@@ -5,6 +5,9 @@
 
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import React from "react";
+import { Dimensions, StyleSheet, View } from "react-native";
+import { pictureRect } from "../layout/pictureRect";
+import { safeInsets } from "../layout/screenFit";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import {
   createLineup,
@@ -285,11 +288,24 @@ describe("copySummary", () => {
   });
 });
 
-// Whether the builder page is drawn over an opaque page ground.
+// Page colour over everything left of the picture and above, right of and under it: never over the picture.
+function expectCoverRoundPicture(drawn: ReactTestRenderer) {
+  const { width, height } = Dimensions.get("window");
+  const hole = pictureRect(width, safeInsets(width, height, "safe"));
+  expect(coverOf(drawn)).toEqual([
+    expect.objectContaining({ left: 0, width: hole.left, bottom: 0 }),
+    expect.objectContaining({ left: hole.left, height: hole.top }),
+    expect.objectContaining({ left: hole.left + hole.width, top: hole.top }),
+    expect.objectContaining({ left: hole.left, top: hole.top + hole.height }),
+  ]);
+}
+
+// The page colour painted over the guide under a builder page, as places; empty where nothing is painted.
 const coverOf = (drawn: ReactTestRenderer) =>
-  JSON.stringify(drawn.toJSON()).includes(
-    `"backgroundColor":"${GUIDE_COLORS.dark.page}"`,
-  );
+  drawn.root
+    .findAll((node) => node.type === View)
+    .map((node) => StyleSheet.flatten(node.props.style) ?? {})
+    .filter((style) => style.backgroundColor === GUIDE_COLORS.dark.page);
 
 describe("ChannelsRoute copying", () => {
   let tree: ReactTestRenderer | null = null;
@@ -335,7 +351,7 @@ describe("ChannelsRoute copying", () => {
   it("leaves the picture showing under a builder page from Channels", async () => {
     await openRoute(jest.fn());
     expect(mockNaming).not.toBeNull();
-    expect(coverOf(tree!)).toBe(false);
+    expect(coverOf(tree!)).toEqual([]);
   });
 
   it("saves the copy once on Save and watch, however often pressed, and watches it", async () => {
@@ -378,7 +394,7 @@ describe("ChannelsRoute copying", () => {
     expect(mockList!.ctx.canCopy).toBe(true);
     await act(async () => mockList!.onCopy(ID.value));
     await settle();
-    expect(coverOf(tree!)).toBe(true);
+    expectCoverRoundPicture(tree!);
     await act(async () => mockNaming!.onSave("Mine"));
     await settle();
     expect(onDone).toHaveBeenCalledWith("planned", 700);
@@ -638,7 +654,7 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
 
   it("covers the guide while editing, and returns to the sheet on Save", async () => {
     const { id } = await openEdit(true);
-    expect(coverOf(tree!)).toBe(true);
+    expectCoverRoundPicture(tree!);
     mockList = null;
     await act(async () =>
       mockSheet!.onSave({ ...mockSheet!.draft, name: "Ours" }),
