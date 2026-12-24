@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The builder's Only include page (Fire `NarrowRowKind`): years, runtime, films or shows, rating limit, then the
-// library's genres. Done and Back return with what is set.
+// The builder's Only include page (Fire `NarrowRowKind`): the library's genres first, then years, runtime, films or
+// shows and rating limit, beside them as a row cannot be turned left and right here. Done and Back return with what is
+// set.
 
 import React, { useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -42,6 +43,17 @@ export function NarrowScreen(props: {
 
   return (
     <View style={styles.page}>
+      <View style={styles.genres}>
+        <TickList
+          rows={rows}
+          ticked={filters.genres.map(genre)}
+          onChange={(picked) =>
+            onChange({ ...filters, genres: picked.map((s) => s.key) })
+          }
+          live={false}
+          sayEmpty
+        />
+      </View>
       <View style={styles.values}>
         <SetupButton
           label={`Years: ${yearsText(filters)}`}
@@ -62,26 +74,13 @@ export function NarrowScreen(props: {
         />
         <SetupButton label="Done" onPress={props.onDone} />
       </View>
-      <TickList
-        rows={rows}
-        ticked={filters.genres.map(genre)}
-        onChange={(picked) =>
-          onChange({ ...filters, genres: picked.map((s) => s.key) })
-        }
-        live={false}
-        sayEmpty
-      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   // Left of the picture's hole, as the sheet is (Fire `BuilderSteps`).
-  page: { flex: 1, width: "50%", rowGap: 16 },
-  values: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    columnGap: 16,
-    rowGap: 16,
-  },
+  page: { flex: 1, width: "50%", flexDirection: "row", columnGap: 32 },
+  genres: { flex: 1 },
+  values: { width: 440, rowGap: 16 },
 });

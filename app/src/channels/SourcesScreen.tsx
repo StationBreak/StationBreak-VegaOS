@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 // The builder's Sources page (Fire `SourceTabs` and `SourceList`): a tab of the library's collections, tags, genres or
-// a title search, each row ticked while it is chosen, to draw from or to leave out. Done and Back return with what is
-// ticked.
+// a title search, each row ticked while it is chosen. "Leave out" turns the ticks from what the channel draws from to
+// what it leaves out (Fire `NarrowRowKind.LeaveOut`). Done and Back return with what is ticked.
 
 import React, { useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -28,20 +28,29 @@ const tabOf = (kind: DraftSource["kind"]): SourceTab =>
       : kind;
 
 export function SourcesScreen(props: {
-  /** Says what a tick means: drawn from, or left out. */
-  readonly heading: string;
   readonly library: ChannelLibrary;
   readonly sources: readonly DraftSource[];
-  readonly onChange: (sources: readonly DraftSource[]) => void;
+  readonly leaveOut: readonly DraftSource[];
+  readonly onChange: (
+    picked:
+      | { readonly sources: readonly DraftSource[] }
+      | { readonly leaveOut: readonly DraftSource[] },
+  ) => void;
   readonly onDone: () => void;
 }): React.JSX.Element {
   const styles = useThemedStyles(stylesFor);
   const [tab, setTab] = useState<SourceTab>("collection");
   const [search, setSearch] = useState("");
-  const { library, sources } = props;
+  const [leaving, setLeaving] = useState(false);
+  const { library } = props;
+  const ticked = leaving ? props.leaveOut : props.sources;
   // What the channel held on arrival and its tab does not list is listed first, so it can be unticked. A source from
   // a whole library has no tab of its own (it goes with the collections); the shows and films it holds are listed above the title search's results.
-  const [held] = useState(sources);
+  const [arrived] = useState(() => ({
+    sources: props.sources,
+    leaveOut: props.leaveOut,
+  }));
+  const held = leaving ? arrived.leaveOut : arrived.sources;
   const rows = useMemo(() => {
     const listed = sourceRows(library, tab, search);
     const here = held.filter((s) => tabOf(s.kind) === tab);
@@ -50,7 +59,7 @@ export function SourcesScreen(props: {
 
   return (
     <View style={styles.page}>
-      <Text style={styles.text}>{props.heading}</Text>
+      <Text style={styles.text}>{leaving ? "Leave out" : "Sources"}</Text>
       <View style={styles.columns}>
         {/* The tabs, one under another, beside the list (Fire `SourceTabs`). */}
         <View style={styles.tabs}>
@@ -63,6 +72,10 @@ export function SourcesScreen(props: {
               onPress={() => setTab(key)}
             />
           ))}
+          <SetupButton
+            label={`Leave out: ${leaving ? "On" : "Off"}`}
+            onPress={() => setLeaving((was) => !was)}
+          />
           <SetupButton label="Done" onPress={props.onDone} />
         </View>
         <View style={styles.entries}>
@@ -76,8 +89,12 @@ export function SourcesScreen(props: {
           ) : null}
           <TickList
             rows={rows}
-            ticked={sources}
-            onChange={props.onChange}
+            ticked={ticked}
+            onChange={(picked) =>
+              props.onChange(
+                leaving ? { leaveOut: picked } : { sources: picked },
+              )
+            }
             sayEmpty={tab !== "title"}
           />
         </View>

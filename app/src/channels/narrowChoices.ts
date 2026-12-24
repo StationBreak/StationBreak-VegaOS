@@ -76,25 +76,3 @@ export function runtimeText(f: DraftFilters): string {
 
 export const onlyText = (f: DraftFilters): string =>
   f.only === null ? "Any" : f.only === "films" ? "Only films" : "Only shows";
-
-/** What the sheet's row says is in force. */
-export function narrowText(f: DraftFilters): string {
-  // Too many genres for the row are counted, as too many sources are.
-  const genres = f.genres.join(", ");
-  const parts = [
-    ...(genres === ""
-      ? []
-      : [
-          genres.length > 60
-            ? f.genres.length === 1
-              ? "1 genre"
-              : `${f.genres.length} genres`
-            : genres,
-        ]),
-    ...(yearsText(f) === "Any" ? [] : [yearsText(f)]),
-    ...(runtimeText(f) === "Any" ? [] : [`${runtimeText(f)} minutes`]),
-    ...(f.only === null ? [] : [onlyText(f)]),
-    ...(f.maxRating === null ? [] : [`up to ${f.maxRating}`]),
-  ];
-  return parts.join(", ");
-}
