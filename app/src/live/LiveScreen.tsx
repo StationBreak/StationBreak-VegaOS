@@ -655,7 +655,7 @@ export function LiveScreen(props: LiveScreenProps) {
   // Gives the failed programme up: the trouble card, then the stand-ins or the move on. Set below.
   const loseRef = useRef<() => void>(() => undefined);
   // Holds a paused picture that failed; false when the failure is not one to hold. Set below.
-  const holdRef = useRef<() => boolean>(() => false);
+  const holdRef = useRef<(keepPicture?: true) => boolean>(() => false);
   // Retunes the block that failed, once; set below where the schedule is in reach. False: no retry (taken, or the block is over).
   const retryRef = useRef<() => boolean>(() => false);
   // Describes the neighbour channels ahead of a flip (the source's look-ahead); set below, where the days are in reach.
@@ -759,8 +759,9 @@ export function LiveScreen(props: LiveScreenProps) {
         if (heldBroken.current === tuneToken.current) return;
         const seekTo = pendingSeek.current;
         if (kind === "timeout" && seekingInPlace.current && seekTo !== null) {
-          // A paused one holds instead, as any paused play that breaks (Fire `heldBroken`).
-          if (!holdRef.current()) seekAnewRef.current(seekTo);
+          // A paused one holds instead, as any paused play that breaks (Fire `heldBroken`). Its player has only run out of
+          // data, so it stays up for its frozen frame (#821).
+          if (!holdRef.current(true)) seekAnewRef.current(seekTo);
           return;
         }
         // The tune's one fallback first (a failed copy goes to a forced transcode of the same version); the policy refuses a
@@ -2278,7 +2279,7 @@ export function LiveScreen(props: LiveScreenProps) {
 
   // A paused picture that fails, the player or the describe of its new stream, shows no card and is not retuned (Fire
   // `heldBroken`): the strip keeps "Paused", steps move the place and Play tunes it.
-  holdRef.current = () => {
+  holdRef.current = (keepPicture) => {
     const t = transport.current;
     if (
       t?.paused !== true ||
@@ -2297,8 +2298,13 @@ export function LiveScreen(props: LiveScreenProps) {
     clearBanner();
     reporting.current?.failed();
     controller.current?.dropPosition();
-    controller.current?.stop();
-    latest.current.playback.release?.();
+    if (keepPicture) {
+      // Nothing more it says counts, and it is not sought again: Play tunes anew, which stops it.
+      playerToken.current = -1;
+    } else {
+      controller.current?.stop();
+      latest.current.playback.release?.();
+    }
     setStatus({ kind: "playing" });
     setTransportLine(t.line(vnow(), null));
     setStripUp(true);

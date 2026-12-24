@@ -3630,7 +3630,7 @@ describe("LiveScreen", () => {
       mount(source);
       await act(async () => pending[0].answer(TARGET));
       act(() => controller().deps.onPlaying());
-      return { pending };
+      return { source, pending };
     };
 
     it("a seek turns the strip's arc, which goes with the words when their time is up (Fire `visible`)", async () => {
@@ -3763,16 +3763,24 @@ describe("LiveScreen", () => {
         expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
       });
 
-      it("a paused seek in the same player that times out is held, not tuned again", async () => {
-        const { pending } = await playing();
+      it("a paused seek in the same player that times out is held, not tuned again, and keeps its frozen frame (#821)", async () => {
+        const { source, pending } = await playing();
         controller().seek.mockReturnValue(true);
         press("playpause");
         press("rewind");
         await wait(5000);
+        const stops = controller().stop.mock.calls.length;
         act(() => controller().deps.onError("timeout"));
         expect(shown()).toContain("Paused");
         expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
         expect(pending).toHaveLength(1);
+        expect(controller().stop.mock.calls.length).toBe(stops);
+        expect(source.release).not.toHaveBeenCalled();
+        // Play tunes the place anew; the stalled player is not sought again.
+        const seeks = controller().seek.mock.calls.length;
+        press("playpause");
+        expect(pending).toHaveLength(2);
+        expect(controller().seek.mock.calls.length).toBe(seeks);
       });
 
       it("a step still pending when the player fails is folded into the place", async () => {
