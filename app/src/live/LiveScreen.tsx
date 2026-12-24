@@ -3737,6 +3737,7 @@ export function LiveScreen(props: LiveScreenProps) {
           banner={drawnBanner}
           nowMs={vnow()}
           row={rowViewOf(transport.current?.behind === true, drawnBanner.row)}
+          choosing={settler.current?.choosing === true}
         />
       )}
       {/* Fire hides the strip whole, arc and all, when its time is up. A trouble or message card has none. */}

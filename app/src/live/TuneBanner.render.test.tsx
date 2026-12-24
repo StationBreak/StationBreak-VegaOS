@@ -18,10 +18,10 @@ const card: TuneBannerData = {
   next: null,
 };
 
-function words(banner: TuneBannerData): string {
+function words(banner: TuneBannerData, choosing = false): string {
   let r: ReactTestRenderer | undefined;
   act(() => {
-    r = create(<TuneBanner banner={banner} nowMs={0} />);
+    r = create(<TuneBanner banner={banner} nowMs={0} choosing={choosing} />);
   });
   const said = r!.root
     .findAllByType(Text)
@@ -38,5 +38,11 @@ describe("the banner of a card with no show to name", () => {
 
   it("is not used for a programme whose title is unknown", () => {
     expect(words({ ...card, label: "now" })).not.toContain("Toons");
+  });
+
+  it("is what a flip in hand shows, whatever is on the channel", () => {
+    const said = words({ ...card, label: "tuningIn", title: "A Show" }, true);
+    expect(said).toContain("05|Toons");
+    expect(said).not.toContain("A Show");
   });
 });

@@ -4620,6 +4620,9 @@ describe("LiveScreen", () => {
       expect(shown()).toContain("Lone Episode");
       act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
       act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      // The flip in hand shows the channel alone; its programme comes with the tune.
+      expect(shown()).not.toContain("A Movie");
+      act(() => jest.advanceTimersByTime(SETTLE_MS + 1));
       expect(shown()).toContain("A Movie");
       expect(shown()).not.toContain("Not Shown");
     });
