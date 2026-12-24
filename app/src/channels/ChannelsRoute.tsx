@@ -189,6 +189,9 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   >(null);
   const [copyProblem, setCopyProblem] = useState<string | null>(null);
   const copiedFrom = useRef<string | null>(null);
+  // A stored change that failed is still drawn: the list is drawn again from the stored lineup (Fire never applies it).
+  const behind = useRef(false);
+  const [redrawn, setRedrawn] = useState(0);
 
   const fromStored = useRef(stored);
   useEffect(() => {
@@ -244,7 +247,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     }),
     // `copying`, `editing`: the list is drawn afresh after the name step, over the lineup as it is now.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [run, opened, copying, editing],
+    [run, opened, copying, editing, redrawn],
   );
 
   const onSave = useCallback(
@@ -258,7 +261,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         writer.current?.save(choices);
         return;
       }
-      edits = edits
+      const mine: Promise<void> = edits
         .then(() => save(change, BigInt(Date.now())))
         .then((outcome) => {
           if (outcome.kind !== "saved")
@@ -266,7 +269,18 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
           saved.set(run, outcome.lineup);
           savedChange.current = true;
         })
-        .catch(() => setFailed("save"));
+        .catch(() => {
+          behind.current = true;
+          if ("id" in change) copiedFrom.current = change.id.value;
+          setFailed("save");
+        })
+        .then(() => {
+          // Not under a change still being stored: the last one in draws the list.
+          if (mine !== edits || !behind.current) return;
+          behind.current = false;
+          setRedrawn((n) => n + 1);
+        });
+      edits = mine;
     },
     [run, clearFailed],
   );
@@ -680,6 +694,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   return (
     <View style={styles.screen}>
       <ChannelsScreen
+        key={redrawn}
         ctx={ctx}
         // Read as the sheet opens: a run kept past its day's end holds that day still.
         days={() => currentDays(run.days, run.daysAt, Date.now())}

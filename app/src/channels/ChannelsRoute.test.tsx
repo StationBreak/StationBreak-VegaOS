@@ -22,6 +22,7 @@ let mockScreen: {
   about?: string | null;
   days?: () => unknown;
   describe?: unknown;
+  focus?: string | null;
   ctx?: { lineup: unknown };
 } | null = null;
 jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
@@ -591,6 +592,25 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     await act(async () => screen()?.onSave(ON, change));
     await settle();
     expect(screen()?.notice).toBe("Couldn't save that change. Try again.");
+  });
+
+  it("draws the list again from the stored lineup once a failed change and those after it are in", async () => {
+    const outcomes: ((outcome: object) => void)[] = [];
+    await openStored(
+      jest.fn(() => new Promise((resolve) => outcomes.push(resolve))),
+    );
+    await act(async () => {
+      screen()?.onSave(ON, change);
+      screen()?.onSave(ON, change);
+    });
+    const drawn = screen()?.ctx;
+    await act(async () => outcomes[0]({ kind: "failed" }));
+    await settle();
+    expect(screen()?.ctx).toBe(drawn);
+    await act(async () => outcomes[1]({ kind: "saved", lineup: RUN.lineup }));
+    await settle();
+    expect(screen()?.ctx).not.toBe(drawn);
+    expect(screen()?.focus).toBe(change.id.value);
   });
 
   it("resets the stored lineup with no forget, and says one that cannot be stored", async () => {
