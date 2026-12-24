@@ -4098,6 +4098,21 @@ describe("LiveScreen", () => {
       act(() => tree.unmount());
     });
 
+    it("the stand-by card of a tune keeps to the corner too", async () => {
+      const { tree } = await chosen("card");
+      act(() => {
+        back();
+      });
+      const card = tree.root.find(
+        (n) =>
+          (n.type as unknown) === "View" && n.props.testID === "station-card",
+      );
+      const style = flatStyle(card.props.style);
+      expect(style.width).toBeGreaterThan(0);
+      expect(style.left).toBeGreaterThan(0);
+      act(() => tree.unmount());
+    });
+
     it("a tile that cannot be decoded falls back to the stand-by card, and the static does not come back for the run", async () => {
       const { tree } = await chosen("snow");
       const first = tree.root.findByType(StaticNoise).findAllByType(Image)[0];
