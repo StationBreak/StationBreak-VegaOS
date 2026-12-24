@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React from "react";
-import { Text } from "react-native";
+import { Dimensions, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { TuneBanner, type TuneBannerData } from "./TuneBanner";
 
@@ -45,4 +45,19 @@ describe("the banner of a card with no show to name", () => {
     expect(said).toContain("05|Toons");
     expect(said).not.toContain("A Show");
   });
+});
+
+it("draws the mark in Fire's 50 by 28 dp box", () => {
+  let r: ReactTestRenderer | undefined;
+  act(() => {
+    r = create(<TuneBanner banner={card} nowMs={0} />);
+  });
+  const [mark] = r!.root.findAll((node) => node.props.markKey === "toons");
+  const { box } = mark.props;
+  const { width } = Dimensions.get("window");
+  expect(box).toEqual({
+    width: Math.round((100 * width) / 1920),
+    height: Math.round((56 * width) / 1920),
+  });
+  act(() => r!.unmount());
 });

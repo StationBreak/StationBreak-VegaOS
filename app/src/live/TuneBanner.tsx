@@ -6,6 +6,7 @@ import { Text } from "../layout/Text";
 import { guideFigures, guideText } from "../layout/typography";
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import { useSafeInsets } from "../layout/ScreenFitContext";
+import { MARK_HEIGHT, MARK_WIDTH } from "../guide/ChannelTile";
 import { ChannelMark } from "../marks/ChannelMark";
 import { markInitialsOf } from "../marks/markInitials";
 import {
@@ -108,7 +109,11 @@ export function TuneBanner(props: {
     () => (px: number) => Math.round((px * width) / DESIGN_WIDTH),
     [width],
   );
-  const markBox = useMemo(() => ({ width: s(80), height: s(44) }), [s]);
+  // Fire's `ChannelMark` box, 50 by 28 dp, as the guide's.
+  const markBox = useMemo(
+    () => ({ width: s(MARK_WIDTH), height: s(MARK_HEIGHT) }),
+    [s],
+  );
   // Where each chip sits across the strip and how tall the strip is, for the picker over its chip (Fire `chipPlaced`, `onSizeChanged`).
   const [chipX, setChipX] = useState<Partial<Record<ChipKey, number>>>({});
   const [stripHeight, setStripHeight] = useState(0);
@@ -336,7 +341,7 @@ export function TuneBanner(props: {
               {row.chips.length > 0 && (
                 <View
                   style={{
-                    width: 1,
+                    width: s(2),
                     height: s(32),
                     marginRight: s(16),
                     backgroundColor: colors.line,
