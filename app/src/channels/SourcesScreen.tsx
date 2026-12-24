@@ -37,6 +37,10 @@ export function SourcesScreen(props: {
       | { readonly leaveOut: readonly DraftSource[] },
   ) => void;
   readonly onDone: () => void;
+  /** "Done" unless the page is a step with one after it. */
+  readonly doneLabel?: string;
+  /** Opens Only include from this page, where it is a step of a new channel. */
+  readonly onNarrow?: () => void;
 }): React.JSX.Element {
   const styles = useThemedStyles(stylesFor);
   const [tab, setTab] = useState<SourceTab>("collection");
@@ -76,7 +80,13 @@ export function SourcesScreen(props: {
             label={`Leave out: ${leaving ? "On" : "Off"}`}
             onPress={() => setLeaving((was) => !was)}
           />
-          <SetupButton label="Done" onPress={props.onDone} />
+          {props.onNarrow === undefined ? null : (
+            <SetupButton label="Only include" onPress={props.onNarrow} />
+          )}
+          <SetupButton
+            label={props.doneLabel ?? "Done"}
+            onPress={props.onDone}
+          />
         </View>
         <View style={styles.entries}>
           {tab === "title" ? (

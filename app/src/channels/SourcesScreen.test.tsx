@@ -265,4 +265,27 @@ describe("SourcesScreen", () => {
       leaveOut: [second.source, first.source],
     });
   });
+
+  it("is a step with Only include and Next where the page makes a new channel", () => {
+    const onNarrow = jest.fn();
+    const onDone = jest.fn();
+    act(() => {
+      tree = create(
+        <SourcesScreen
+          library={RUN.library}
+          sources={[]}
+          leaveOut={[]}
+          onChange={jest.fn()}
+          onNarrow={onNarrow}
+          doneLabel="Next"
+          onDone={onDone}
+        />,
+      );
+    });
+    act(() => button("Only include").props.onPress());
+    act(() => button("Next").props.onPress());
+    expect(onNarrow).toHaveBeenCalled();
+    expect(onDone).toHaveBeenCalled();
+    expect(button("Done")).toBeUndefined();
+  });
 });

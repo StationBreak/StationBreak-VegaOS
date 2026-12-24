@@ -98,6 +98,12 @@ jest.mock("./EditChannelScreen", () => ({
     return null;
   },
 }));
+jest.mock("./NewChannelScreen", () => ({
+  NewChannelScreen: (props: typeof mockSheet) => {
+    mockSheet = props;
+    return null;
+  },
+}));
 jest.mock("./CopyChannelScreen", () => ({
   CopyChannelScreen: (props: typeof mockNaming) => {
     mockNaming = props;

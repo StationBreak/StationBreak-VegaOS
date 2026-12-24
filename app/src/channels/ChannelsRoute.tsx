@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { EditChannelScreen } from "./EditChannelScreen";
+import { NewChannelScreen } from "./NewChannelScreen";
 import {
   SAVING,
   createPlan,
@@ -632,27 +633,29 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     return (
       <View style={styles.screen}>
         {cover}
-        <EditChannelScreen
-          draft={editing.draft}
-          library={run.library}
-          preview={{
-            lineup,
-            editing: "id" in editing ? editing.id : null,
-          }}
-          message={copyProblem}
-          {...("id" in editing
-            ? {
-                onSave: (draft: ChannelDraft) =>
-                  storeEdit(savePlan(lineup(), editing.id, draft)),
-                onReshuffle,
-                onDelete: () => storeEdit(deletePlan(lineup(), editing.id)),
-              }
-            : {
-                onSave: (draft: ChannelDraft) =>
-                  storeNew(createPlan(lineup(), draft, editing.newId)),
-              })}
-          onBack={onLeaveCopy}
-        />
+        {"id" in editing ? (
+          <EditChannelScreen
+            draft={editing.draft}
+            library={run.library}
+            preview={{ lineup, editing: editing.id }}
+            message={copyProblem}
+            onSave={(draft) => storeEdit(savePlan(lineup(), editing.id, draft))}
+            onReshuffle={onReshuffle}
+            onDelete={() => storeEdit(deletePlan(lineup(), editing.id))}
+            onBack={onLeaveCopy}
+          />
+        ) : (
+          <NewChannelScreen
+            draft={editing.draft}
+            library={run.library}
+            preview={{ lineup, editing: null }}
+            message={copyProblem}
+            onSave={(draft) =>
+              storeNew(createPlan(lineup(), draft, editing.newId))
+            }
+            onBack={onLeaveCopy}
+          />
+        )}
       </View>
     );
   }

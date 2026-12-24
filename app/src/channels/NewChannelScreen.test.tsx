@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
+// The three steps of a new channel: sources, how it plays, name.
+
+import React from "react";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import type { ChannelDraft } from "@stationbreak/core";
+import { SetupButton, SetupField } from "../setup/SetupFrame";
+import { SAVING, suggestedName } from "./channelEdit";
+import { NarrowScreen } from "./NarrowScreen";
+import { NewChannelScreen } from "./NewChannelScreen";
+import { SourcesScreen } from "./SourcesScreen";
+
+let mockBack: (() => boolean) | null = null;
+jest.mock("../stan/openingGate", () => ({
+  addBackListener: (listener: () => boolean) => {
+    mockBack = listener;
+    return { remove: () => undefined };
+  },
+}));
+jest.mock("./SourcesScreen", () => ({ SourcesScreen: () => null }));
+jest.mock("./NarrowScreen", () => ({ NarrowScreen: () => null }));
+jest.mock("../setup/SetupFrame", () => ({
+  SetupButton: () => null,
+  SetupField: () => null,
+}));
+
+const DRAFT: ChannelDraft = {
+  name: "",
+  sources: [],
+  leaveOut: [],
+  filters: {
+    genres: [],
+    yearFrom: null,
+    yearTo: null,
+    minMinutes: null,
+    maxMinutes: null,
+    only: null,
+    maxRating: null,
+  },
+  order: "shuffle",
+  seriesCap: 3,
+  filmCap: 1,
+  kept: [],
+  tier: null,
+  number: 600,
+  numberChosen: false,
+  seed: 1n,
+  adult: false,
+};
+const WESTERN = { kind: "genre", key: "Western", label: "Western" } as const;
+
+describe("a new channel", () => {
+  let tree: ReactTestRenderer;
+  const onSave = jest.fn();
+  const onBack = jest.fn();
+  const mount = (message: string | null = null) => (
+    <NewChannelScreen
+      draft={DRAFT}
+      library={{} as never}
+      preview={{ lineup: () => ({}) as never, editing: null }}
+      message={message}
+      onSave={onSave}
+      onBack={onBack}
+    />
+  );
+  beforeEach(() => {
+    jest.clearAllMocks();
+    act(() => {
+      tree = create(mount());
+    });
+  });
+  afterEach(() => act(() => tree.unmount()));
+
+  const sources = () => tree.root.findByType(SourcesScreen);
+  const press = (label: string | RegExp) =>
+    act(() =>
+      tree.root
+        .findAllByType(SetupButton)
+        .find((b) =>
+          typeof label === "string"
+            ? b.props.label === label
+            : label.test(b.props.label),
+        )!
+        .props.onPress(),
+    );
+  const back = () => act(() => void mockBack!());
+  const pick = () =>
+    act(() => sources().props.onChange({ sources: [WESTERN] }));
+  const said = () => JSON.stringify(tree.toJSON());
+
+  it("does not leave the sources step without one", () => {
+    expect(said()).toContain("Choose at least one source to continue.");
+    act(() => sources().props.onDone());
+    expect(tree.root.findAllByType(SourcesScreen)).toHaveLength(1);
+    // Nothing chosen: Back leaves at once.
+    back();
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes through how it plays to the name, filled from the first source, and saves", () => {
+    pick();
+    act(() => sources().props.onDone());
+    press(/^Play order/);
+    press("Next");
+    expect(tree.root.findByType(SetupField).props.value).toBe("Western");
+    press("Save and watch");
+    expect(onSave).toHaveBeenCalledWith({
+      ...DRAFT,
+      name: "Western",
+      sources: [WESTERN],
+      order: "rotation",
+    });
+  });
+
+  it("goes back a step at a time, and asks before dropping what was chosen", () => {
+    pick();
+    act(() => sources().props.onDone());
+    press("Next");
+    back();
+    press(/^Play order/);
+    back();
+    expect(sources().props.sources).toEqual([WESTERN]);
+    back();
+    expect(said()).toContain("Leave without saving?");
+    back();
+    expect(sources()).toBeDefined();
+    back();
+    press("Leave");
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens Only include from the sources step and comes back to it", () => {
+    act(() => sources().props.onNarrow());
+    const narrow = tree.root.findByType(NarrowScreen);
+    act(() =>
+      narrow.props.onChange({ ...DRAFT.filters, yearFrom: 1980, yearTo: 1989 }),
+    );
+    back();
+    expect(sources()).toBeDefined();
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it("says why it was not made, and takes no Back while it is stored", () => {
+    pick();
+    act(() => sources().props.onDone());
+    press("Next");
+    act(() => tree.update(mount("No free number.")));
+    expect(said()).toContain("No free number.");
+    act(() => tree.update(mount(SAVING)));
+    back();
+    expect(tree.root.findAllByType(SetupField)).toHaveLength(1);
+  });
+
+  it("suggests the first source's name, cut to a name's length, and none without a source", () => {
+    expect(suggestedName(DRAFT)).toBe("");
+    const long = { ...WESTERN, label: ` ${"n".repeat(200)} ` };
+    expect(suggestedName({ ...DRAFT, sources: [long, WESTERN] })).toBe(
+      "n".repeat(100),
+    );
+  });
+});
