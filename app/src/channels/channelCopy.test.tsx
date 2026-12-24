@@ -153,6 +153,18 @@ const apply = (edit: LineupEdit): Lineup => {
   return out.lineup;
 };
 
+async function watchCover(): Promise<() => boolean> {
+  let covered = false;
+  function Probe(): null {
+    covered = usePictureLabelCovered();
+    return null;
+  }
+  await act(async () => {
+    create(<Probe />);
+  });
+  return () => covered;
+}
+
 describe("Copy to customise", () => {
   it("is offered for a built-in only where a copy can be saved", () => {
     const [row] = rowsOf(LINEUP, CTX);
@@ -391,20 +403,13 @@ describe("ChannelsRoute copying", () => {
       Promise.resolve({ kind: "saved", lineup: apply(e) }),
     );
     const onDone = jest.fn();
-    let covered = false;
-    function Probe(): null {
-      covered = usePictureLabelCovered();
-      return null;
-    }
-    await act(async () => {
-      create(<Probe />);
-    });
+    const covered = await watchCover();
     await openRoute(edit, onDone, ID.value, false);
     expect(mockList!.ctx.canCopy).toBe(true);
-    expect(covered).toBe(false);
+    expect(covered()).toBe(false);
     await act(async () => mockList!.onCopy(ID.value));
     await settle();
-    expect(covered).toBe(true);
+    expect(covered()).toBe(true);
     expectCoverRoundPicture(tree!);
     await act(async () => mockNaming!.onSave("Mine"));
     await settle();
@@ -531,6 +536,16 @@ describe("ChannelsRoute editing a channel of the viewer's own", () => {
     const channel = () => stored.channels.find((c) => c.id.value === id);
     return { id, edit, nameOf, channel };
   }
+
+  it("covers the guide's picture label for an edit from the About sheet, until Back", async () => {
+    const covered = await watchCover();
+    await openEdit(true);
+    expect(covered()).toBe(true);
+    await act(async () =>
+      (mockSheet as unknown as { onBack: () => void }).onBack(),
+    );
+    expect(covered()).toBe(false);
+  });
 
   it("makes a new channel between the switch and the rows, and watches it", async () => {
     let screen = openChannels(CTX, []);

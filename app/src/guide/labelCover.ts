@@ -23,12 +23,11 @@ export function useCoverPictureLabel(active: boolean): void {
   }, [active]);
 }
 
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 export function usePictureLabelCovered(): boolean {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => covering > 0,
-  );
+  return useSyncExternalStore(subscribe, () => covering > 0);
 }
