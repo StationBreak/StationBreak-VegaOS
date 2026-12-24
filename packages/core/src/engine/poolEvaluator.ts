@@ -62,8 +62,9 @@ const NOT_ON_LADDER = "The rating ceiling is not on the ladder";
  * which items count for which epoch is the scheduler's decision.
  *
  * **Deterministic.** The result depends only on the arguments: no clock, no randomness, no locale. The pool is in the
- * order of `snapshot.items`. It is one pass over the items with the matchers built once, and nothing is cached between
- * calls, so it is safe to call from any thread.
+ * order of `snapshot.items`. It is one pass over the items with the matchers built once. That makes it safe to keep: a
+ * pool is remembered with the snapshot's index and handed out again for the same rules and policy, so the planner and the
+ * day build do not walk the library twice for one channel (#464). Callers do not change a pool.
  */
 
 /**
@@ -90,6 +91,9 @@ export function evaluatePool(
  */
 export const POOL_STEP_ITEMS = 128;
 
+/** Pools held per library. A lineup needs about a hundred; the builder's edits would otherwise add one each, for ever. */
+export const MAX_HELD_POOLS = 256;
+
 /**
  * `evaluatePool` as steps (see `stepping.ts`): the one algorithm, yielding the label "pool-items" after every
  * `POOL_STEP_ITEMS` items, so a caller that paces the work (`runAsync`) can pause inside the pass. Driven to the end it
@@ -113,6 +117,20 @@ function* poolSteps(
   snapshot: RuleSnapshot,
   policy: PoolPolicy,
 ): Steps<Pool> {
+  // Everything else a pool depends on is what `snapshotIndexOf` checks: the items, series and collections.
+  const pools = snapshotIndexOf(snapshot).pools;
+  const key = JSON.stringify(
+    [rules, policy, snapshot.collectionsSynced],
+    // The rules hold a bigint seed and `Map` extras, neither of which JSON writes by itself.
+    (_, value: unknown) =>
+      typeof value === "bigint"
+        ? value.toString()
+        : value instanceof Map
+          ? [...value]
+          : value,
+  );
+  const held = pools.get(key);
+  if (held !== undefined) return held;
   const pass = new Pass(rules, snapshot, policy);
   yield* pass.resolve();
   const items = snapshot.items;
@@ -130,7 +148,7 @@ function* poolSteps(
     yield "pool-items";
     nextYield += POOL_STEP_ITEMS;
   }
-  return {
+  const pool: Pool = {
     items: pass.kept,
     counts: {
       matchedBySource: Array.from(pass.matched),
@@ -145,6 +163,9 @@ function* poolSteps(
       filteredOut: pass.filteredOut,
     },
   };
+  if (pools.size >= MAX_HELD_POOLS) pools.clear();
+  pools.set(key, pool);
+  return pool;
 }
 
 // The state of one evaluation: the matchers are built once, and every count is a plain counter updated in the one
