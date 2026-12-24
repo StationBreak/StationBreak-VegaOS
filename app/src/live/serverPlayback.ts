@@ -443,7 +443,8 @@ export class ServerPlaybackSource implements PlaybackSource {
   }
 
   /**
-   * Describes `id` ahead of a flip to it (a look-ahead): PlaybackInfo only, no player and no stream, kept for the next `describe` of that
+   * Describes `id` ahead of a tune to it (a look-ahead): PlaybackInfo, and for the next programme (`nextUp`) or a warmed neighbour a
+   * copy's first bytes; no player. Kept for the next `describe` of that
    * item under this sign-in, for `lifetimeMs` (at most `PREPARED_LIFETIME_MS`, or the lead and its slack for `nextUp`, which is
    * outside `MAX_PREPARED`). Silent:
    * a failure, or a look-ahead overtaken by a tune, a release or a sign-out, is dropped and never reaches the screen. At most
