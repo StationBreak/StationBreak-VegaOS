@@ -82,6 +82,7 @@ import type { GuideLogos } from "../guide/guideLogos";
 import type { PinPadHost } from "../kids/useFamilyMode";
 import type { FamilyIntent, FamilyView } from "./settingsSheet";
 import { useLiveCrash } from "./liveRecovery";
+import { pictureLeadOf } from "./pictureLead";
 import { StationCard } from "./StationCard";
 import {
   NO_CHANNELS_SPEC,
@@ -650,7 +651,7 @@ export function LiveScreen(props: LiveScreenProps) {
   // What shows the banner of a programme that started on its own, once its picture plays (every tune resets it).
   const bannerAtPlay = useRef<(() => void) | null>(null);
   // The banner of the tune on its way, until its picture: the guide's label says its words though the guide takes the banner down.
-  const onItsWay = useRef<Banner | null>(null);
+  const [onItsWay, setOnItsWay] = useState<Banner | null>(null);
   const airing = useRef<{ channel: number; blockStartMs: number } | null>(null);
   // The air the transport is on, for a seek that replays the same item from another place.
   const onAirNow = useRef<ProgramAir | null>(null);
@@ -883,7 +884,7 @@ export function LiveScreen(props: LiveScreenProps) {
           const showPicture = () => {
             snowTimer.current = null;
             if (tuneToken.current !== token) return;
-            onItsWay.current = null;
+            setOnItsWay(null);
             setStatus({ kind: "playing" });
             // "Tuning in" becomes "Now" once the picture plays (Fire `showWatching`); the banner of a channel change lingers from it.
             setBanner((b) =>
@@ -1347,15 +1348,16 @@ export function LiveScreen(props: LiveScreenProps) {
       joinedAt: number | null = null,
     ) => {
       const made = bannerOf(air, tuning, false, joinedAt);
-      if (made === null) return;
-      // A stand-in's and a switch's wait for their picture too (a channel change's is kept by the tune).
-      if (untilPicture) onItsWay.current = made;
+      if (made === null) return null;
+      // A channel change's, a stand-in's and a switch's: kept for the guide's label until their picture.
+      if (untilPicture) setOnItsWay(made);
       setBanner(made);
       rowFocus.current = null;
       // A channel change's banner stays over the snow and lingers from the picture (`armBanner`), as the Fire's does.
       if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
       bannerWaiting.current = untilPicture;
       if (!untilPicture) armBanner();
+      return made;
     },
     [armBanner, bannerOf],
   );
@@ -1601,7 +1603,7 @@ export function LiveScreen(props: LiveScreenProps) {
       // Any tune ends a dead hold or stand-ins in progress (a channel change, the next block).
       cancelDead();
       const token = ++tuneToken.current;
-      onItsWay.current = null;
+      setOnItsWay(null);
       // Every tune drops the last one's banner-at-play; a programme starting on its own sets its own, shown once its picture plays.
       bannerAtPlay.current =
         (props.nowBannerAtBlockStart ?? NOW_BANNER_AT_BLOCK_START) &&
@@ -1620,10 +1622,9 @@ export function LiveScreen(props: LiveScreenProps) {
       setTransportLine("");
       snowFrom.current = channelChange ? nowTune : null;
       // A card carries its own banner (`cardFor`), so only a programme has a tune banner.
-      if (!quiet && air.kind === "program") {
-        showBanner(air, channelChange, true);
-        onItsWay.current = bannerOf(air, true);
-      }
+      // Any tune with a banner is on its way, one that restarts its own channel too.
+      if (!quiet && air.kind === "program")
+        setOnItsWay(showBanner(air, channelChange, true));
 
       if (air.kind === "offAir" || air.kind === "slate") {
         // Not `dropTune()`: that also cancels a pending flip, and a block that ends on its own must not cancel the
@@ -1707,7 +1708,6 @@ export function LiveScreen(props: LiveScreenProps) {
     },
     [
       showBanner,
-      bannerOf,
       identOf,
       cardFor,
       clearBanner,
@@ -1960,9 +1960,8 @@ export function LiveScreen(props: LiveScreenProps) {
       if (air !== null) {
         showBanner(air, true, false, at);
         setBanner((b) => (b === null ? b : { ...b, label }));
-        if (onItsWay.current !== null) {
-          onItsWay.current = { ...onItsWay.current, label };
-        }
+        // The guide may have the banner down: its label says the switch from this one.
+        setOnItsWay((b) => (b === null ? b : { ...b, label }));
       }
       const kept = new Promise<boolean>((resolve) => {
         switching.current = {
@@ -3537,30 +3536,19 @@ export function LiveScreen(props: LiveScreenProps) {
   const drawnBanner =
     banner ?? (status.kind === "card" ? (status.banner ?? null) : null);
 
-  // What the guide's picture label says (Fire `pictureLabelOf`): on a card, what is up next, else the channel alone; in a tune,
-  // the tune banner's words; with a picture, "now" and what is playing, a stand-in's own name too. Undefined: the guide's row.
-  const said = status.kind === "card" ? status.banner : onItsWay.current;
-  const tuneSaid = said?.channel === channel ? said : null;
-  const playingTitle =
-    guideOpen && onAirNow.current?.channel === channel
-      ? nameOf(onAirNow.current)
-      : undefined;
-  const leadLabel: BannerLabel | undefined =
-    status.kind === "card"
-      ? (tuneSaid?.label ?? "now")
-      : status.kind === "loading" && tuneSaid !== null
-        ? (tuneSaid.label ?? "now")
-        : playingTitle === undefined
-          ? undefined
-          : "now";
-  const leadTitle =
-    status.kind === "card"
-      ? tuneSaid?.label != null
-        ? tuneSaid.title
-        : null
-      : status.kind === "loading" && tuneSaid !== null
-        ? tuneSaid.title
-        : (playingTitle ?? null);
+  // What the guide's picture label says (`pictureLeadOf`); a stand-in's own name is what plays.
+  const said = pictureLeadOf({
+    kind: status.kind,
+    channel,
+    card: status.kind === "card" ? status.banner : null,
+    onItsWay,
+    playing:
+      guideOpen && onAirNow.current?.channel === channel
+        ? nameOf(onAirNow.current)
+        : undefined,
+  });
+  const leadLabel = said?.label;
+  const leadTitle = said?.title ?? null;
   const pictureLead = useMemo(
     () =>
       leadLabel === undefined

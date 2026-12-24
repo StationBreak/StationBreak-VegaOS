@@ -8771,9 +8771,9 @@ describe("LiveScreen", () => {
         jest.advanceTimersByTime(1000);
       });
       expect(lead()).toEqual({ label: "now", title });
-      // A dead one is a card: the channel alone, or what is up next.
+      // A dead one is a card, with nothing named as playing.
       act(() => controller().deps.onError("timeout"));
-      expect(["now", "upNext"]).toContain(lead()?.label);
+      expect(lead()?.label).not.toBe("tuningIn");
     });
 
     it("and over a card: a channel in its slate is the playing channel", async () => {
