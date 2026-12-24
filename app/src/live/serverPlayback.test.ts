@@ -1260,6 +1260,16 @@ describe("the route ladder (one computed route for the request, the URL and the 
       expect(target.report?.playSessionId?.value).toBe("play-2");
     });
 
+    it("release(true) keeps the next programme and stops the neighbour's", async () => {
+      const { source, stopped } = warmRig();
+      source.prepare(NEXT, 60_000);
+      await flush();
+      source.prepare(ITEM, 55_000, false, true);
+      await flush();
+      source.release(true);
+      expect(stopped).toEqual(["play-1"]);
+    });
+
     it("dropping the next programme leaves a neighbour's answer", async () => {
       const { source, stopped } = warmRig();
       source.prepare(NEXT, 60_000);

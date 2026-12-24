@@ -2624,23 +2624,31 @@ describe("LiveScreen", () => {
           .filter((c) => c[3] === true)
           .map((c) => [c[0], c[1]]);
       /** One channel, tuned at minute `minute` with its picture up. */
-      const watch = async (specs: readonly Spec[], minute: number) => {
+      const watch = async (
+        specs: readonly Spec[],
+        minute: number,
+        over: Partial<LiveScreenProps> = {},
+        /** The next day, for one whose `specs` end today. */
+        tomorrow?: readonly Spec[],
+      ) => {
         jest.setSystemTime(DAY_START + minute * MIN);
         const days = [dayOf(1, specs), dayOf(2, [[0, 24 * 60, "c", 0]])];
+        const later = tomorrow === undefined ? days : [dayOf(1, tomorrow)];
         const run = {
           days,
-          daysAt: () => days,
+          daysAt: (at: bigint) => (at >= days[0].day.endMs ? later : days),
           lineup: { catalogVersion: 12, channels: [] },
           describe: () => null,
         } as unknown as LineupResult;
         const played = fakePlayback();
-        mount(played.source, { run });
+        const props = { run, ...over };
+        mount(played.source, props);
         // A tune into a break describes nothing.
         if (played.pending.length > 0) {
           await act(async () => played.pending[0].answer(TARGET));
           act(() => controller().deps.onPlaying());
         }
-        return played;
+        return { ...played, props };
       };
       const wait = (ms: number) =>
         act(async () => {
@@ -2715,6 +2723,69 @@ describe("LiveScreen", () => {
         const { source } = await watch(LONG, 75);
         expect(nextUps(source)).toEqual([]);
         await wait(15 * MIN - 40_000);
+        expect(nextUps(source).map((c) => c[0])).toEqual(["b"]);
+      });
+
+      it("asks for the first programme of a new day, a lead before the day ends", async () => {
+        const { source } = await watch([[0, 60, "a", 0]], 50, {}, [
+          [60, 24 * 60, "n", 0],
+        ]);
+        await wait(9 * MIN);
+        expect(nextUps(source)).toEqual([]);
+        await wait(MIN - 40_000);
+        expect(nextUps(source).map((c) => c[0])).toEqual(["n"]);
+      });
+
+      it("asks nothing when the app went to the background before the lead", async () => {
+        const { source } = await watch(AB, 50);
+        app.send("background");
+        await wait(10 * MIN);
+        expect(nextUps(source)).toEqual([]);
+      });
+
+      it("asks nothing when the lock took the channel off before the lead", async () => {
+        const { source, props } = await watch(AB, 50);
+        act(() =>
+          mounted?.update(
+            <LiveScreen
+              {...props}
+              playback={source}
+              onExit={jest.fn()}
+              kidsLock={{
+                enabled: false,
+                cap: "teen",
+                pinSet: true,
+                offAir: true,
+              }}
+            />,
+          ),
+        );
+        await wait(10 * MIN);
+        expect(nextUps(source)).toEqual([]);
+      });
+
+      it("asks nothing once a sign-out has begun", async () => {
+        let pressBack: () => boolean = () => false;
+        jest
+          .spyOn(BackHandler, "addEventListener")
+          .mockImplementation((_event, handler) => {
+            pressBack = handler as () => boolean;
+            return { remove: jest.fn() } as never;
+          });
+        const { source } = await watch(AB, 50, { onSignOut: jest.fn() });
+        act(() => void pressBack());
+        chooseSignOut();
+        await wait(10 * MIN);
+        expect(nextUps(source)).toEqual([]);
+      });
+
+      it("still asks after the file ends early, keeping the answer", async () => {
+        const { source } = await watch(AB, 50);
+        act(() =>
+          (controller().deps as unknown as { onEnded: () => void }).onEnded(),
+        );
+        expect(source.release).toHaveBeenLastCalledWith(true);
+        await wait(10 * MIN - 40_000);
         expect(nextUps(source).map((c) => c[0])).toEqual(["b"]);
       });
 

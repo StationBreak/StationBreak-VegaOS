@@ -168,7 +168,7 @@ import { watchBackground } from "./watchBackground";
 import { ChannelFloors } from "@stationbreak/core";
 import { StarterCatalog } from "@stationbreak/core";
 import { Ceilings } from "@stationbreak/core";
-import type { LineupChannel } from "@stationbreak/core";
+import type { ChannelDay, LineupChannel } from "@stationbreak/core";
 import { kidsAllowsChannel, kidsLockActive } from "@stationbreak/core";
 import type { KidsLockState } from "@stationbreak/core";
 import { displayTitle } from "../guide/guideModel";
@@ -573,7 +573,10 @@ export function LiveScreen(props: LiveScreenProps) {
   const blockTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nextUpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const armNextUpRef = useRef<
-    (slate?: Extract<OnAir, { kind: "slate" }>) => void
+    (
+      slate?: Extract<OnAir, { kind: "slate" }>,
+      tomorrow?: readonly ChannelDay[],
+    ) => void
   >(() => undefined);
   const wasBehind = useRef(false);
   // How far the sitting runs ahead of the clock after a dead programme was moved on from (Fire `Sitting.driftMs`), and the end of the days it
@@ -2186,24 +2189,37 @@ export function LiveScreen(props: LiveScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tune, flushEarlyFlips]);
 
-  // The programme after `on` on its channel, past every station break and ident before it; null when the channel goes off
-  // air first (the end of the day).
-  const programmeAfter = (on: Exclude<OnAir, { kind: "offAir" }>) => {
-    let next = afterBlock(latest.current.days, on, on.blockEndMs);
-    while (next?.kind === "slate") {
-      next = afterBlock(latest.current.days, next, next.blockEndMs);
+  // The programme after `on` on its channel, past every station break and ident before it. `dayEnd` when the day is over
+  // first and `tomorrow` (the days from that moment) is not given; null when nothing follows.
+  const programmeAfter = (
+    on: Exclude<OnAir, { kind: "offAir" }>,
+    tomorrow?: readonly ChannelDay[],
+  ) => {
+    let days = latest.current.days;
+    let last = on;
+    for (;;) {
+      const next = afterBlock(days, last, last.blockEndMs);
+      if (next?.kind === "program") return next;
+      if (next?.kind === "slate") last = next;
+      else if (next?.reason !== "dayOver") return null;
+      else if (tomorrow === undefined) {
+        return { kind: "dayEnd" as const, atMs: last.blockEndMs };
+      } else if (days !== tomorrow) days = tomorrow;
+      else return null;
     }
-    return next?.kind === "program" ? next : null;
   };
   // Fire's `NextUp`: that programme is asked for a lead before it starts, so the cut has no wait for the server in it
   // (#815). Armed again each time a picture comes up, on a tune into a station break or ident (`slate`), and when a viewer
   // behind is back at live.
-  const armNextUp = (slate?: Extract<OnAir, { kind: "slate" }>) => {
+  const armNextUp = (
+    slate?: Extract<OnAir, { kind: "slate" }>,
+    tomorrow?: readonly ChannelDay[],
+  ) => {
     if (nextUpTimer.current !== null) clearTimeout(nextUpTimer.current);
     const on = slate ?? onAirNow.current;
     const token = tuneToken.current;
     if (on === null || fill.current?.token === token) return;
-    const soon = programmeAfter(on);
+    const soon = programmeAfter(on, tomorrow);
     if (soon === null) return;
     const ask = () => {
       const prepare = latest.current.playback.prepare;
@@ -2212,9 +2228,27 @@ export function LiveScreen(props: LiveScreenProps) {
       if (transport.current?.behind === true || !airAllowedRef.current(on)) {
         return;
       }
+      // The first programme of a new day: that day is built first, paced as the background preparation is (which has
+      // usually made it already), and the look-ahead armed again with it.
+      if (soon.kind === "dayEnd") {
+        const at = BigInt(soon.atMs);
+        const ready =
+          run.prepareDays?.(at, {
+            isLive: () => mountedRef.current && !signingOut.current,
+          }) ?? Promise.resolve();
+        ready
+          .then(() => {
+            if (tuneToken.current !== token) return;
+            armNextUpRef.current(slate, visibleOf(run.daysAt(at)));
+          })
+          .catch(() => {
+            // Not built (given up, or it threw): the cut builds it, as before.
+          });
+        return;
+      }
       // Read again: a lineup or a lock swapped in since applies.
-      const next = programmeAfter(on);
-      if (next === null || !airAllowedRef.current(next)) return;
+      const next = programmeAfter(on, tomorrow);
+      if (next?.kind !== "program" || !airAllowedRef.current(next)) return;
       prepare.call(
         latest.current.playback,
         next.itemId,
@@ -2223,7 +2257,8 @@ export function LiveScreen(props: LiveScreenProps) {
         true,
       );
     };
-    const wait = soon.blockStartMs - PRE_RESOLVE_LEAD_MS - vnow();
+    const startsMs = soon.kind === "program" ? soon.blockStartMs : soon.atMs;
+    const wait = startsMs - PRE_RESOLVE_LEAD_MS - vnow();
     if (wait > 0) nextUpTimer.current = setTimeout(ask, wait);
     else ask();
   };
