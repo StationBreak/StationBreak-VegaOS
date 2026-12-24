@@ -187,9 +187,16 @@ describe("SourcesScreen", () => {
       key: "e".repeat(32),
       label: "e".repeat(32),
     };
+    // As an edit's draft has a library: a run holds no library names.
+    const whole: DraftSource = {
+      kind: "library",
+      key: "d".repeat(32),
+      label: "d".repeat(32),
+    };
+    expect(sourcesText([whole])).toBe("A whole library");
     const held = [gone, genre("Gone genre"), film];
     expect(sourcesText(held)).toBe(
-      "A collection no longer listed, Gone genre, A title no longer listed",
+      "An unnamed collection, Gone genre, An unnamed film",
     );
     act(() => {
       tree = create(
@@ -203,18 +210,16 @@ describe("SourcesScreen", () => {
       );
     });
     // Never the ID.
-    expect(
-      row("A collection no longer listed, Updates itself").props.checked,
-    ).toBe(true);
-    act(() =>
-      row("A collection no longer listed, Updates itself").props.onPress(),
+    expect(row("An unnamed collection, Updates itself").props.checked).toBe(
+      true,
     );
+    act(() => row("An unnamed collection, Updates itself").props.onPress());
     expect(onChange).toHaveBeenLastCalledWith([held[1], film]);
     act(() => button("Genres").props.onPress());
     act(() => row("Gone genre, Updates itself").props.onPress());
     expect(onChange).toHaveBeenLastCalledWith([gone, film]);
     act(() => button("Choose shows and films").props.onPress());
-    act(() => row("A title no longer listed").props.onPress());
+    act(() => row("An unnamed film").props.onPress());
     expect(onChange).toHaveBeenLastCalledWith([gone, held[1]]);
   });
 });

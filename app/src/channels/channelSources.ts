@@ -80,12 +80,13 @@ export function toggled(
     : [...sources, source];
 }
 
-// What a source is called once the library has no name for it and only its ID is left.
+// What a source with only its ID for a label is called. That says nothing of whether the library still has it: a run
+// holds no library names at all.
 const UNNAMED: Partial<Record<DraftSource["kind"], string>> = {
-  library: "A library no longer listed",
-  collection: "A collection no longer listed",
-  show: "A title no longer listed",
-  pick: "A title no longer listed",
+  library: "A whole library",
+  collection: "An unnamed collection",
+  show: "An unnamed show",
+  pick: "An unnamed film",
 };
 
 /** A source's words for the screen: its label, never its ID. */

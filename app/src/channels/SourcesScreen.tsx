@@ -40,7 +40,7 @@ export function SourcesScreen(props: {
   const [search, setSearch] = useState("");
   const { library, sources } = props;
   // What the channel held on arrival and its tab does not list is listed first, so it can be unticked. A source from
-  // a whole library has no tab of its own (it goes with the collections); shows and films go with the title search.
+  // a whole library has no tab of its own (it goes with the collections); the shows and films it holds are listed above the title search's results.
   const [held] = useState(sources);
   const rows = useMemo(() => {
     const listed = sourceRows(library, tab, search);
