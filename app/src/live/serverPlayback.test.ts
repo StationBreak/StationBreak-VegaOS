@@ -46,6 +46,7 @@ import {
   PREPARE_LIMIT_MS,
   WARM_BYTES_CAP,
 } from "./serverPlayback";
+import { DESCRIBE_TIMEOUT_MS } from "./liveTimings";
 import { FALLBACK_CAPABILITIES } from "./capabilityProbe";
 import { FallbackPolicy } from "./fallbackPolicy";
 import { MAX_PLAYLIST_BYTES, MAX_SUBTITLE_BYTES } from "./streamFetch";
@@ -2760,6 +2761,36 @@ describe("a 403 on the media path", () => {
         0,
       ),
     ).toEqual({ kind: "none", reason: "refused" });
+  });
+
+  it("a slow session check is given up before the screen's deadline, and still signs out when it lands", async () => {
+    jest.useFakeTimers();
+    try {
+      let answer: (value: unknown) => void = () => undefined;
+      let signedOut = 0;
+      const { media } = forbidden(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+        { playbackInfo: () => Promise.resolve(refused("HttpForbidden")) },
+      );
+      let target: unknown = null;
+      void new ServerPlaybackSource(media, () => SESSION, {
+        onSessionExpired: () => signedOut++,
+      })
+        .describe(ITEM, 0)
+        .then((found) => {
+          target = found;
+        });
+      await jest.advanceTimersByTimeAsync(DESCRIBE_TIMEOUT_MS - 1_000);
+      expect(target).toEqual({ kind: "none", reason: "refused" });
+      answer(refused("SessionExpired"));
+      await jest.advanceTimersByTimeAsync(0);
+      expect(signedOut).toBe(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("two 403s asked at once share one confirming call", async () => {
