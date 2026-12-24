@@ -700,6 +700,7 @@ export function openChannels(
       opened?.id ??
       started?.id ??
       (focus === NEW_FOCUS && ctx.canCopy === true ? NEW_FOCUS : undefined) ??
+      (focus === "reset" ? focus : undefined) ??
       first?.id ??
       "reset",
     household: ctx.lineup.useMyCollections,

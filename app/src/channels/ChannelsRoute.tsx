@@ -122,7 +122,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // A change was stored (the switch alone is not: only a replan keeps it).
   const savedChange = useRef(false);
   const watchId = useRef<string | null>(null);
-  // A reset plans at once, the screen staying up to say so (Fire "Choosing channels…"); it closes when that lands, or on Back.
+  // A reset plans at once, the screen saying so until it lands (Fire "Choosing channels…"); Back meanwhile closes it.
   const resetting = useRef<Promise<LineupResult> | null>(null);
   const [choosing, setChoosing] = useState(false);
   const mounted = useRef(true);
@@ -305,7 +305,17 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       () => {
         if (resetting.current !== done) return;
         resetting.current = null;
-        onDone(run, null);
+        // Fire stays on the list. The lineup under the screen has taken the new plan (`onReplanning`), so the list is
+        // drawn again with nothing left to plan on Back.
+        changed.current = false;
+        savedChange.current = false;
+        household.current = undefined;
+        switched.delete(run);
+        latest.current = NO_CHOICES;
+        setOpened(NO_CHOICES);
+        copiedFrom.current = "reset";
+        setChoosing(false);
+        setRedrawn((n) => n + 1);
       },
       (error: unknown) => {
         if (resetting.current !== done || isStepsCancelled(error)) return;
@@ -315,7 +325,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         setFailed((was) => was ?? (run.edit === undefined ? "replan" : "save"));
       },
     );
-  }, [run, onDone, onReplanning, clearFailed, planAgain]);
+  }, [run, onReplanning, clearFailed, planAgain]);
 
   const onHousehold = useCallback(
     (on: boolean) => {
