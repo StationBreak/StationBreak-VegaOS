@@ -13,7 +13,7 @@ import { addBackListener } from "../stan/openingGate";
 import type { GuideColors } from "../layout/guideTheme";
 import { useScreenPadding } from "../layout/ScreenFitContext";
 import { useThemedStyles } from "../layout/useThemedStyles";
-import { SAVING } from "./channelEdit";
+import { changed, SAVING } from "./channelEdit";
 import { usePreviewLine, type PreviewOf } from "./channelPreview";
 import { sourcesText, type ChannelLibrary } from "./channelSources";
 import { SourcesScreen } from "./SourcesScreen";
@@ -21,20 +21,6 @@ import { NarrowScreen } from "./NarrowScreen";
 import { PlayRows } from "./PlayRows";
 
 type Page = "sources" | "narrow";
-
-// What the sheet can change, compared by value (Fire's `draft != opened`).
-const editable = (d: ChannelDraft) =>
-  JSON.stringify([
-    d.name,
-    d.order,
-    d.seriesCap,
-    d.filmCap,
-    d.sources,
-    d.leaveOut,
-    d.filters,
-  ]);
-const changed = (a: ChannelDraft, b: ChannelDraft) =>
-  editable(a) !== editable(b);
 
 export function EditChannelScreen(props: {
   /** The channel as stored. */

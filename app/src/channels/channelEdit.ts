@@ -23,6 +23,21 @@ import type { ChannelLibrary } from "./channelSources";
 /** What the edit and name steps say while a change is stored. */
 export const SAVING = "Saving…";
 
+// What the builder can change, compared by value (Fire's `draft != opened`).
+const editable = (d: ChannelDraft) =>
+  JSON.stringify([
+    d.name,
+    d.order,
+    d.seriesCap,
+    d.filmCap,
+    d.sources,
+    d.leaveOut,
+    d.filters,
+  ]);
+/** Whether the viewer has changed what a draft held. */
+export const changed = (a: ChannelDraft, b: ChannelDraft) =>
+  editable(a) !== editable(b);
+
 /** The draft of the viewer's channel `id`, its sources named by `library`; null when this app cannot edit it. */
 export function draftEdit(
   lineup: Lineup,

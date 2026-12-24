@@ -58,6 +58,7 @@ describe("a new channel", () => {
     <NewChannelScreen
       draft={DRAFT}
       library={{} as never}
+      preview={{ lineup: () => ({}) as never, editing: null }}
       message={message}
       onSave={onSave}
       onBack={onBack}

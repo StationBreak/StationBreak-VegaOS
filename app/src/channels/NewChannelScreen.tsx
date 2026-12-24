@@ -13,7 +13,7 @@ import { addBackListener } from "../stan/openingGate";
 import type { GuideColors } from "../layout/guideTheme";
 import { useScreenPadding } from "../layout/ScreenFitContext";
 import { useThemedStyles } from "../layout/useThemedStyles";
-import { SAVING, suggestedName } from "./channelEdit";
+import { changed, SAVING, suggestedName } from "./channelEdit";
 import { usePreviewLine, type PreviewOf } from "./channelPreview";
 import type { ChannelLibrary } from "./channelSources";
 import { NarrowScreen } from "./NarrowScreen";
@@ -30,8 +30,8 @@ type Step = (typeof STEPS)[number][0];
 export function NewChannelScreen(props: {
   readonly draft: ChannelDraft;
   readonly library: ChannelLibrary;
-  /** What the draft is previewed against; no preview line without it. */
-  readonly preview?: PreviewOf;
+  /** What the draft is previewed against. */
+  readonly preview: PreviewOf;
   /** Why the channel was not made, or that it is being stored. */
   readonly message: string | null;
   readonly onSave: (draft: ChannelDraft) => void;
@@ -50,8 +50,7 @@ export function NewChannelScreen(props: {
   const saving = props.message === SAVING;
   const previewLine = usePreviewLine(draft, library, props.preview);
   const chosen = draft.sources.length > 0;
-  const dirty =
-    JSON.stringify(draft, asText) !== JSON.stringify(props.draft, asText);
+  const dirty = changed(draft, props.draft);
   useEffect(() => {
     const sub = addBackListener(() => {
       if (saving) return true;
@@ -190,10 +189,6 @@ export function NewChannelScreen(props: {
   }
   return <View style={[styles.screen, padding]}>{body}</View>;
 }
-
-// A draft holds its seed as a bigint, which JSON cannot write.
-const asText = (_: string, value: unknown) =>
-  typeof value === "bigint" ? value.toString() : value;
 
 const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
