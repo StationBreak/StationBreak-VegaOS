@@ -1450,7 +1450,7 @@ export function LiveScreen(props: LiveScreenProps) {
               // not one: releasing the source would end its check.
               if (target.reason === "noStream") {
                 if (retreatRef.current(token) || holdRef.current()) return;
-                if (fill.current?.token !== token && retryRef.current()) return;
+                if (retryRef.current()) return;
                 failed();
                 return;
               }

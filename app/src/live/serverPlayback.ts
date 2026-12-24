@@ -959,10 +959,13 @@ export class ServerPlaybackSource implements PlaybackSource {
         return { kind: "none", reason: "refused" };
       }
       // A 403 with the session still good is this item's own (a rating limit, no right to play it): a dead tune.
-      const refused =
+      if (
         info.error.kind === "HttpForbidden" &&
-        (await this.sessionCheckInTime(session, began)) !== "valid";
-      return { kind: "none", reason: refused ? "refused" : "noStream" };
+        (await this.sessionCheckInTime(session, began)) !== "valid"
+      ) {
+        return { kind: "none", reason: "refused" };
+      }
+      return { kind: "none", reason: "noStream" };
     }
     // The answer came back after a sign-out: nothing from it is used.
     if (this.currentSession() !== session) {

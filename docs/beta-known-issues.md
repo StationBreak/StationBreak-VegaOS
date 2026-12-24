@@ -24,7 +24,7 @@ This is what we already know about. If you see something that is not on this lis
 
 **What you may see.** If your server stops or loses its connection and then comes back, a channel that was showing the "Technical difficulties" card, or the channel's ident after it, can stay there until that show's time is over, even though the server is working again. Near the end of a show the channel moves on to the next one instead, and during a longer outage it can keep moving, so afterwards it may be hours ahead of the guide until you change channel. "Update library" during the outage says "The server had a problem. Nothing changed." and keeps your channels.
 
-**What to do.** Change channel (press channel up or down) and come back, or wait for the next show to start, or leave the app and return. The channel will not retry by itself until then.
+**What to do.** Change channel (press channel up or down) and come back, or wait for the next show to start, or leave the app and return. A card from a failed play has had one retry and does not try again by itself until then.
 
 (Refs #408)
 
