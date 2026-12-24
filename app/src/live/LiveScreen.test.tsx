@@ -3730,7 +3730,7 @@ describe("LiveScreen", () => {
       mount(source);
       await act(async () => pending[0].answer(TARGET));
       act(() => controller().deps.onPlaying());
-      return { pending };
+      return { source, pending };
     };
 
     it("a seek turns the strip's arc, which goes with the words when their time is up (Fire `visible`)", async () => {
@@ -3863,15 +3863,50 @@ describe("LiveScreen", () => {
         expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
       });
 
-      it("a paused seek in the same player that times out is held, not tuned again", async () => {
-        const { pending } = await playing();
+      it("a paused seek in the same player that times out is held, not tuned again, and keeps its frozen frame (#821)", async () => {
+        const { source, pending } = await playing();
+        controller().seek.mockReturnValue(true);
+        press("playpause");
+        press("rewind");
+        await wait(5000);
+        const stops = controller().stop.mock.calls.length;
+        act(() => controller().deps.onError("timeout"));
+        expect(shown()).toContain("Paused");
+        expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+        expect(pending).toHaveLength(1);
+        expect(controller().stop.mock.calls.length).toBe(stops);
+        expect(source.release).not.toHaveBeenCalled();
+        // The stalled player starts nothing by itself, whatever it says afterwards: a focus event pauses it again.
+        const pauses = controller().pause.mock.calls.length;
+        act(() => {
+          controller().deps.onSeeked?.();
+          controller().deps.onAudioFocus("paused");
+          controller().deps.onAudioFocus("granted");
+        });
+        expect(controller().pause.mock.calls.length).toBe(pauses + 2);
+        expect(pending).toHaveLength(1);
+        expect(shown()).toContain("Paused");
+        expect(controller().stop.mock.calls.length).toBe(stops);
+        // Play drops it and tunes the place anew; it is not sought again.
+        const seeks = controller().seek.mock.calls.length;
+        press("playpause");
+        expect(controller().stop.mock.calls.length).toBe(stops + 1);
+        expect(pending).toHaveLength(2);
+        expect(controller().seek.mock.calls.length).toBe(seeks);
+      });
+
+      it("a held player that loses the audio focus is dropped, and stays held (#821)", async () => {
+        const { source, pending } = await playing();
         controller().seek.mockReturnValue(true);
         press("playpause");
         press("rewind");
         await wait(5000);
         act(() => controller().deps.onError("timeout"));
+        const stops = controller().stop.mock.calls.length;
+        act(() => controller().deps.onAudioFocus("lost"));
+        expect(controller().stop.mock.calls.length).toBe(stops + 1);
+        expect(source.release).toHaveBeenCalledTimes(1);
         expect(shown()).toContain("Paused");
-        expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
         expect(pending).toHaveLength(1);
       });
 

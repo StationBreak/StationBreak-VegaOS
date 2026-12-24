@@ -349,6 +349,9 @@ interface Banner {
 /** A block of a programme, the only kind of air the transport runs on. */
 type ProgramAir = Extract<OnAir, { kind: "program" }>;
 
+/** `playerToken` for a held player kept up only for its frozen frame (#821): it is no tune's. */
+const KEPT_FOR_FRAME = -2;
+
 /** How often the transport is ticked: a step that fell due to settle, and the catch-up at a block's end. */
 const TRANSPORT_TICK_MS = 500;
 
@@ -658,7 +661,7 @@ export function LiveScreen(props: LiveScreenProps) {
   // Gives the failed programme up: the trouble card, then the stand-ins or the move on. Set below.
   const loseRef = useRef<() => void>(() => undefined);
   // Holds a paused picture that failed; false when the failure is not one to hold. Set below.
-  const holdRef = useRef<() => boolean>(() => false);
+  const holdRef = useRef<(keepPicture?: true) => boolean>(() => false);
   // Retunes the block that failed, once; set below where the schedule is in reach. False: no retry (taken, or the block is over).
   const retryRef = useRef<() => boolean>(() => false);
   // Describes the neighbour channels ahead of a flip (the source's look-ahead); set below, where the days are in reach.
@@ -748,6 +751,19 @@ export function LiveScreen(props: LiveScreenProps) {
       onPlayer: () => undefined,
       // The platform's player paused or lost the audio focus, or got it back (#199).
       onAudioFocus: (event) => {
+        // A held picture never plays without a press: what its player says of the focus starts and drops nothing.
+        if (heldBroken.current === tuneToken.current) {
+          // Except a player kept for its frame: one that says it resumed is paused again, one that lost the focus goes.
+          if (playerToken.current === KEPT_FOR_FRAME) {
+            if (event === "lost") {
+              controller.current?.stop();
+              latest.current.playback.release?.();
+            } else {
+              controller.current?.pause();
+            }
+          }
+          return;
+        }
         // A pause by the platform is a pause for the ledger too: the paused minutes are not watched time (#87). The grant
         // that follows tunes the channel again, which ends this visit.
         if (event === "paused") {
@@ -762,8 +778,9 @@ export function LiveScreen(props: LiveScreenProps) {
         if (heldBroken.current === tuneToken.current) return;
         const seekTo = pendingSeek.current;
         if (kind === "timeout" && seekingInPlace.current && seekTo !== null) {
-          // A paused one holds instead, as any paused play that breaks (Fire `heldBroken`).
-          if (!holdRef.current()) seekAnewRef.current(seekTo);
+          // A paused one holds instead, as any paused play that breaks (Fire `heldBroken`). Its player has only run out of
+          // data, so it stays up for its frozen frame (#821).
+          if (!holdRef.current(true)) seekAnewRef.current(seekTo);
           return;
         }
         // The tune's one fallback first (a failed copy goes to a forced transcode of the same version); the policy refuses a
@@ -1352,6 +1369,8 @@ export function LiveScreen(props: LiveScreenProps) {
       }
       const { playback: source } = latest.current;
       setStatus({ kind: "loading" });
+      // One held for its frozen frame goes now instead: a Pause and Play meanwhile must not resume it.
+      if (playerToken.current === KEPT_FOR_FRAME) controller.current?.stop();
       // A seek's, a restart's or a fallback's old player keeps playing while the describe is in flight (a channel change has
       // released it already, `playAir`); its position is no longer the viewer's (#125).
       controller.current?.dropPosition();
@@ -2331,7 +2350,7 @@ export function LiveScreen(props: LiveScreenProps) {
 
   // A paused picture that fails, the player or the describe of its new stream, shows no card and is not retuned (Fire
   // `heldBroken`): the strip keeps "Paused", steps move the place and Play tunes it.
-  holdRef.current = () => {
+  holdRef.current = (keepPicture) => {
     const t = transport.current;
     if (
       t?.paused !== true ||
@@ -2350,8 +2369,13 @@ export function LiveScreen(props: LiveScreenProps) {
     clearBanner();
     reporting.current?.failed();
     controller.current?.dropPosition();
-    controller.current?.stop();
-    latest.current.playback.release?.();
+    if (keepPicture) {
+      // Nothing more it says counts, and it is not sought again: Play tunes anew, which stops it.
+      playerToken.current = KEPT_FOR_FRAME;
+    } else {
+      controller.current?.stop();
+      latest.current.playback.release?.();
+    }
     setStatus({ kind: "playing" });
     setTransportLine(t.line(vnow(), null));
     setStripUp(true);
