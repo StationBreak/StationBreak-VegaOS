@@ -1,20 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { LABEL_WORDS, type BannerLabel } from "../live/bannerLabel";
 import type { GuideModel } from "./guideModel";
 
 // What the label along the top of the guide's picture says (Fire: feature/live PictureLabel.kt, `pictureLabelOf`, #722): the playing channel's
 // number and mark, then "Now playing" and the title of what is on it; with nothing on (a slate, a break, off air) the channel's name alone.
 // Fire's other leads (Tuning in, Up next, the switches) follow the live screen's state, which passes them as a `PictureLead`. Pure.
 
-/** What the live screen says of its picture while it is not simply playing (Fire `PictureLead`, its words). */
+/**
+ * What the live screen says of its picture: its banner's label and title (Fire `pictureLabelOf`, which reads the banner, so a stand-in's
+ * title stays after its banner has gone). "now" reads "Now playing" here, as Fire's `leadOf`.
+ */
 export interface PictureLead {
-  readonly lead:
-    | "Tuning in"
-    | "Up next"
-    | "Programme change"
-    | "Switching audio"
-    | "Switching subtitles"
-    | "Switching version";
+  readonly label: BannerLabel;
   /** The title the lead stands before; null or blank for the channel's name alone. */
   readonly title: string | null;
 }
@@ -25,7 +23,7 @@ export interface PictureLabel {
   readonly markKey: string | null;
   readonly channelId: string;
   /** There when there is a `title`, else null: a label has a lead exactly when it has a title. */
-  readonly lead: "Now playing" | PictureLead["lead"] | null;
+  readonly lead: string | null;
   readonly title: string | null;
 }
 
@@ -51,7 +49,12 @@ export function pictureLabelOf(
     channelName: row.channelName,
     markKey: row.markKey,
     channelId: row.channelId,
-    lead: title === null ? null : (said?.lead ?? "Now playing"),
+    lead:
+      title === null
+        ? null
+        : said === undefined || said.label === "now"
+          ? "Now playing"
+          : LABEL_WORDS[said.label],
     title,
   };
 }

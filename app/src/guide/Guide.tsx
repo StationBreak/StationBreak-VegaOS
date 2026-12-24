@@ -1492,7 +1492,11 @@ export function Guide(props: GuideProps) {
         <View
           pointerEvents="none"
           accessible
-          accessibilityLabel={`${label.number} ${label.title ?? label.channelName}`}
+          accessibilityLabel={`${label.number} ${
+            label.lead === null
+              ? label.channelName
+              : `${label.lead}: ${label.title}`
+          }`}
           style={{
             position: "absolute",
             left: hole.left,

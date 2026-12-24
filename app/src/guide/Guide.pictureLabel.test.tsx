@@ -120,7 +120,11 @@ it("draws the live screen's lead with Fire's colon", () => {
       : Array.isArray(node)
         ? node.map(words).join("")
         : words((node as { children?: unknown } | null)?.children ?? []);
-  const later = mount({ lead: "Up next", title: "A later show" });
+  const later = mount({ label: "upNext", title: "A later show" });
   expect(words(later.toJSON())).toContain("Up next: ");
   expect(words(later.toJSON())).toContain("A later show");
+  const spoken = later.root.findAll(
+    (n) => n.props.accessibilityLabel === "57 Up next: A later show",
+  );
+  expect(spoken.length).toBeGreaterThan(0);
 });
