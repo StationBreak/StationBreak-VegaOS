@@ -96,8 +96,10 @@ export function TuneBanner(props: {
   readonly nowMs: number;
   /** The Select banner's row of buttons and chips under a 1 dp rule (Fire `ActionsRow`); null for the tune banner. */
   readonly row?: RowView | null;
+  /** A flip has not settled: the channel alone (Fire `LiveState.Choosing`). */
+  readonly choosing?: boolean;
 }): React.JSX.Element {
-  const { banner, nowMs, row = null } = props;
+  const { banner, nowMs, row = null, choosing = false } = props;
   // Fire's live chrome is always Dark (`ChromeTheme`), whatever the viewer's appearance.
   const colors = GUIDE_COLORS.dark;
   const insets = useSafeInsets();
@@ -129,22 +131,21 @@ export function TuneBanner(props: {
       tint={colors.markTint}
     />
   );
+  // Fire `ChannelBanner`: a flip in hand, or a card with no show to name (nothing comes up).
+  const channelOnly =
+    row === null &&
+    (choosing || (banner.title === null && banner.label === null));
+  const said = channelOnly
+    ? { ...banner, title: null, startMs: null, endMs: null }
+    : banner;
   // Read once for what is on, so the minute's tick does not announce the banner again.
   const upNext = banner.label === "upNext";
   const spoken = useMemo(
-    () => bannerSpoken(banner, nowMs),
+    () => bannerSpoken(said, nowMs),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      banner.channel,
-      banner.name,
-      banner.title,
-      banner.startMs,
-      banner.endMs,
-      upNext,
-    ],
+    [banner.channel, banner.name, said.title, said.startMs, said.endMs, upNext],
   );
-  // A card with no show to name (nothing comes up): the channel alone (Fire `ChannelBanner`).
-  if (banner.title === null && banner.label === null && row === null) {
+  if (channelOnly) {
     return (
       <View
         pointerEvents="none"
