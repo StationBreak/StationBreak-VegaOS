@@ -28,10 +28,13 @@ import { LiveReporting } from "./report/liveReporting";
 import type { PlaybackReporter } from "./report/playbackReporter";
 import {
   currentDays,
+  daysStale,
   earliestEnd,
   nextBoundary,
   type LineupResult,
 } from "../data";
+import { LOAD_BUDGET_MS } from "../data/plan";
+import { yieldNow } from "../data/yieldNow";
 import { isStepsCancelled } from "@stationbreak/core";
 import { FlipSettler } from "./flipSettler";
 import { ChannelHistory, recallTarget } from "./channelHistory";
@@ -404,6 +407,9 @@ export function LiveScreen(props: LiveScreenProps) {
   // reads: these without the channels the Kids Mode lock refuses.
   const [rawDays, setRawDays] = useState(run.days);
   const rawDaysRef = useRef(rawDays);
+  // The run as it is now, for callbacks made once (the background gate).
+  const runRef = useRef(run);
+  runRef.current = run;
   // The lock the callbacks and effects read: the COMMITTED one, set in a layout effect and not while rendering (a render React throws away
   // must not leave a looser lock in it). What a render derives (`days`, `nextDays`) reads the prop itself.
   const kidsLockRef = useRef(kidsLock);
@@ -1151,7 +1157,23 @@ export function LiveScreen(props: LiveScreenProps) {
         dropTune();
       },
       releaseSource: () => latest.current.playback.release?.(),
+      // Asleep past the day built ahead (#872): that day is built paced before anything tunes, not on the spot by the tune.
+      catchUp: (isWanted) => {
+        const prepare = runRef.current.prepareDays;
+        const now = Date.now();
+        // (A fake result in a test may have none.)
+        if (prepare === undefined || !daysStale(rawDaysRef.current, now)) {
+          return null;
+        }
+        return prepare(BigInt(now), {
+          pause: yieldNow,
+          budgetMs: LOAD_BUDGET_MS,
+          isLive: () => isWanted() && mountedRef.current && !signingOut.current,
+        });
+      },
       retune: () => {
+        // A catch-up can end after the screen has gone.
+        if (!mountedRef.current) return;
         retuneRef.current();
         // The clock was not drawn while away: show the wall clock now, not at the next minute.
         tickClockRef.current();
@@ -1230,6 +1252,8 @@ export function LiveScreen(props: LiveScreenProps) {
   // on "Off air" for a lineup that has content. Read through `latest`, so a caller sees the new days at once.
   const refreshDays = useCallback(
     (now: number) => {
+      // Away, or still catching up: nothing is built on the spot.
+      if (gate.current?.inBackground) return latest.current.days;
       const held = rawDaysRef.current;
       const fresh = currentDays(held, run.daysAt, now);
       if (fresh !== held) {
