@@ -82,6 +82,7 @@ import type { GuideLogos } from "../guide/guideLogos";
 import type { PinPadHost } from "../kids/useFamilyMode";
 import type { FamilyIntent, FamilyView } from "./settingsSheet";
 import { useLiveCrash } from "./liveRecovery";
+import { pictureLeadOf } from "./pictureLead";
 import { StationCard } from "./StationCard";
 import {
   NO_CHANNELS_SPEC,
@@ -649,6 +650,8 @@ export function LiveScreen(props: LiveScreenProps) {
   );
   // What shows the banner of a programme that started on its own, once its picture plays (every tune resets it).
   const bannerAtPlay = useRef<(() => void) | null>(null);
+  // The banner of the tune on its way, until its picture: the guide's label says its words though the guide takes the banner down.
+  const [onItsWay, setOnItsWay] = useState<Banner | null>(null);
   const airing = useRef<{ channel: number; blockStartMs: number } | null>(null);
   // The air the transport is on, for a seek that replays the same item from another place.
   const onAirNow = useRef<ProgramAir | null>(null);
@@ -881,6 +884,7 @@ export function LiveScreen(props: LiveScreenProps) {
           const showPicture = () => {
             snowTimer.current = null;
             if (tuneToken.current !== token) return;
+            setOnItsWay(null);
             setStatus({ kind: "playing" });
             // "Tuning in" becomes "Now" once the picture plays (Fire `showWatching`); the banner of a channel change lingers from it.
             setBanner((b) =>
@@ -1226,6 +1230,16 @@ export function LiveScreen(props: LiveScreenProps) {
   const seriesTitle = props.bannerSeriesTitle ?? BANNER_SERIES_TITLE;
   const timeLine = props.bannerTimeLine ?? BANNER_TIME_LINE;
   const fireSlot = props.bannerSlotLikeFire ?? BANNER_SLOT_LIKE_FIRE;
+  // The name a programme goes by on the banner and the guide's picture label; null for a slate, off air or an unknown item.
+  const nameOf = useCallback(
+    (a: OnAir | null) => {
+      const i =
+        a?.kind === "program" ? latest.current.describe(a.itemId) : null;
+      return i === null ? null : seriesTitle ? displayTitle(i) : i.title;
+    },
+    [seriesTitle],
+  );
+
   const bannerOf = useCallback(
     (
       air: OnAir,
@@ -1236,10 +1250,6 @@ export function LiveScreen(props: LiveScreenProps) {
       // A channel the lock refuses never shows its name or title.
       if (!airAllowed(air)) return null;
       const { describe } = latest.current;
-      const nameOf = (a: OnAir | null) => {
-        const i = a?.kind === "program" ? describe(a.itemId) : null;
-        return i === null ? null : seriesTitle ? displayTitle(i) : i.title;
-      };
       const follows = followsOf;
       // A stand-in plays for a dead block (Fire `fillIn`): "Programme change", and the "Next" is what follows the dead block.
       const f = fill.current;
@@ -1314,7 +1324,7 @@ export function LiveScreen(props: LiveScreenProps) {
         row: null,
       };
     },
-    [seriesTitle, timeLine, fireSlot, airAllowed, vnow, followsOf],
+    [seriesTitle, timeLine, fireSlot, airAllowed, vnow, followsOf, nameOf],
   );
 
   // A station card for `air` with its banner: what comes next, else the channel, for a slate or a programme that cannot play or ended
@@ -1338,13 +1348,16 @@ export function LiveScreen(props: LiveScreenProps) {
       joinedAt: number | null = null,
     ) => {
       const made = bannerOf(air, tuning, false, joinedAt);
-      if (made === null) return;
+      if (made === null) return null;
+      // A channel change's, a stand-in's and a switch's: kept for the guide's label until their picture.
+      if (untilPicture) setOnItsWay(made);
       setBanner(made);
       rowFocus.current = null;
       // A channel change's banner stays over the snow and lingers from the picture (`armBanner`), as the Fire's does.
       if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
       bannerWaiting.current = untilPicture;
       if (!untilPicture) armBanner();
+      return made;
     },
     [armBanner, bannerOf],
   );
@@ -1590,6 +1603,7 @@ export function LiveScreen(props: LiveScreenProps) {
       // Any tune ends a dead hold or stand-ins in progress (a channel change, the next block).
       cancelDead();
       const token = ++tuneToken.current;
+      setOnItsWay(null);
       // Every tune drops the last one's banner-at-play; a programme starting on its own sets its own, shown once its picture plays.
       bannerAtPlay.current =
         (props.nowBannerAtBlockStart ?? NOW_BANNER_AT_BLOCK_START) &&
@@ -1608,8 +1622,9 @@ export function LiveScreen(props: LiveScreenProps) {
       setTransportLine("");
       snowFrom.current = channelChange ? nowTune : null;
       // A card carries its own banner (`cardFor`), so only a programme has a tune banner.
+      // Any tune with a banner is on its way, one that restarts its own channel too.
       if (!quiet && air.kind === "program")
-        showBanner(air, channelChange, true);
+        setOnItsWay(showBanner(air, channelChange, true));
 
       if (air.kind === "offAir" || air.kind === "slate") {
         // Not `dropTune()`: that also cancels a pending flip, and a block that ends on its own must not cancel the
@@ -1945,6 +1960,8 @@ export function LiveScreen(props: LiveScreenProps) {
       if (air !== null) {
         showBanner(air, true, false, at);
         setBanner((b) => (b === null ? b : { ...b, label }));
+        // The guide may have the banner down: its label says the switch from this one.
+        setOnItsWay((b) => (b === null ? b : { ...b, label }));
       }
       const kept = new Promise<boolean>((resolve) => {
         switching.current = {
@@ -3519,6 +3536,27 @@ export function LiveScreen(props: LiveScreenProps) {
   const drawnBanner =
     banner ?? (status.kind === "card" ? (status.banner ?? null) : null);
 
+  // What the guide's picture label says (`pictureLeadOf`); a stand-in's own name is what plays.
+  const said = pictureLeadOf({
+    kind: status.kind,
+    channel,
+    card: status.kind === "card" ? status.banner : null,
+    onItsWay,
+    playing:
+      guideOpen && onAirNow.current?.channel === channel
+        ? nameOf(onAirNow.current)
+        : undefined,
+  });
+  const leadLabel = said?.label;
+  const leadTitle = said?.title ?? null;
+  const pictureLead = useMemo(
+    () =>
+      leadLabel === undefined
+        ? undefined
+        : { label: leadLabel, title: leadTitle },
+    [leadLabel, leadTitle],
+  );
+
   return (
     <View
       style={[
@@ -3663,6 +3701,7 @@ export function LiveScreen(props: LiveScreenProps) {
             onClose={onGuideClose}
             onMenu={onGuideMenu}
             onAbout={onGuideAbout}
+            pictureLead={pictureLead}
             disabled={askSignOut || settingsOpen || channelsSlot != null}
           />
           {settingsOpen && (
