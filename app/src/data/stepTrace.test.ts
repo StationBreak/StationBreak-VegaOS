@@ -14,7 +14,7 @@ async function lines(run: () => Promise<unknown>): Promise<string[]> {
   } finally {
     spy.mockRestore();
   }
-  return printed.filter((l) => l.includes("step:"));
+  return printed.filter((l) => l.includes("step:") && !l.includes("step:w"));
 }
 
 /** Steps of the given lengths (ms by the pacing clock), labelled `l1`, `l2`, ... */
@@ -74,5 +74,25 @@ describe("the debug step observer", () => {
   it("prints no data: only the step words and numbers", async () => {
     const out = await lines(runOf([SLOW_STEP_MS + 1]));
     expect(out.join("\n")).not.toMatch(/http|api_key|[0-9a-f]{16}/);
+  });
+
+  it("says the steps' own time and the run's, so the pauses' cost is the difference (#464)", async () => {
+    jest.useFakeTimers({ now: 0 });
+    const printed: string[] = [];
+    const spy = jest.spyOn(console, "log").mockImplementation((...args) => {
+      printed.push(args.map(String).join(" "));
+    });
+    try {
+      const observer = debugStepObserver();
+      observer.step("l1", 30);
+      observer.step("l2", 12);
+      jest.advanceTimersByTime(100);
+      observer.end();
+    } finally {
+      spy.mockRestore();
+      jest.useRealTimers();
+    }
+    expect(printed).toContain("[sb-debug] step:work n=42");
+    expect(printed).toContain("[sb-debug] step:wall n=100");
   });
 });

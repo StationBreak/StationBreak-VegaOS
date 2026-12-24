@@ -347,3 +347,21 @@ session survives an app restart; it survives a sideloaded update.
 - [ ] Is `global.nativePerformanceNow` defined on the stick, and is `NativePerformance` (the modern Performance API) present?
       In `react-native` 0.83 `performance.now` is the native clock when one exists, else `nativePerformanceNow`, else `Date.now`
       (`Libraries/Core/setUpPerformance.js`); Kepler's own setup file is a stub that is not read here.
+
+## Measured: a first-run channel build on a stick (#464, 2026-12-22)
+
+Debug build 1b78af0, 5,000 synthetic items (2,000 films, 3,000 episodes in 75 series, no collections). One run. The split is
+from the gaps between log lines.
+
+| Step | Time |
+| --- | --- |
+| Libraries | 0.2 s |
+| Films, series list, episodes, series list again | 5.5 s |
+| Prep before planning | 0.3 s |
+| Planning (longest step 707 ms) | 8.1 s |
+| Channel days (longest step 957 ms) | 10.4 s |
+| JSON, UTF-8, save | 1.5 s |
+| Total | 26.0 s |
+
+Planning and channel days are about 70%. Each paces itself with pauses; `step:work` and `step:wall` (debug builds) give
+what the pauses cost. Not yet measured.
