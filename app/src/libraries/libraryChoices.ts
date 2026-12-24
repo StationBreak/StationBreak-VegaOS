@@ -22,7 +22,7 @@ import { sessionLost } from "../session/errorText";
 // change out belong to this object, not to the visit: a change still out when the screen closes finishes, and the next visit shows its
 // rows as still saving. Names and ticks only; nothing here is logged.
 
-/** How a change ended. "Saved": stored and built. "NotListed": the server shows none of the chosen libraries. "Failed": anything else. */
+/** How a change ended. "Saved": stored and built (the panel says "Saved." once it is stored). "NotListed": the server shows none of the chosen libraries. "Failed": anything else. */
 export type ChangeResult = "Saved" | "NotListed" | "Failed";
 
 export interface ChoicesDeps {
@@ -77,6 +77,8 @@ export class LibraryChoices {
   private sending: ReadonlyMap<string, boolean> | null = null;
   // The change out whose choice is stored: its libraries are being read (Fire "Adding…").
   private reading: ReadonlyMap<string, boolean> | null = null;
+  // The change out that has said "Saved.": its end does not say it again.
+  private said: ReadonlyMap<string, boolean> | null = null;
   private lastListed: readonly Library[] | null = null;
   private readonly names = new Map<string, string>();
   private closedOn: string | null = null;
@@ -192,6 +194,14 @@ export class LibraryChoices {
     const onStored = () => {
       if (this.sending !== presses) return;
       this.reading = presses;
+      // Fire says "Saved." once the choice is stored; the libraries are read behind it. Not with a later press still to send.
+      if (
+        this.notice === null &&
+        [...this.wanted].every(([id, on]) => presses.get(id) === on)
+      ) {
+        this.notice = "Saved";
+        this.said = presses;
+      }
       this.apply();
     };
     this.deps.change(wantedAs(stored, presses), this.stored, onStored).then(
@@ -218,7 +228,11 @@ export class LibraryChoices {
     }
     this.sendNext();
     if (result !== "Saved") this.notice = result;
-    else if (this.sending === null && this.notice === null)
+    else if (
+      this.sending === null &&
+      this.notice === null &&
+      this.said !== sent
+    )
       this.notice = "Saved";
     this.apply();
   }
