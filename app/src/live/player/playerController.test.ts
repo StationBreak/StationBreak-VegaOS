@@ -1919,6 +1919,19 @@ describe("the first tune of the process waits longer for its first picture (Fire
     }
   });
 
+  it("refuses to seek once the position has stopped counting, leaving the player where it was", async () => {
+    const t = setup({ playTimeoutMs: 20_000 });
+    t.controller.start(t.target(60_000));
+    await tick(1_000);
+    t.players[0].emit("playing");
+    const at = t.players[0].currentTime;
+    // A new describe is out: the old player still plays, but is no longer the viewer's to move.
+    t.controller.dropPosition();
+    expect(t.controller.seek(30_000)).toBe(false);
+    expect(t.players[0].currentTime).toBe(at);
+    await t.controller.stop();
+  });
+
   it("a playing event while the element is still seeking neither lands the seek nor ends its timer", async () => {
     const t = setup({ playTimeoutMs: 20_000 });
     t.controller.start(t.target());
