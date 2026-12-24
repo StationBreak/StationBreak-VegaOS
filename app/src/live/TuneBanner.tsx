@@ -29,6 +29,7 @@ import {
   type NextProgram,
 } from "./bannerLabel";
 import { chromeSurface } from "./chromeSurface";
+import { minutesLeft } from "./bannerText";
 
 // The tune banner, as Fire's `CableBanner` (feature/live/.../ui/CableBanner.kt, v1.0.0): a strip along the bottom of the safe area in the
 // guide's colours on Fire's `chromeSurface`, a 2 dp progress line along its top, then one row: the channel's mark and number, the title, and
@@ -70,6 +71,24 @@ export function bannerProgress(
   return Math.min(1, Math.max(0, (nowMs - startMs) / (endMs - startMs)));
 }
 
+/**
+ * What a screen reader is told when a banner appears (Fire `BannerText.spoken`): "05 Name, Title, 22 minutes left". A card for what comes
+ * next has not begun and a channel with no programme has no slot, so neither says minutes.
+ */
+export function bannerSpoken(banner: TuneBannerData, nowMs: number): string {
+  const channel = `${bannerNumber(banner.channel)} ${banner.name}`;
+  const named = banner.title === null ? channel : `${channel}, ${banner.title}`;
+  if (
+    banner.startMs === null ||
+    banner.endMs === null ||
+    !showsProgress(banner.label)
+  ) {
+    return named;
+  }
+  const left = minutesLeft(banner.startMs, banner.endMs, nowMs);
+  return `${named}, ${left} ${left === 1 ? "minute" : "minutes"} left`;
+}
+
 const DESIGN_WIDTH = 1920;
 
 export function TuneBanner(props: {
@@ -95,19 +114,91 @@ export function TuneBanner(props: {
   const label =
     banner.label === null ? null : LABEL_WORDS[banner.label].toUpperCase();
   const open = row?.picker ?? null;
+  const place = {
+    left: insets.left,
+    right: insets.right,
+    bottom: insets.bottom,
+  };
+  const mark = (
+    <ChannelMark
+      markKey={banner.markKey}
+      initials={markInitialsOf(banner.name)}
+      box={markBox}
+      fontSize={s(24)}
+      color={colors.textPrimary}
+      tint={colors.markTint}
+    />
+  );
+  // Read once for what is on, so the minute's tick does not announce the banner again.
+  const upNext = banner.label === "upNext";
+  const spoken = useMemo(
+    () => bannerSpoken(banner, nowMs),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      banner.channel,
+      banner.name,
+      banner.title,
+      banner.startMs,
+      banner.endMs,
+      upNext,
+    ],
+  );
+  // A card with no show to name (nothing comes up): the channel alone (Fire `ChannelBanner`).
+  if (banner.title === null && banner.label === null && row === null) {
+    return (
+      <View
+        pointerEvents="none"
+        accessibilityLiveRegion="polite"
+        accessibilityLabel={spoken}
+        style={[
+          styles.strip,
+          {
+            ...place,
+            minHeight: s(116),
+            flexDirection: "row",
+            alignItems: "center",
+            paddingHorizontal: s(32),
+          },
+          chromeSurface(s),
+        ]}
+      >
+        {mark}
+        <Text
+          style={{
+            marginLeft: s(24),
+            fontSize: s(40),
+            ...guideFigures("600"),
+            color: colors.textPrimary,
+          }}
+        >
+          {bannerNumber(banner.channel)}
+        </Text>
+        <Text
+          numberOfLines={1}
+          style={{
+            flex: 1,
+            marginLeft: s(24),
+            fontSize: s(30),
+            ...guideText("600"),
+            color: colors.textPrimary,
+          }}
+        >
+          {banner.name}
+        </Text>
+      </View>
+    );
+  }
   return (
     <>
       <View
         pointerEvents="none"
         accessibilityLiveRegion="polite"
         onLayout={(e) => setStripHeight(e.nativeEvent.layout.height)}
-        accessibilityLabel={`${bannerNumber(banner.channel)} ${banner.name}${banner.title !== null ? ` ${banner.title}` : ""}`}
+        accessibilityLabel={spoken}
         style={[
           styles.strip,
           {
-            left: insets.left,
-            right: insets.right,
-            bottom: insets.bottom,
+            ...place,
             minHeight: row === null ? s(116) : s(204),
           },
           chromeSurface(s),
@@ -133,14 +224,7 @@ export function TuneBanner(props: {
             paddingHorizontal: s(32),
           }}
         >
-          <ChannelMark
-            markKey={banner.markKey}
-            initials={markInitialsOf(banner.name)}
-            box={markBox}
-            fontSize={s(24)}
-            color={colors.textPrimary}
-            tint={colors.markTint}
-          />
+          {mark}
           <Text
             style={{
               marginLeft: s(20),

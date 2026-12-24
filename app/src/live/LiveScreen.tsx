@@ -1298,7 +1298,13 @@ export function LiveScreen(props: LiveScreenProps) {
       const title = nameOf(shown);
       // The episode's own title and numbers go on a line of their own, so an episode's banner never says less than before the title
       // became the series name (it is what the Fire's banner line shows).
-      const episode = seriesTitle && info !== null ? episodeLine(info) : null;
+      // A film has no episode line: its production year takes the place (Fire `BannerText.yearLine`).
+      const episode =
+        info?.kind === "Movie"
+          ? (info.productionYear?.toString() ?? null)
+          : seriesTitle && info !== null
+            ? episodeLine(info)
+            : null;
       // How far in the viewer joined, on a tune and on a stand-in's banner (Fire `joined`, Sitting.kt:466, DeadItems.kt:67); not a cut at the start.
       // A switch's retune joins at the media position it was made at (Fire `retuneAt`: `mediaMs`), whatever the clock says.
       const joinedMs =
