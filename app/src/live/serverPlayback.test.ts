@@ -2763,7 +2763,7 @@ describe("a 403 on the media path", () => {
     ).toEqual({ kind: "none", reason: "refused" });
   });
 
-  it("a slow session check is given up before the screen's deadline, and still signs out when it lands", async () => {
+  it("a slow session check is given up before the screen's deadline, counting a slow PlaybackInfo, and still signs out when it lands", async () => {
     jest.useFakeTimers();
     try {
       let answer: (value: unknown) => void = () => undefined;
@@ -2773,7 +2773,13 @@ describe("a 403 on the media path", () => {
           new Promise((resolve) => {
             answer = resolve;
           }),
-        { playbackInfo: () => Promise.resolve(refused("HttpForbidden")) },
+        {
+          // The server takes most of the deadline to refuse the item.
+          playbackInfo: () =>
+            new Promise((resolve) => {
+              setTimeout(() => resolve(refused("HttpForbidden")), 12_000);
+            }),
+        },
       );
       let target: unknown = null;
       void new ServerPlaybackSource(media, () => SESSION, {

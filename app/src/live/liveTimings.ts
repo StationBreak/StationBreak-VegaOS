@@ -68,7 +68,7 @@ export function claimColdPlay(): boolean {
  * about 25 s (15 s for the playback info plus 10 s for the binding probe), accepted. A seek whose describe sticks used to
  * leave the old player playing at the old position; now it fails at the deadline, with the card. A describe that answers after
  * the deadline is dropped, and the source stops any transcode it started (`ServerPlaybackSource.describe`, overtaken by the
- * release the failure makes).
+ * release the failure makes). A 403's session check is waited for only as far as this leaves room.
  */
 export const DESCRIBE_TIMEOUT_MS = 20_000;
 /** The guide's now-line moves at every multiple of this (the minute boundary). */
