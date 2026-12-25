@@ -35,7 +35,6 @@ import { pictureRect } from "../layout/pictureRect";
 import { safeInsets } from "../layout/screenFit";
 import { TuneBanner } from "./TuneBanner";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
-import { dpFor } from "../layout/designScale";
 import { CRASH_BACKOFF_MS, LiveRecovery } from "./liveRecovery";
 import { StaticNoise } from "./StaticNoise";
 import type { ChannelSource } from "@stationbreak/core/src/engine/lineup/lineup";
@@ -1071,6 +1070,21 @@ describe("LiveScreen", () => {
       expect(source.release.mock.calls.length).toBeGreaterThan(releases);
       expect(shown()).toContain("Not available in Family Mode.");
       expect(shown()).not.toContain("Channel 40");
+      // In Fire's dp, scaled to the screen: 16 sp words and 20 dp sides are 32 and 40 of 1920 wide.
+      const { width } = Dimensions.get("window");
+      const px = (design: number) => Math.round((design * width) / 1920);
+      const [words] = mounted!.root.findAll(
+        (n) =>
+          (n.type as unknown) === "Text" &&
+          n.props.children === "Not available in Family Mode.",
+      );
+      expect(StyleSheet.flatten(words.props.style).fontSize).toBe(px(32));
+      const [panel] = mounted!.root.findAll(
+        (n) => (n.type as unknown) === "View" && n.props.role === "alert",
+      );
+      const card = StyleSheet.flatten(panel.props.style);
+      expect(card.paddingHorizontal).toBe(px(40));
+      expect(card.maxWidth).toBe(px(900));
     });
 
     it("a lock that moves its cap under the channel on refuses it, and one that lets it back tunes it again", async () => {
@@ -2184,8 +2198,11 @@ describe("LiveScreen", () => {
       const [typed] = mounted!.root.findAll(
         (n) => (n.type as unknown) === "Text" && n.props.children === "1",
       );
-      const dp = dpFor(Dimensions.get("window").width);
-      expect(StyleSheet.flatten(typed.props.style).fontSize).toBe(dp(20));
+      // Fire's flip number is 20 sp: 40 of 1920 wide.
+      const { width } = Dimensions.get("window");
+      expect(StyleSheet.flatten(typed.props.style).fontSize).toBe(
+        Math.round((40 * width) / 1920),
+      );
     });
 
     it("zero is no channel: it waits, then shows No such channel when the delay ends; 0 then 7 is channel 7", async () => {
