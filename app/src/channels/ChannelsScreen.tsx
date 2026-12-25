@@ -98,6 +98,10 @@ export interface ChannelsScreenProps {
   readonly readOnly?: string | null;
   /** A reset is being planned (Fire `choosing`): the line says so; the focus still moves and Back is taken, not OK. */
   readonly choosing?: boolean;
+  /** A builder asked for is still being made ready (Fire `gettingReady`): the line says so. */
+  readonly gettingReady?: boolean;
+  /** The focus has moved, or the properties sheet opened or closed. */
+  readonly onMoved?: () => void;
   /** Where the focus went meanwhile, so the list drawn again on the new plan can start there. */
   readonly onChoosingFocus?: (focus: string) => void;
   /** A row's actions were opened, which takes the last save warning down (Fire's `select`). */
@@ -566,6 +570,8 @@ const noteType = (width: number) => {
   };
 };
 
+const GETTING_READY = "Getting your channels ready";
+
 // --- the screen -------------------------------------------------------------------------------------------------------
 
 export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
@@ -587,6 +593,8 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     onSelectRow,
     choosing = false,
     onChoosingFocus,
+    gettingReady = false,
+    onMoved,
   } = props;
   const { width, height } = useWindowDimensions();
   const s = useMemo(() => scaleFor(width), [width]);
@@ -633,6 +641,11 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
       const out = channelsKey(latest.current, key, ctx);
       if (latest.current.panel === null && out.screen.panel?.kind === "actions")
         onSelectRow?.();
+      if (
+        out.screen.focus !== latest.current.focus ||
+        out.screen.about !== latest.current.about
+      )
+        onMoved?.();
       latest.current = out.screen;
       setScreen(out.screen);
       if (choosing) onChoosingFocus?.(out.screen.focus);
@@ -662,6 +675,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
       onEdit,
       onNew,
       onSelectRow,
+      onMoved,
     ],
   );
 
@@ -776,7 +790,12 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
           describe={props.describe}
           library={props.library}
           scroll={sheetScroll}
-          notes={[readOnly, props.notice, screen.message]}
+          notes={[
+            readOnly,
+            props.notice,
+            screen.message,
+            gettingReady ? GETTING_READY : null,
+          ]}
           s={s}
           choiceStyle={(focused) => focusStyle(palette, s, focused, 6)}
         />
@@ -841,6 +860,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
               props.notice,
               screen.message,
               choosing ? "Choosing channels…" : null,
+              gettingReady ? GETTING_READY : null,
             ].map((note, at) =>
               note ? (
                 <Text

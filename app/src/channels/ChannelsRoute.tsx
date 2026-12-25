@@ -67,6 +67,10 @@ const saved = new WeakMap<LineupResult, Lineup>();
 // supersedes the one that carries it, so that one must carry it too.
 const switched = new WeakMap<LineupResult, boolean>();
 
+// A New, Copy or Edit that waits says so once the wait is long enough to read, and gives up after Fire's `ACCESS_WAIT`.
+export const BUILDER_LINE_MS = 250;
+export const BUILDER_WAIT_MS = 10_000;
+
 // The Channels screen over a loaded lineup (issue #89): stores each change as it is made, and on close hands back the
 // lineup planned again with them (and the channel to watch, if the viewer chose Watch). A run with `edit` saves each change
 // to the one stored lineup, as Fire does, and plans from it. Without it the changes are the viewer's choices, kept where the
@@ -90,6 +94,8 @@ export interface ChannelsRouteProps {
 }
 
 const NO_CHOICES: ViewerChoices = [];
+
+const NOT_READY = "Channels are still getting ready. Try again in a moment.";
 
 // `lineup` showing the switch as last turned over `run`, when the stored lineup is what a screen edits.
 function withSwitch(lineup: Lineup, run: LineupResult): Lineup {
@@ -133,7 +139,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // changed or written over it: the read failed ("unread", Fire's read-only lineup) or took too long ("slow"). Or a
   // replan was rejected with the screen up ("replan", Fire's `Failed`). Null while all is well.
   const [failed, setFailed] = useState<
-    "save" | "replan" | "unread" | "slow" | null
+    "save" | "replan" | "unread" | "slow" | "notReady" | null
   >(null);
   // Read once, when the screen opens: the caller may hand in a new keeper object on every render.
   const opening = useRef(props.store);
@@ -142,8 +148,14 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   writer.current ??= new ChoicesWriter(opening.current, mustStore, () =>
     setFailed((was) => (was === "unread" || was === "slow" ? was : "save")),
   );
-  // Moves on with anything the viewer does, so a copy still being made ready is dropped instead of covering it.
+  // Moves on with anything the viewer does, so a builder still being made ready is dropped instead of covering it.
   const wantedCopy = useRef(0);
+  // True while a builder asked for has been waiting long enough to say so (Fire `gettingReady`).
+  const [waiting, setWaiting] = useState(false);
+  const dropBuilder = useCallback(() => {
+    wantedCopy.current++;
+    setWaiting(false);
+  }, []);
   // The close still waiting for its replan: a later close, or a builder opened meanwhile, takes its place.
   const wantedClose = useRef(0);
   const supersedeClose = useCallback(() => {
@@ -153,9 +165,41 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const saving = useRef(false);
   // A new change, or a row opened, takes the last failure's line down (Fire clears its message then).
   const clearFailed = useCallback(() => {
-    wantedCopy.current++;
-    setFailed((was) => (was === "save" || was === "replan" ? null : was));
-  }, []);
+    dropBuilder();
+    setFailed((was) =>
+      was === "save" || was === "replan" || was === "notReady" ? null : was,
+    );
+  }, [dropBuilder]);
+  // Opens a builder with what `work` answers, unless the viewer has done something else by then.
+  const awaitBuilder = useCallback(
+    <T,>(work: Promise<T>, open: (value: T) => void) => {
+      const wanted = wantedCopy.current;
+      const current = () => wanted === wantedCopy.current;
+      const line = setTimeout(() => {
+        if (current()) setWaiting(true);
+      }, BUILDER_LINE_MS);
+      const giveUp = setTimeout(() => {
+        if (!current()) return;
+        dropBuilder();
+        setFailed("notReady");
+      }, BUILDER_WAIT_MS);
+      const settled = () => {
+        clearTimeout(line);
+        clearTimeout(giveUp);
+        if (current()) setWaiting(false);
+      };
+      work
+        .then((value) => {
+          settled();
+          if (current()) open(value);
+        })
+        .catch(() => {
+          settled();
+          if (current()) setFailed("save");
+        });
+    },
+    [dropBuilder],
+  );
 
   // The channel in the builder, over the list: a stored one by its ID, or one being made by the ID it will take, with
   // the channel it copies, if any.
@@ -414,26 +458,20 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       clearFailed();
       supersedeClose();
       copiedFrom.current = id;
-      const wanted = wantedCopy.current;
       // Not before every change is in, so the free number is free.
-      Promise.all([copyRandom(), edits])
-        .then(([random]) => {
-          if (wanted !== wantedCopy.current) return;
-          const lineup = saved.get(run) ?? run.lineup;
-          const copy = draftCopy(lineup, channelId(id), random);
-          if (copy === null) throw new Error("The channel cannot be copied");
-          setCopyProblem(null);
-          setEditing({
-            newId: copy.newId,
-            origin: copy.origin,
-            draft: namedDraft(copy.draft, run.library),
-          });
-        })
-        .catch(() => {
-          if (wanted === wantedCopy.current) setFailed("save");
+      awaitBuilder(Promise.all([copyRandom(), edits]), ([random]) => {
+        const lineup = saved.get(run) ?? run.lineup;
+        const copy = draftCopy(lineup, channelId(id), random);
+        if (copy === null) throw new Error("The channel cannot be copied");
+        setCopyProblem(null);
+        setEditing({
+          newId: copy.newId,
+          origin: copy.origin,
+          draft: namedDraft(copy.draft, run.library),
         });
+      });
     },
-    [run, clearFailed, supersedeClose],
+    [run, clearFailed, supersedeClose, awaitBuilder],
   );
 
   // One stored change of the name step, after every earlier one: `done` once it is in, else why not on the step.
@@ -486,10 +524,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       clearFailed();
       supersedeClose();
       copiedFrom.current = id;
-      const wanted = wantedCopy.current;
       // Not before every change is in.
-      edits.then(() => {
-        if (wanted !== wantedCopy.current) return;
+      awaitBuilder(edits, () => {
         const target = channelId(id);
         const draft = draftEdit(
           saved.get(run) ?? run.lineup,
@@ -504,7 +540,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         setEditing({ id: target, draft });
       });
     },
-    [run, clearFailed, supersedeClose],
+    [run, clearFailed, supersedeClose, awaitBuilder],
   );
 
   // A save or a delete of the channel being edited: the list comes back once it is stored.
@@ -528,22 +564,16 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     supersedeClose();
     // Back returns to New channel (Fire).
     copiedFrom.current = NEW_FOCUS;
-    const wanted = wantedCopy.current;
     // Not before every change is in, so the free number is free.
-    Promise.all([copyRandom(), edits])
-      .then(([random]) => {
-        if (wanted !== wantedCopy.current) return;
-        const lineup = saved.get(run) ?? run.lineup;
-        setCopyProblem(null);
-        setEditing({
-          newId: random.newId,
-          draft: newDraft(lineup, random.seed),
-        });
-      })
-      .catch(() => {
-        if (wanted === wantedCopy.current) setFailed("save");
+    awaitBuilder(Promise.all([copyRandom(), edits]), ([random]) => {
+      const lineup = saved.get(run) ?? run.lineup;
+      setCopyProblem(null);
+      setEditing({
+        newId: random.newId,
+        draft: newDraft(lineup, random.seed),
       });
-  }, [run, clearFailed, supersedeClose]);
+    });
+  }, [run, clearFailed, supersedeClose, awaitBuilder]);
 
   // Save and watch.
   const storeNew = useCallback(
@@ -687,6 +717,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         library={run.library}
         choices={opened}
         choosing={choosing}
+        gettingReady={waiting}
+        onMoved={dropBuilder}
         onChoosingFocus={onChoosingFocus}
         onSave={onSave}
         onReset={onReset}
@@ -698,13 +730,15 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
             ? "Couldn't save that change. Try again."
             : failed === "replan"
               ? failedText()
-              : null
+              : failed === "notReady"
+                ? NOT_READY
+                : null
         }
         readOnly={
           failed === "unread"
             ? "Channels can't be changed on this TV until the app is updated."
             : failed === "slow"
-              ? "Channels are still getting ready. Try again in a moment."
+              ? NOT_READY
               : null
         }
         onSelectRow={clearFailed}
