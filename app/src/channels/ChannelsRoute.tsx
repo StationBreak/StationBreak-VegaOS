@@ -318,6 +318,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       (error: unknown) => {
         if (resetting.current !== done || isStepsCancelled(error)) return;
         resetting.current = null;
+        // No new list: a later redraw reopens where it would have before the reset.
         copiedFrom.current = from;
         setChoosing(false);
         // A failed save has already put its own line up. A reset of the stored lineup rejects when it cannot be stored.

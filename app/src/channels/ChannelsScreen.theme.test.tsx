@@ -545,6 +545,14 @@ describe("Reset channels on the real screen", () => {
       ).length;
     press("select");
     expect(asking()).toBe(0);
+    // OK is taken again: it opened that row's actions.
+    expect(
+      tree.root.findAll(
+        (n) =>
+          (n.type as unknown) === "Text" &&
+          n.props.children === "About this channel",
+      ),
+    ).not.toHaveLength(0);
     act(() => tree.unmount());
   });
 });

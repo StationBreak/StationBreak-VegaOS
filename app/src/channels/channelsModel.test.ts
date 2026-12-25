@@ -745,6 +745,13 @@ describe("channelsKey in the list", () => {
     expect(screen.choices).toEqual([]);
   });
 
+  it("opens on the switch or Reset when asked to", () => {
+    const { ctx } = threeRows();
+    for (const focus of ["household", "reset"]) {
+      expect(openChannels(ctx, [], false, null, focus).focus).toBe(focus);
+    }
+  });
+
   it("opens on the Reset row when the lineup holds no row", () => {
     const lineup = lineupOf([]);
     const ctx = context(lineup);
