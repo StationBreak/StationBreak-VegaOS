@@ -1451,13 +1451,11 @@ function madeDay(
   };
   if (!lazy) return { ...fields, day: layOut() };
   let laid: Day | null = null;
-  return {
-    ...fields,
-    get day(): Day {
-      laid ??= layOut();
-      return laid;
-    },
-  };
+  // Not `{ ...fields, get day() }`: the app's Babel preset makes that `Object.assign`, which reads the getter and lays the day out here.
+  return Object.defineProperty({ ...fields }, "day", {
+    enumerable: true,
+    get: (): Day => (laid ??= layOut()),
+  }) as ChannelDay;
 }
 
 /**
