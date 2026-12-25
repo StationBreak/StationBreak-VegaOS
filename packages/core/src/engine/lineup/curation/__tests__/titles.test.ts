@@ -25,6 +25,26 @@ describe("Titles", () => {
       items.map((it) => it.item),
     );
 
+  it("keeps a title's facts for the same items, and reads them again for other series", () => {
+    const s = idOf(1);
+    const e = episode(idOf(10), s, { genres: ["Mystery"] });
+    const first = snapshot({
+      items: [e],
+      series: [series(s, { genres: ["Drama"] })],
+    });
+    const read = (snap: typeof first) => Titles.of(snap, [e.item]).get(s)!;
+    const title = read(first);
+    expect(read({ ...first })).toBe(title);
+    const other = snapshot({
+      items: [e],
+      series: [series(s, { genres: ["Comedy"] })],
+    });
+    expect(read({ ...first, series: other.series }).genres).toEqual([
+      "Comedy",
+      "Mystery",
+    ]);
+  });
+
   it("aSeriesTakesItsSeriesFields", () => {
     const s = idOf(1);
     const sr = series(s, {

@@ -15,6 +15,8 @@ import {
   ruleSeriesFoldedTags,
   ruleSeriesHasEmptyStudioKey2,
 } from "../model/types";
+import type { CanonicalId } from "../model/types";
+import type { Title } from "./lineup/curation/titles";
 import type { Source } from "../rules/types";
 import type { Pool } from "./pool";
 import { foldAscii } from "./nameMatch";
@@ -103,6 +105,9 @@ export class SnapshotIndex {
 
   /** Pools already evaluated over these items (`evaluatePoolSteps` keys and fills it); gone with the index. */
   readonly pools = new Map<string, Pool>();
+
+  /** Curation's titles already worked out over these items (`Titles.ofSteps` fills it), by title ID. */
+  readonly titles = new Map<CanonicalId, Title>();
 
   constructor(snapshot: RuleSnapshot) {
     this.snapshot = snapshot;
