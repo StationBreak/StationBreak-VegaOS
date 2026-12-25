@@ -203,6 +203,23 @@ describe("the vendored Shaka build", () => {
         if (line !== undefined) made.line = line;
         return made;
       };
+      // Counted on many different cues: comparing every pair would read `payload` tens of thousands of times.
+      let reads = 0;
+      displayer.append(
+        Array.from({ length: 200 }, (_, at) => {
+          const made = cue(at, "x");
+          Object.defineProperty(made, "payload", {
+            enumerable: true,
+            get: () => {
+              reads++;
+              return `line ${at}`;
+            },
+          });
+          return made;
+        }),
+      );
+      expect(reads).toBeLessThan(2000);
+      added.length = 0;
       // The repeat of "a" is dropped; the same words at another time or place are not.
       displayer.append([
         cue(1, "a"),
