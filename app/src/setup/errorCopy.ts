@@ -4,6 +4,7 @@ import type {
   MediaServerError,
   MediaServerErrorKind,
 } from "@stationbreak/core";
+import type { TransportFailure } from "@stationbreak/jellyfin";
 import { PRODUCT_NAME } from "./setupText";
 
 // The Fire app's error-copy table (`feature/onboarding/.../server/ErrorCopy.kt`, the `error_*` strings): a plain sentence, a small
@@ -150,7 +151,7 @@ const ALL: Record<
   ),
 };
 
-// DRAFT copy for Phil: no Fire equivalent.
+// No Fire equivalent.
 const NOT_REACHED = network(
   "This TV couldn’t connect to the server. Check that it is turned on and on the same network, and check the address.",
   "Connection failed",
@@ -166,7 +167,10 @@ export function copyFor(error: MediaServerError): ErrorCopy {
   }
   // Vega's fetch names no cause (#270), so an unreachable server, a wrong address and a refused certificate all look alike
   // (`unnamed`, `errorMapper.ts`). Fire can name them; here the line says only that no connection was made.
-  if (error.kind === "Unknown" && error.causes.includes("unnamed")) {
+  if (
+    error.kind === "Unknown" &&
+    error.causes.includes("unnamed" satisfies TransportFailure)
+  ) {
     return NOT_REACHED;
   }
   return ALL[error.kind];

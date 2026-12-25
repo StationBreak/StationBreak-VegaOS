@@ -7,6 +7,14 @@ import { copyFor } from "./errorCopy";
 import { MEDIA_SERVER_ERROR_KINDS } from "@stationbreak/core";
 
 describe("the server step's phases", () => {
+  it("a Test that names no cause says it could not connect (#270)", () => {
+    const phase = phaseForProbe({
+      ok: false,
+      error: { kind: "Unknown", causes: ["unnamed"] },
+    });
+    expect(JSON.stringify(phase)).toContain("Connection failed");
+  });
+
   it("a found https server is connected", () => {
     expect(
       phaseForProbe({
