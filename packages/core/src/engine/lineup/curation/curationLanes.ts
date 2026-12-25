@@ -431,6 +431,18 @@ function* airableSteps(
 
 // tone(t) = (made for kids, adult animation and not for kids, format), as one number.
 function foldTitle(title: Title): FoldedTitle {
+  let folded = foldedTitles.get(title);
+  if (folded === undefined) {
+    folded = foldedFacts(title);
+    foldedTitles.set(title, folded);
+  }
+  return folded;
+}
+
+// One fold per title object, which the snapshot's index keeps between planning and the days (#464).
+const foldedTitles = new WeakMap<Title, FoldedTitle>();
+
+function foldedFacts(title: Title): FoldedTitle {
   const genres = title.genres.map((g) => foldNameAscii(g));
   const tags = title.tags.map((t) => foldNameAscii(t));
   const studios = title.studios.map((s) => foldMatcherName(s));

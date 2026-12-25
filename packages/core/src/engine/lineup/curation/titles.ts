@@ -21,6 +21,7 @@ import { foldMatcherName, matcherMatches, type NameMatcher } from "../theme";
 import { isAdultRating } from "./adultRating";
 import { runSync, type Steps } from "../../stepping";
 import { Chunker } from "./chunking";
+import { snapshotIndexOf } from "../../snapshotIndex";
 
 /** How a title is made: live action, animation, or anime. The order is the Kotlin enum's ordinal order. */
 export const TITLE_FORMATS = ["live", "animation", "anime"] as const;
@@ -95,11 +96,17 @@ export const Titles = {
       }
     }
     const titles = new Map<CanonicalId, Title>();
+    // A title's facts depend on the snapshot alone, so the days reuse what planning read over the same items (#464).
+    const held = snapshotIndexOf(snapshot).titles;
     for (const [id, entries] of groups) {
-      const first = entries[0];
-      const isSeries = first.item.seriesId !== null;
-      const series = isSeries ? (snapshot.series.get(id) ?? null) : null;
-      titles.set(id, build(id, isSeries, series, entries));
+      let title = held.get(id);
+      if (title === undefined) {
+        const isSeries = entries[0].item.seriesId !== null;
+        const series = isSeries ? (snapshot.series.get(id) ?? null) : null;
+        title = build(id, isSeries, series, entries);
+        held.set(id, title);
+      }
+      titles.set(id, title);
       if (chunk.due()) yield "titles-groups";
     }
     return titles;
