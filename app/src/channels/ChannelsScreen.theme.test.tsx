@@ -533,19 +533,18 @@ describe("Reset channels on the real screen", () => {
       ),
     ).toHaveLength(0);
     press("up");
-    press("down");
     await act(async () => {
       await jest.advanceTimersByTimeAsync(60_000);
     });
     expect(choosing()).toBe(0);
     expect(onDone).not.toHaveBeenCalled();
-    // The list takes OK again, from the Reset row the focus came back to.
-    press("select");
-    expect(
+    // The focus is where it was moved, a row up from Reset: OK there does not ask to reset.
+    const asking = () =>
       tree.root.findAll(
         (n) => (n.type as unknown) === "Text" && n.props.children === "Cancel",
-      ).length,
-    ).toBeGreaterThan(0);
+      ).length;
+    press("select");
+    expect(asking()).toBe(0);
     act(() => tree.unmount());
   });
 });

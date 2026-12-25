@@ -445,6 +445,14 @@ describe("ChannelsRoute reset", () => {
     expect(screen()?.focus).toBe("household");
   });
 
+  it("leaves where the list reopens as it was when the reset is rejected", async () => {
+    const reset = await resetting(spied().store);
+    act(() => screen()?.onChoosingFocus?.("household"));
+    await act(async () => reset.fail());
+    await settle();
+    expect(screen()?.focus).toBeNull();
+  });
+
   it("forgets only once the plan is accepted, then keeps the new lineup", async () => {
     const { calls, store } = spied();
     const reset = await resetting(store);

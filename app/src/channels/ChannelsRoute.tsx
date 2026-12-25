@@ -296,6 +296,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       });
     }
     resetting.current = done;
+    const from = copiedFrom.current;
     copiedFrom.current = "reset";
     setChoosing(true);
     onReplanning?.(done);
@@ -317,6 +318,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       (error: unknown) => {
         if (resetting.current !== done || isStepsCancelled(error)) return;
         resetting.current = null;
+        copiedFrom.current = from;
         setChoosing(false);
         // A failed save has already put its own line up. A reset of the stored lineup rejects when it cannot be stored.
         setFailed((was) => was ?? (run.edit === undefined ? "replan" : "save"));
