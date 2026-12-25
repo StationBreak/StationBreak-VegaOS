@@ -140,6 +140,27 @@ describe("the sheet's preview line", () => {
     );
   });
 
+  it("gives a step the footer, with the skipped picks for a Tots channel only", async () => {
+    mockAnswer = {
+      kind: "nothingFits",
+      skipped: [{ label: "One", reason: "notMadeForKids" }],
+    };
+    function Step(props: { tier: ChannelDraft["tier"] }): null {
+      line = usePreviewLine({ ...draft, tier: props.tier }, library, of, true);
+      return null;
+    }
+    act(() => {
+      tree = create(<Step tier="tots" />);
+    });
+    await rest();
+    expect(line).toContain("0 fit so far");
+    expect(line).toContain("Skipped for Tots: One");
+    act(() => tree.update(<Step tier={null} />));
+    await rest();
+    expect(line).toContain("0 fit so far");
+    expect(line).not.toContain("Skipped");
+  });
+
   it("asks again for a new source, and not for a new name", async () => {
     act(() => {
       tree = create(<Probe draft={draft} />);
