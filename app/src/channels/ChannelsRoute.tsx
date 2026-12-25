@@ -221,6 +221,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     () => ({
       // Read once `opened` says every change before this screen is in.
       lineup: withSwitch((opened && saved.get(run)) || run.lineup, run),
+      // A screen opened before the replan lands is ahead of what is playing: what it switched on is getting ready.
+      planned: run.lineup,
       hidden: hiddenReasons(run.days),
       nowMs: BigInt(Date.now()),
       boundaryMs: run.boundaryMs,
