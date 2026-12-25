@@ -433,6 +433,21 @@ describe("a playlist's answer", () => {
   });
 });
 
+describe("a playlist aborted during that turn", () => {
+  it("ends as aborted", async () => {
+    let abort: () => void = () => {};
+    const h = harness(URI, () => {
+      setTimeout(() => abort(), 0);
+      return Promise.resolve(
+        okResponse(new TextEncoder().encode("#EXTM3U\n").buffer as ArrayBuffer),
+      );
+    });
+    const call = h.plugin(URI, REQUEST, MANIFEST_REQUEST);
+    abort = () => void call.abort();
+    expect((await rejected(call.promise)).failure.kind).toBe("aborted");
+  });
+});
+
 describe("the playlist limits", () => {
   const bytes = (text: string): ArrayBuffer =>
     new TextEncoder().encode(text).buffer as ArrayBuffer;
