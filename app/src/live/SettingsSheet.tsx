@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { addBackListener } from "../stan/openingGate";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { Path, Svg } from "@amazon-devices/react-native-svg";
 import { KeyCap, KeyHintRow } from "../layout/KeyHintRow";
 import { Text } from "../layout/Text";
 import { guideProse, guideText } from "../layout/typography";
@@ -59,6 +60,8 @@ import {
   type SheetKey,
   type SheetState,
 } from "./settingsSheet";
+import { QR_INK, QR_PATH, QR_SIDE, QR_TILE } from "./userGuideQr";
+import { backHint } from "../layout/keyHints";
 
 // Each choice's values in the order Left and Right step through them (Fire `THEMES`, `FITS`, `CHANGES`).
 const THEMES: readonly GuideTheme[] = ["dark", "light"];
@@ -211,8 +214,21 @@ export function SettingsSheet({
   const isCovered = useRef(covered === true);
   isCovered.current = covered === true;
 
+  // The user guide's QR code, in the sheet's place (Fire `GuideUserGuide`): OK and Back return to the sheet, on its row; every
+  // other key is kept and does nothing.
+  const [guideShown, setGuideShown] = useState(false);
+  const guideRef = useRef(false);
+  const showGuide = (shown: boolean) => {
+    guideRef.current = shown;
+    setGuideShown(shown);
+  };
+
   const press = (key: SheetKey | "left" | "right") => {
     if (isCovered.current) return;
+    if (guideRef.current) {
+      if (key === "select" || key === "back") showGuide(false);
+      return;
+    }
     // The focused row has left the sheet (Change PIN goes when Family Mode turns on): a key does nothing until the focus is back on a row.
     if (!rowsRef.current.includes(state.current.row)) return;
     const fam = familyNow.current;
@@ -263,6 +279,8 @@ export function SettingsSheet({
       } else if (result.effect === "appearance") {
         const now = themeNow.current;
         now.setTheme(nextTheme(now.theme));
+      } else if (result.effect === "userGuide") {
+        showGuide(true);
       } else choose.current(result.effect);
     }
   };
@@ -373,6 +391,7 @@ export function SettingsSheet({
       <View
         testID="settings-inner"
         style={styles.inner}
+        aria-hidden={guideShown}
         onLayout={(e) => measure("inner", e.nativeEvent.layout.height)}
       >
         <Text
@@ -507,6 +526,39 @@ export function SettingsSheet({
           </View>
         </View>
       </View>
+      {guideShown && <UserGuide styles={styles} />}
+    </View>
+  );
+}
+
+// The user guide screen (Fire `GuideUserGuide`): the title, the QR code of the public guide on its own cream tile (the same in
+// both themes: many cameras cannot read an inverted code), the line that says to scan it, the address, and Back. A screen
+// reader hears one thing: what the code is and its address.
+function UserGuide({ styles }: { styles: ReturnType<typeof stylesFor> }) {
+  return (
+    <View
+      testID="user-guide"
+      style={styles.guide}
+      accessible
+      aria-live="polite"
+      aria-label="QR code for the user guide. The address is stationbreak.tv slash guide."
+    >
+      <Text style={styles.title}>User guide</Text>
+      <View style={styles.guideBody}>
+        <Svg
+          width={styles.qr.width}
+          height={styles.qr.width}
+          viewBox={`0 0 ${QR_SIDE} ${QR_SIDE}`}
+        >
+          <Path fill={QR_TILE} d={`M0,0h${QR_SIDE}v${QR_SIDE}h-${QR_SIDE}z`} />
+          <Path fill={QR_INK} d={QR_PATH} />
+        </Svg>
+        <Text style={styles.wellText}>Scan this with your phone’s camera.</Text>
+        <Text numberOfLines={1} style={styles.url}>
+          stationbreak.tv/guide
+        </Text>
+      </View>
+      <KeyHintRow pairs={[backHint("Close")]} />
     </View>
   );
 }
@@ -729,5 +781,21 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       color: colors.textSecondary,
       ...guideProse(s(32)),
     },
+    // The user guide's screen covers the sheet, with its padding (Fire `QrGap` 12 dp, the code 222 dp, the address 20 sp).
+    guide: {
+      position: "absolute",
+      left: 0,
+      right: 0,
+      top: 0,
+      bottom: 0,
+      paddingLeft: insets.left,
+      paddingTop: insets.top,
+      paddingBottom: insets.bottom,
+      paddingRight: s(32),
+      backgroundColor: colors.sheet,
+    },
+    guideBody: { flex: 1, alignItems: "center", gap: s(24) },
+    qr: { width: s(444) },
+    url: { color: colors.textPrimary, ...guideProse(s(40), "500") },
   });
 }

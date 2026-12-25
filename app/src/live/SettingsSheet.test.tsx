@@ -68,6 +68,35 @@ function mount(over: Partial<React.ComponentProps<typeof SettingsSheet>> = {}) {
 }
 
 describe("SettingsSheet", () => {
+  it("opens the user guide's QR code from the last row; only OK and Back leave it, back onto the row (Fire GuideUserGuide)", () => {
+    const { tree, onRow, onClose } = mount({ libraries: false });
+    const shown = () =>
+      tree.root.findAll(
+        (n) =>
+          (n.type as unknown) === "View" && n.props.testID === "user-guide",
+      ).length === 1;
+    for (let i = 0; i < 4; i++) press("down");
+    for (const leave of ["select", "back"]) {
+      press("select");
+      expect(shown()).toBe(true);
+      expect(text(tree)).toContain(
+        "User guide|Scan this with your phone\u2019s camera.|stationbreak.tv/guide",
+      );
+      // Kept, and nothing moves under it.
+      press("up");
+      press("left");
+      expect(shown()).toBe(true);
+      if (leave === "back") {
+        act(() => {
+          back();
+        });
+      } else press("select");
+      expect(shown()).toBe(false);
+    }
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onRow).not.toHaveBeenCalled();
+  });
+
   it("says how Update library stands under its row, and nothing before a press", () => {
     expect(text(mount({ updateLine: null }).tree)).not.toContain(UPDATING_LINE);
     const { tree } = mount({ updateLine: UPDATING_LINE });
@@ -207,7 +236,8 @@ describe("SettingsSheet", () => {
     expect(t).toContain("PICTURE");
     expect(t).not.toContain("LIBRARY");
     expect(t).not.toContain("Libraries");
-    expect(t).not.toContain("›");
+    // The only link left is the user guide's.
+    expect(t).toContain("HELP|User guide|›");
     press("down");
     press("down");
     press("down");
@@ -996,7 +1026,7 @@ describe("SettingsSheet: Fire's row looks (GuideSettingsSheet.kt, CapRow.kt at 2
     );
 
   it("draws a link's chevron in the secondary colour", () => {
-    const { tree } = mount();
+    const { tree } = mount({ libraries: false });
     expect(styleOf(tree, "\u203A").color).toBe(GUIDE_COLORS.dark.textSecondary);
   });
 

@@ -26,6 +26,8 @@ const ALLOWED: Readonly<Record<string, string>> = {
     "the ground behind the picture: black in every appearance (a literal black)",
   "live/DebugMarker.tsx":
     "debug builds only, not viewer-facing: a yellow chip over black",
+  "live/userGuideQr.ts":
+    "the QR code's tile and ink, the same in both appearances, as Fire's drawable (a camera may not read it inverted)",
 };
 
 /** The app's own source (ts and tsx): no tests, no vendored code, no type declarations. */
