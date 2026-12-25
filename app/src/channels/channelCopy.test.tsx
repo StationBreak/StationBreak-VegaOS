@@ -461,6 +461,24 @@ describe("ChannelsRoute copying", () => {
     expect(onDone).toHaveBeenCalledWith("planned", 700);
   });
 
+  it("keeps the name step when an earlier Watch's replan lands under it", async () => {
+    let land: (planned: unknown) => void = () => undefined;
+    mockReplanned.mockImplementationOnce(
+      () => new Promise((resolve) => (land = resolve)),
+    );
+    const onDone = jest.fn();
+    await openRoute(jest.fn(), onDone, undefined, false);
+    await act(async () => {
+      mockList!.onHousehold(true);
+      mockList!.onWatch(ID.value);
+      mockList!.onClose();
+    });
+    await act(async () => mockList!.onCopy(ID.value));
+    await settle();
+    await act(async () => land("late"));
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
   it("does not leave the name step while it saves", async () => {
     let answer: (outcome: { kind: string }) => void = () => undefined;
     const edit = jest.fn(
