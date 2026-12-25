@@ -11,6 +11,7 @@ import React, {
   useState,
 } from "react";
 import {
+  AccessibilityInfo,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
@@ -23,8 +24,6 @@ import { guideText, setupType } from "../layout/typography";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import {
   channelsKey,
-  choiceText,
-  confirmText,
   bandFlagText,
   groupFlagText,
   HOUSEHOLD_FOCUS,
@@ -32,12 +31,8 @@ import {
   numberBandOf,
   type NumberBand,
   openChannels,
-  optInText,
-  panelChoices,
-  resetText,
   rowStatus,
   stripeBandOf,
-  swapText,
   type ChannelKey,
   type ChannelRow,
   type ChannelsContext,
@@ -45,7 +40,6 @@ import {
 } from "./channelsModel";
 import { ChannelPropertiesSheet } from "./ChannelPropertiesSheet";
 import type { ChannelLibrary } from "./channelSources";
-import { formatClock } from "../guide/guideDetails";
 import type { Describe } from "../guide/holdings";
 import { useOkRepeat } from "../guide/okRepeat";
 import { dpUnit } from "../layout/designScale";
@@ -64,6 +58,13 @@ import { ChannelMark } from "../marks/ChannelMark";
 import { markInitialsOf } from "../marks/markInitials";
 import { MARK_FONT, MARK_HEIGHT, MARK_WIDTH } from "../guide/ChannelTile";
 import type { ViewerChoices } from "./viewerChoices";
+import {
+  focusSpeech,
+  householdHint,
+  panelLabels,
+  panelTitle,
+  rowWith,
+} from "./channelsSpeech";
 
 // The Channels screen's view (spec 21; issue #89, part 3b-3): the pure model of app/src/channels/channelsModel.ts
 // drawn on a dark full screen, with the remote's keys fed into it. Every decision lives in the model; this file only
@@ -197,38 +198,6 @@ function indexOfFocus(items: readonly ListItem[], focus: string): number {
     return item.kind === "channel" && item.row.id === focus;
   });
   return at < 0 ? 0 : at;
-}
-
-// --- the copy of an open panel ----------------------------------------------------------------------------------------
-
-/** The row with `id`, or null. */
-function rowWith(screen: ChannelsScreenState, id: string): ChannelRow | null {
-  return screen.rows[screen.rowIndex.get(id) ?? -1] ?? null;
-}
-
-/** The name of the row with `id`, or "". */
-function nameOf(screen: ChannelsScreenState, id: string): string {
-  return rowWith(screen, id)?.name ?? "";
-}
-
-/** The line at a panel's head: the channel's name (actions, number picker), else the question the panel asks. */
-function panelTitle(screen: ChannelsScreenState): string {
-  const panel = screen.panel;
-  if (panel === null) return resetText();
-  if (panel.kind === "confirmOptIn") return optInText(nameOf(screen, panel.id));
-  if (panel.kind === "swap") return swapText(panel.number, panel.holderName);
-  return nameOf(screen, panel.id);
-}
-
-/** The labels of a panel's choices, in order. The number panel has none: it draws its digits instead. */
-function panelLabels(screen: ChannelsScreenState): readonly string[] {
-  const panel = screen.panel;
-  if (panel === null) return [confirmText(null), choiceText("cancel")];
-  if (panel.kind === "actions") {
-    return panelChoices(screen).map((name) => choiceText(name));
-  }
-  if (panel.kind === "number") return [];
-  return [confirmText(panel), choiceText("cancel")];
 }
 
 // Fire's tv-material slots, in sp (size, line, tracking), each sp two design pixels.
@@ -423,7 +392,7 @@ const HouseholdLine = React.memo(function HouseholdLine(props: {
       </View>
       {/* The hint wraps inside the row (Fire's own wraps): it is longer than the list is wide. */}
       <Text style={{ ...typeOf("bodyMedium", s), color: palette.dim }}>
-        {`Built-in channels can use collections you made. Changes start at ${formatClock(changesAtMs)} tomorrow.`}
+        {householdHint(changesAtMs)}
       </Text>
     </View>
   );
@@ -652,6 +621,11 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         : daysRef.current?.().find((d) => d.channel.id.value === dayOf),
     [dayOf],
   );
+  // The focus is the screen's own, so a screen reader is told each place it moves to (Fire `announcingFocus`).
+  const speech = focusSpeech(screen, Number(ctx.boundaryMs));
+  useEffect(() => {
+    AccessibilityInfo.announceForAccessibility(speech);
+  }, [speech]);
   const sheetScroll = useRef<((down: boolean) => void) | null>(null);
   const press = useCallback(
     (key: ChannelKey) => {

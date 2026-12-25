@@ -1,4 +1,5 @@
 import React from "react";
+import { AccessibilityInfo } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { LineupResult } from "../data/lineupSource";
 import { ChannelsRoute } from "./ChannelsRoute";
@@ -128,5 +129,28 @@ describe("the header's note lines", () => {
       "Choosing channels…",
     ]);
     act(() => tree.unmount());
+  });
+});
+
+describe("what a screen reader is told", () => {
+  it("is the line the focus is on, as the screen opens", async () => {
+    const said = jest
+      .spyOn(AccessibilityInfo, "announceForAccessibility")
+      .mockImplementation(() => undefined);
+    await act(async () => {
+      create(
+        withTheme(
+          <ChannelsRoute
+            run={RUN}
+            store={KEEPER}
+            mustStore={false}
+            onDone={jest.fn()}
+          />,
+          null,
+        ),
+      );
+    });
+    expect(said).toHaveBeenLastCalledWith(expect.stringMatching(/^\d+, /));
+    said.mockRestore();
   });
 });
