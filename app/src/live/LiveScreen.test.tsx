@@ -35,6 +35,7 @@ import { pictureRect } from "../layout/pictureRect";
 import { safeInsets } from "../layout/screenFit";
 import { TuneBanner } from "./TuneBanner";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
+import { dpFor } from "../layout/designScale";
 import { CRASH_BACKOFF_MS, LiveRecovery } from "./liveRecovery";
 import { StaticNoise } from "./StaticNoise";
 import type { ChannelSource } from "@stationbreak/core/src/engine/lineup/lineup";
@@ -2175,6 +2176,16 @@ describe("LiveScreen", () => {
       expect(pending).toHaveLength(1);
       // The picture is still the one that was playing: nothing was stopped.
       expect(controller().stop).not.toHaveBeenCalled();
+    });
+
+    it("the typed number is drawn in Fire's dp, scaled to the screen", async () => {
+      await open();
+      press("1");
+      const [typed] = mounted!.root.findAll(
+        (n) => (n.type as unknown) === "Text" && n.props.children === "1",
+      );
+      const dp = dpFor(Dimensions.get("window").width);
+      expect(StyleSheet.flatten(typed.props.style).fontSize).toBe(dp(20));
     });
 
     it("zero is no channel: it waits, then shows No such channel when the delay ends; 0 then 7 is channel 7", async () => {
