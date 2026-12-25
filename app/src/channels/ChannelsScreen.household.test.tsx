@@ -1,4 +1,5 @@
 import React from "react";
+import { AccessibilityInfo } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { LineupResult } from "../data/lineupSource";
 import { ChannelsRoute } from "./ChannelsRoute";
@@ -12,9 +13,14 @@ import { runEngine } from "../runEngine";
 
 jest.mock(
   "@amazon-devices/react-native-kepler",
-  () => ({ useTVEventHandler: () => undefined }),
+  () => ({
+    useTVEventHandler: (handler: (event: unknown) => void) => {
+      mockRemote = handler;
+    },
+  }),
   { virtual: true },
 );
+let mockRemote: (event: unknown) => void = () => undefined;
 // The list is the library's: here it draws every item through the screen's own `renderItem`.
 jest.mock("@shopify/flash-list", () => {
   const { Fragment, createElement } = jest.requireActual("react");
@@ -128,5 +134,34 @@ describe("the header's note lines", () => {
       "Choosing channels…",
     ]);
     act(() => tree.unmount());
+  });
+});
+
+describe("what a screen reader is told", () => {
+  it("is the line the focus is on, as the screen opens and as it moves", async () => {
+    const said = jest
+      .spyOn(AccessibilityInfo, "announceForAccessibility")
+      .mockImplementation(() => undefined);
+    await act(async () => {
+      create(
+        withTheme(
+          <ChannelsRoute
+            run={RUN}
+            store={KEEPER}
+            mustStore={false}
+            onDone={jest.fn()}
+          />,
+          null,
+        ),
+      );
+    });
+    expect(said).toHaveBeenLastCalledWith(expect.stringMatching(/^\d+, /));
+    const opened = said.mock.lastCall?.[0];
+    await act(async () => {
+      mockRemote({ eventType: "down", eventKeyAction: 0 });
+    });
+    expect(said.mock.lastCall?.[0]).not.toBe(opened);
+    expect(said).toHaveBeenLastCalledWith(expect.stringMatching(/^\d+, /));
+    said.mockRestore();
   });
 });
