@@ -6,6 +6,6 @@ import { join } from "path";
 it("App hands the lineup source the removal of the old v1 choices", () => {
   const app = readFileSync(join(__dirname, "..", "App.tsx"), "utf8");
   expect(app).toMatch(
-    /collections,\s*\(server, user\) => CHOICES_STORE\.forget\(server, user\),\s*\)/,
+    /collections,\s*\(server, user\) => CHOICES_STORE\.forget\(server, user\),\s*deviceRepairs\(\),\s*\)/,
   );
 });

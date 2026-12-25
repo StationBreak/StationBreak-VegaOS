@@ -8,6 +8,7 @@ import { LineupFileStore } from "./lineupFileStore";
 import { LineupKeeper } from "./lineupKeeper";
 import { APP_VERSION } from "../session/client";
 import { DayKeeper, traceDays } from "./dayKeeper";
+import { memoryStore, RepairKeeper } from "./repairKeeper";
 import { SnapshotKeeper } from "./snapshotKeeper";
 
 // Where the planned lineup is kept on this device: files, always (the lineup is about a megabyte at most, and the device store may
@@ -18,6 +19,7 @@ let kept: LineupKeeper | null | undefined;
 let keptSnapshots: SnapshotKeeper | null | undefined;
 let keptDays: { store: DayKeeper; days: PersistedDays } | null | undefined;
 let keptLogos: LogoStore | null | undefined;
+let keptRepairs: RepairKeeper | undefined;
 
 /** The device's lineup keeper, made on first use, or null when the device has no file system. */
 export function deviceLineups(): LineupKeeper | null {
@@ -78,6 +80,16 @@ export function deviceDays(): PersistedDays | null {
   return dayKeeperOnDevice()?.days ?? null;
 }
 
+/** The repaired days (lineup/repairKeeper.ts), in files like the lineup, or for this run only with no file system. */
+export function deviceRepairs(): RepairKeeper {
+  if (keptRepairs !== undefined) return keptRepairs;
+  const files = findFilePort();
+  keptRepairs = new RepairKeeper(
+    files === null ? memoryStore() : slottedFileKeyValueStore(files),
+  );
+  return keptRepairs;
+}
+
 /**
  * What a sign-out clears of what is kept for the next start: the snapshot, the built days that were made from it (Fire's
  * `AccountCaches`: the library cache and the day store are cleared together) and the guide's logos. Null when the device keeps none.
@@ -89,7 +101,12 @@ export function deviceLibraryCache(): { clear(): Promise<unknown> } | null {
   if (snapshots === null && days === null && logos === null) return null;
   return {
     clear: () =>
-      Promise.all([snapshots?.clear(), days?.store.clear(), logos?.clear()]),
+      Promise.all([
+        snapshots?.clear(),
+        days?.store.clear(),
+        logos?.clear(),
+        deviceRepairs().write(null),
+      ]),
   };
 }
 

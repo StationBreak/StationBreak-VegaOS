@@ -79,6 +79,8 @@ describe("what the app stores", () => {
       // The built days kept beside them (Fire's `FileDayStore`): one key family, an index and a file per set of cut-offs.
       "lineup/dayKeeper.ts",
       "lineup/lineupFileStore.ts",
+      // Today's days repaired for a removed library (Fire's `repairs` in its lineup file): one key.
+      "lineup/repairKeeper.ts",
       // The library snapshot kept between starts (#463 step 3): one file, one key.
       "lineup/snapshotKeeper.ts",
       "live/lastChannel.ts",
@@ -136,6 +138,7 @@ describe("what the app stores", () => {
         "libraries/librarySelection.ts stationbreak.libraries.v1",
         "lineup/dayKeeper.ts stationbreak.days.v1.",
         "lineup/lineupFileStore.ts stationbreak.lineup.v1.",
+        "lineup/repairKeeper.ts stationbreak.repairs.v1",
         "lineup/snapshotKeeper.ts stationbreak.snapshot.v1",
         "live/lastChannelCodec.ts stationbreak.lastchannel.v1.",
         "session/deviceIdStore.ts stationbreak.device_id",

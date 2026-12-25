@@ -11,6 +11,7 @@ import { clientIdentity, storedSession } from "@stationbreak/core";
 import { CURATION_CHUNK_ITEMS } from "@stationbreak/core/src/engine/lineup/curation/chunking";
 import { ServerLineupSource } from "./serverSource";
 import type { LoadProgress } from "./lineupSource";
+import { encodeRepairs, recordOf, withoutLibraries } from "./removedLibraries";
 import {
   FakeJellyfin,
   SERVER_ID,
@@ -27,7 +28,10 @@ const ticks = () => {
   return () => (t += 5);
 };
 
-async function signedIn(fake: FakeJellyfin) {
+async function signedIn(
+  fake: FakeJellyfin,
+  repairs?: ConstructorParameters<typeof ServerLineupSource>[10],
+) {
   const server = new JellyfinMediaServer(
     fake,
     { deviceId: () => Promise.resolve("synthetic-device") },
@@ -44,8 +48,45 @@ async function signedIn(fake: FakeJellyfin) {
     ),
   );
   if (resumed.kind !== "ok") throw new Error("setup");
-  return new ServerLineupSource(server, resumed.value, ALL_LIBRARIES);
+  return new ServerLineupSource(
+    server,
+    resumed.value,
+    ALL_LIBRARIES,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    repairs,
+  );
 }
+
+describe("ServerLineupSource: the repairs of a removed library", () => {
+  it("lays the kept repair over the days a load builds, for its account", async () => {
+    const args = { nowMs: NOW_MS, offsetMinutes: 0, clock: ticks() };
+    const built = await (await signedIn(new FakeJellyfin())).load(args);
+    if (built.kind !== "ok") throw new Error("setup");
+    // Every library gone: each day keeps what is on air, then nothing.
+    const after = await withoutLibraries(built.value, new Set(), NOW_MS);
+    const record = recordOf(
+      { server: SERVER_ID, user: USER_ID },
+      built.value,
+      after,
+      null,
+    );
+    const source = await signedIn(new FakeJellyfin(), {
+      read: async () => encodeRepairs(record),
+      write: async () => {},
+    });
+    const again = await source.load(args);
+    if (again.kind !== "ok") throw new Error("load");
+    const blocks = (days: typeof after.days) => days.map((d) => d.day.blocks);
+    expect(blocks(after.days)).not.toEqual(blocks(built.value.days));
+    expect(blocks(again.value.days)).toEqual(blocks(after.days));
+  });
+});
 
 describe("ServerLineupSource: a load given up while the days are built", () => {
   /** A source whose days build is paced by `pause` and a clock that makes every step end in a pause. */
