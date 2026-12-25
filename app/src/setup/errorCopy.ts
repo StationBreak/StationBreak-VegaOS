@@ -150,6 +150,12 @@ const ALL: Record<
   ),
 };
 
+// DRAFT copy for Phil: no Fire equivalent.
+const NOT_REACHED = network(
+  "This TV couldn’t connect to the server. Check that it is turned on and on the same network, and check the address.",
+  "Connection failed",
+);
+
 /** What the screen says about `error`; "Server version too old" names the version found. */
 export function copyFor(error: MediaServerError): ErrorCopy {
   if (error.kind === "UnsupportedVersion") {
@@ -157,6 +163,11 @@ export function copyFor(error: MediaServerError): ErrorCopy {
       `This ${PRODUCT_NAME} server is version ${error.found.toString()}. StationBreak needs ${MINIMUM_VERSION} or newer, so the server needs updating.`,
       "Server version too old",
     );
+  }
+  // Vega's fetch names no cause (#270), so an unreachable server, a wrong address and a refused certificate all look alike
+  // (`unnamed`, `errorMapper.ts`). Fire can name them; here the line says only that no connection was made.
+  if (error.kind === "Unknown" && error.causes.includes("unnamed")) {
+    return NOT_REACHED;
   }
   return ALL[error.kind];
 }

@@ -52,4 +52,19 @@ describe("the launch screens (Fire's LaunchScreen)", () => {
     expect(buttons(tree)).toEqual(["Retry"]);
     act(() => tree.unmount());
   });
+
+  it("says it could not connect when the TV names no cause (#270), not that something unknown went wrong", () => {
+    const tree = mount(
+      <LaunchUnavailable
+        error={{ kind: "Unknown", causes: ["unnamed"] }}
+        onRetry={() => undefined}
+        onChangeServer={() => undefined}
+      />,
+    );
+    const shown = drawn(tree);
+    expect(shown).toContain("This TV couldn’t connect to the server.");
+    expect(shown).toContain("Connection failed");
+    expect(shown).not.toContain("Unknown error");
+    act(() => tree.unmount());
+  });
 });
