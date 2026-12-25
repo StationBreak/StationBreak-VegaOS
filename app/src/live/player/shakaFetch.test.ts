@@ -476,6 +476,19 @@ describe("the playlist limits", () => {
     expect(playlistWithinLimits(bytes(crlf))).toBe(true);
   });
 
+  it("refuses anything but ASCII, an invalid byte included, and reads past a byte order mark", () => {
+    const list = "#EXTM3U\n#EXTINF:4,\na.mp4\n#EXT-X-ENDLIST";
+    const raw = (...extra: number[]): ArrayBuffer =>
+      new Uint8Array([...new Uint8Array(bytes(`${list}\n`)), ...extra]).buffer;
+    expect(playlistWithinLimits(raw())).toBe(true);
+    // "é" in UTF-8, a lone byte that decodes to U+FFFD, and U+FFFD itself.
+    expect(playlistWithinLimits(raw(0xc3, 0xa9))).toBe(false);
+    expect(playlistWithinLimits(raw(0xff))).toBe(false);
+    expect(playlistWithinLimits(raw(0xef, 0xbf, 0xbd))).toBe(false);
+    const marked = new Uint8Array([0xef, 0xbb, 0xbf, ...new Uint8Array(raw())]);
+    expect(playlistWithinLimits(marked.buffer)).toBe(true);
+  });
+
   it("refuses any variable definition, which Shaka would expand", () => {
     const refs = "{$v}".repeat(1000);
     expect(
