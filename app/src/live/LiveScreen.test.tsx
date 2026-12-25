@@ -1070,6 +1070,26 @@ describe("LiveScreen", () => {
       expect(source.release.mock.calls.length).toBeGreaterThan(releases);
       expect(shown()).toContain("Not available in Family Mode.");
       expect(shown()).not.toContain("Channel 40");
+      // In Fire's dp, scaled to the screen: 16 sp words and 20 dp sides are 32 and 40 of 1920 wide.
+      const { width } = Dimensions.get("window");
+      const px = (design: number) => Math.round((design * width) / 1920);
+      const [words] = mounted!.root.findAll(
+        (n) =>
+          (n.type as unknown) === "Text" &&
+          n.props.children === "Not available in Family Mode.",
+      );
+      expect(StyleSheet.flatten(words.props.style).fontSize).toBe(px(32));
+      const [panel] = mounted!.root.findAll(
+        (n) => (n.type as unknown) === "View" && n.props.role === "alert",
+      );
+      const card = StyleSheet.flatten(panel.props.style);
+      expect(card.paddingHorizontal).toBe(px(40));
+      expect(card.maxWidth).toBe(px(900));
+      // Fire's live chrome, always Dark (`chromeSurface`).
+      expect(card.backgroundColor).toBe(
+        withAlpha(GUIDE_COLORS.dark.page, 0.92),
+      );
+      expect(card.borderColor).toBe(GUIDE_COLORS.dark.line);
     });
 
     it("a lock that moves its cap under the channel on refuses it, and one that lets it back tunes it again", async () => {
@@ -2175,6 +2195,19 @@ describe("LiveScreen", () => {
       expect(pending).toHaveLength(1);
       // The picture is still the one that was playing: nothing was stopped.
       expect(controller().stop).not.toHaveBeenCalled();
+    });
+
+    it("the typed number is drawn in Fire's dp, scaled to the screen", async () => {
+      await open();
+      press("1");
+      const [typed] = mounted!.root.findAll(
+        (n) => (n.type as unknown) === "Text" && n.props.children === "1",
+      );
+      // Fire's flip number is 20 sp: 40 of 1920 wide.
+      const { width } = Dimensions.get("window");
+      expect(StyleSheet.flatten(typed.props.style).fontSize).toBe(
+        Math.round((40 * width) / 1920),
+      );
     });
 
     it("zero is no channel: it waits, then shows No such channel when the delay ends; 0 then 7 is channel 7", async () => {
@@ -4440,7 +4473,6 @@ describe("LiveScreen", () => {
     const dark = GUIDE_COLORS.dark;
     const allowed = new Set<string>([
       ...(Object.values(dark).filter((v) => typeof v === "string") as string[]),
-      withAlpha(dark.card, 0.85),
       // The banner's ground (Fire's `chromeSurface`).
       withAlpha(dark.page, 0.92),
       "#000000",

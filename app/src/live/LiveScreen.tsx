@@ -9,7 +9,7 @@ import React, {
 import { addBackListener, unlessOpening } from "../stan/openingGate";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { Text } from "../layout/Text";
-import { guideFigures } from "../layout/typography";
+import { guideFigures, guideText } from "../layout/typography";
 import { errorClass, trace, traceFields } from "../debugTrace";
 import { DebugMarker } from "./DebugMarker";
 import { monotonicMs } from "../input/quietGate";
@@ -77,7 +77,9 @@ import { useSafeInsets } from "../layout/ScreenFitContext";
 import { pictureRect } from "../layout/pictureRect";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import { useChannelChange } from "../layout/ChannelChangeContext";
-import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
+import { GUIDE_COLORS } from "../layout/guideTheme";
+import { useScaledStyles } from "../layout/useScaledStyles";
+import { chromeSurface } from "./chromeSurface";
 import { SettingsSheet } from "./SettingsSheet";
 import { KidsPinPad } from "../kids/KidsPinPad";
 import type { LoadDetails } from "../guide/useItemDetails";
@@ -371,6 +373,7 @@ const realTimers = {
 export function LiveScreen(props: LiveScreenProps) {
   // The channel banner keeps to the safe area of the viewer's screen fit (S3b).
   const insets = useSafeInsets();
+  const overlay = useScaledStyles(overlayStylesFor);
   const { width: screenWidth } = useWindowDimensions();
   const groundColor = useGuideColors().page;
   const { style: changeStyle } = useChannelChange();
@@ -3740,23 +3743,21 @@ export function LiveScreen(props: LiveScreenProps) {
           }
           pointerEvents="none"
         >
-          <View style={styles.card} role="alert">
-            <Text style={styles.cardText} aria-label={status.spoken}>
+          <View style={overlay.card} role="alert">
+            <Text style={overlay.cardText} aria-label={status.spoken}>
               {status.text}
             </Text>
           </View>
         </View>
       )}
       {entry !== null && !guideOpen && (
-        <View style={[styles.banner, bannerFit]} pointerEvents="none">
-          <Text style={styles.bannerNumber}>{entry.text}</Text>
-          <View style={styles.bannerText}>
-            <Text style={styles.bannerName} numberOfLines={1}>
-              {entry.unknown
-                ? "No such channel"
-                : (entry.name ?? "Enter a channel number")}
-            </Text>
-          </View>
+        <View style={[overlay.entry, bannerFit]} pointerEvents="none">
+          <Text style={overlay.entryNumber}>{entry.text}</Text>
+          <Text style={overlay.entryName} numberOfLines={1}>
+            {entry.unknown
+              ? "No such channel"
+              : (entry.name ?? "Enter a channel number")}
+          </Text>
         </View>
       )}
       {drawnBanner !== null && entry === null && !guideOpen && (
@@ -3888,7 +3889,6 @@ const RELEASE_AT_TUNE_ASK = true;
 // What the live screen draws over the picture is always Dark, whatever the viewer's appearance: Fire's live banner "always uses Dark"
 // (core/ui GuideColors.kt at 94c4c413), and the "Tuning..." card and the card of a tune that cannot play sit over the same dark picture.
 const LIVE = GUIDE_COLORS.dark;
-const BANNER_ALPHA = 0.85;
 
 const styles = StyleSheet.create({
   // The ground behind the picture: black, in every appearance.
@@ -3917,31 +3917,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  card: {
-    backgroundColor: LIVE.card,
-    borderRadius: 12,
-    paddingVertical: 28,
-    paddingHorizontal: 40,
-    maxWidth: 900,
-  },
-  cardText: { color: LIVE.textPrimary, fontSize: 32, textAlign: "center" },
-  banner: {
-    position: "absolute",
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: withAlpha(LIVE.card, BANNER_ALPHA),
-    borderRadius: 12,
-    paddingVertical: 20,
-    paddingHorizontal: 28,
-  },
-  bannerNumber: {
-    color: LIVE.focusFill,
-    fontSize: 56,
-    ...guideFigures("bold"),
-    minWidth: 110,
-  },
-  bannerText: { flex: 1 },
-  bannerName: { color: LIVE.textPrimary, fontSize: 32 },
   testLabel: {
     position: "absolute",
     right: 24,
@@ -3950,3 +3925,43 @@ const styles = StyleSheet.create({
     fontSize: 20,
   },
 });
+
+// The message card and the number entry, over the picture: Fire's dp, scaled to the screen (the TV's window is 960 wide), always Dark.
+// Fire has no number keys; the entry wears its flip bar (`ChannelBanner`): 58 dp high, the number 20 sp, the name 15 sp.
+const overlayStylesFor = (_: unknown, dp: (n: number) => number) => {
+  const surface = chromeSurface((px) => dp(px / 2));
+  return StyleSheet.create({
+    card: {
+      ...surface,
+      paddingVertical: dp(14),
+      paddingHorizontal: dp(20),
+      maxWidth: dp(450),
+    },
+    cardText: {
+      color: LIVE.textPrimary,
+      fontSize: dp(16),
+      textAlign: "center",
+    },
+    entry: {
+      ...surface,
+      position: "absolute",
+      flexDirection: "row",
+      alignItems: "center",
+      minHeight: dp(58),
+      paddingHorizontal: dp(16),
+    },
+    entryNumber: {
+      color: LIVE.textPrimary,
+      fontSize: dp(20),
+      ...guideFigures("600"),
+      minWidth: dp(40),
+      marginRight: dp(12),
+    },
+    entryName: {
+      flex: 1,
+      color: LIVE.textPrimary,
+      fontSize: dp(15),
+      ...guideText("600"),
+    },
+  });
+};
