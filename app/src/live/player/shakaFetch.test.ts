@@ -417,6 +417,22 @@ describe("makeShakaFetch", () => {
   });
 });
 
+describe("a playlist's answer", () => {
+  it("is handed to Shaka a turn after the check, so queued work runs between the two", async () => {
+    const list = "#EXTM3U\n#EXTINF:4,\na.mp4\n#EXT-X-ENDLIST";
+    const order: string[] = [];
+    const h = harness(URI, () => {
+      setTimeout(() => order.push("key"), 0);
+      return Promise.resolve(
+        okResponse(new TextEncoder().encode(list).buffer as ArrayBuffer),
+      );
+    });
+    await h.plugin(URI, REQUEST, MANIFEST_REQUEST).promise;
+    order.push("parse");
+    expect(order).toEqual(["key", "parse"]);
+  });
+});
+
 describe("the playlist limits", () => {
   const bytes = (text: string): ArrayBuffer =>
     new TextEncoder().encode(text).buffer as ArrayBuffer;
