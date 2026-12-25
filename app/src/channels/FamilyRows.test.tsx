@@ -3,8 +3,10 @@
 // The builder's Family channel and Cap rows.
 
 import React, { useState } from "react";
+import { StyleSheet } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { ChannelDraft, FamilyTier } from "@stationbreak/core";
+import { Text } from "../layout/Text";
 import { SetupButton } from "../setup/SetupFrame";
 import { FamilyRows } from "./FamilyRows";
 
@@ -75,6 +77,11 @@ describe("the family rows", () => {
   it("starts a family channel at Tots, with a rating limit and its band's number", () => {
     open();
     expect(labels()).toEqual(["Family channel: Off"]);
+    // The cap is there to see, dimmed and not a button.
+    const off = tree.root
+      .findAllByType(Text)
+      .find((n) => String(n.props.children).includes("Tots · Kids · Teens"));
+    expect(StyleSheet.flatten(off!.props.style).opacity).toBe(0.5);
     press("Family channel: Off");
     expect(labels()).toEqual(["Family channel: On", "Cap: Tots"]);
     expect(held).toMatchObject({

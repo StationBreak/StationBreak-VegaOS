@@ -75,7 +75,12 @@ export function FamilyRows(props: {
         label={`Family channel: ${draft.tier === null ? "Off" : "On"}`}
         onPress={() => (draft.tier === null ? turn("tots") : onAsk(true))}
       />
-      {draft.tier === null ? null : (
+      {draft.tier === null ? (
+        // There to see, dimmed and no stop of the focus (Fire `CapOff`).
+        <Text style={styles.off}>
+          Cap: {Object.values(TIER_NAMES).join(" · ")}
+        </Text>
+      ) : (
         <SetupButton
           label={`Cap: ${TIER_NAMES[draft.tier]}`}
           onPress={() => turn(NEXT_TIER[draft.tier!])}
@@ -91,4 +96,7 @@ export function FamilyRows(props: {
 }
 
 const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
-  StyleSheet.create({ text: { color: c.textPrimary, fontSize: dp(16) } });
+  StyleSheet.create({
+    text: { color: c.textPrimary, fontSize: dp(16) },
+    off: { color: c.textSecondary, fontSize: dp(16), opacity: 0.5 },
+  });
