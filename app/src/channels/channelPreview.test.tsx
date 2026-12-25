@@ -3,7 +3,12 @@
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { ChannelDraft, ChannelPreview } from "@stationbreak/core";
-import { previewText, usePreviewLine, type PreviewOf } from "./channelPreview";
+import {
+  footerText,
+  previewText,
+  usePreviewLine,
+  type PreviewOf,
+} from "./channelPreview";
 import type { ChannelLibrary } from "./channelSources";
 
 let mockAnswer: ChannelPreview;
@@ -49,8 +54,33 @@ describe("the words of a preview", () => {
     );
   });
 
-  it("counts what fits when there is nothing to list", () => {
-    expect(previewText(ready([]))).toBe("7 fit so far");
+  it("counts what fits, and how long, when there is nothing to list", () => {
+    expect(previewText(ready([]))).toBe("7 fit, 1 h 40 min of programmes");
+  });
+
+  it("puts the count over what is next under a step", () => {
+    expect(footerText(ready([item({})]), false)).toBe(
+      "7 fit, 1 h 40 min of programmes\nUp next: A film (90 min)",
+    );
+    expect(footerText({ kind: "nothingFits", skipped: [] }, false)).toBe(
+      "0 fit so far\nNothing in your libraries fits this channel yet",
+    );
+    expect(footerText({ kind: "unavailable" }, true)).toBe(
+      "Preview not available right now",
+    );
+  });
+
+  it("names two of the picks a Tots channel leaves out, and no others' picks", () => {
+    const skipped = [
+      { label: "One", reason: "notMadeForKids" as const },
+      { label: "Two", reason: "aboveKidsRating" as const },
+      { label: "Three", reason: "notMadeForKids" as const },
+    ];
+    const none = { kind: "nothingFits" as const, skipped };
+    expect(footerText(none, true)).toContain(
+      "\nSkipped for Tots: One (Not made for kids), Two (Rated above the kids limit) and 1 more",
+    );
+    expect(footerText(none, false)).not.toContain("Skipped");
   });
 });
 
@@ -108,6 +138,27 @@ describe("the sheet's preview line", () => {
     expect(mockAsked).toHaveBeenCalledWith(
       expect.objectContaining({ origin, editing: null }),
     );
+  });
+
+  it("gives a step the footer, with the skipped picks for a Tots channel only", async () => {
+    mockAnswer = {
+      kind: "nothingFits",
+      skipped: [{ label: "One", reason: "notMadeForKids" }],
+    };
+    function Step(props: { tier: ChannelDraft["tier"] }): null {
+      line = usePreviewLine({ ...draft, tier: props.tier }, library, of, true);
+      return null;
+    }
+    act(() => {
+      tree = create(<Step tier="tots" />);
+    });
+    await rest();
+    expect(line).toContain("0 fit so far");
+    expect(line).toContain("Skipped for Tots: One");
+    act(() => tree.update(<Step tier={null} />));
+    await rest();
+    expect(line).toContain("0 fit so far");
+    expect(line).not.toContain("Skipped");
   });
 
   it("asks again for a new source, and not for a new name", async () => {

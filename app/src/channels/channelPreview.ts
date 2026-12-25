@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// What the sheet's channel would air next, or that nothing in the libraries fits it (Fire `PreviewRow`): worked out by
-// the core's `previewSteps` after a quiet 400 ms, paced as background work, as the picture plays beside it.
+// What the builder's channel would air next, or that nothing in the libraries fits it (Fire `PreviewRow` on the sheet,
+// `Footer` on the steps): worked out by the core's `previewSteps` after a quiet 400 ms, paced as background work, as the
+// picture plays beside it.
 
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -13,6 +14,7 @@ import {
   type ChannelPreview,
   type Lineup,
   type PreviewItem,
+  type SkippedPick,
 } from "@stationbreak/core";
 import { pacingNow } from "../data/pacingClock";
 import { BACKGROUND_BUDGET_MS } from "../data/plan";
@@ -30,16 +32,52 @@ const itemText = (item: PreviewItem): string =>
     ? `${item.seriesName} S${item.season}E${item.episode} (${item.minutes} min)`
     : `${item.name ?? "Untitled"} (${item.minutes} min)`;
 
-/** Fire's words for an answer. */
+const NOTHING_FITS = "Nothing in your libraries fits this channel yet";
+// Fire's `SKIPPED_SHOWN`.
+const SKIPPED_SHOWN = 2;
+
+// How many fit, and how long they run once that is known (Fire `barCountText`).
+function countText(count: number, minutes: number): string {
+  if (minutes <= 0) return `${count} fit so far`;
+  const hours = Math.floor(minutes / 60);
+  const rest = `${minutes % 60} min`;
+  return `${count} fit, ${hours > 0 ? `${hours} h ${rest}` : rest} of programmes`;
+}
+
+function skippedText(skipped: readonly SkippedPick[]): string {
+  const picks = skipped.map(
+    (s) =>
+      `${s.label} (${s.reason === "notMadeForKids" ? "Not made for kids" : "Rated above the kids limit"})`,
+  );
+  const more = picks.length - SKIPPED_SHOWN;
+  const shown = picks.slice(0, SKIPPED_SHOWN).join(", ");
+  return `Skipped for Tots: ${more > 0 ? `${shown} and ${more} more` : shown}`;
+}
+
+const nextText = (next: readonly PreviewItem[]) =>
+  `Up next: ${next.slice(0, PREVIEW_ITEMS).map(itemText).join(" · ")}`;
+
+/** Fire's words for an answer on the sheet: what is next, or else the count. */
 export function previewText(preview: ChannelPreview): string {
-  if (preview.kind === "nothingFits")
-    return "Nothing in your libraries fits this channel yet";
+  if (preview.kind === "nothingFits") return NOTHING_FITS;
   if (preview.kind === "unavailable") return "Preview not available right now";
-  if (preview.next.length === 0) return `${preview.itemCount} fit so far`;
-  return `Up next: ${preview.next
-    .slice(0, PREVIEW_ITEMS)
-    .map(itemText)
-    .join(" · ")}`;
+  return preview.next.length === 0
+    ? countText(preview.itemCount, preview.totalRuntimeMinutes)
+    : nextText(preview.next);
+}
+
+/** Fire's words under a step: the count, what is next, and for a Tots channel the picks it leaves out. */
+export function footerText(preview: ChannelPreview, tots: boolean): string {
+  if (preview.kind === "unavailable") return previewText(preview);
+  const lines =
+    preview.kind === "nothingFits"
+      ? [countText(0, 0), NOTHING_FITS]
+      : [countText(preview.itemCount, preview.totalRuntimeMinutes)];
+  if (preview.kind === "ready" && preview.next.length > 0)
+    lines.push(nextText(preview.next));
+  if (tots && preview.skipped.length > 0)
+    lines.push(skippedText(preview.skipped));
+  return lines.join("\n");
 }
 
 // The preview does not depend on the name or the number, so typing one does not start the wait again.
@@ -62,18 +100,20 @@ export interface PreviewOf {
   readonly origin?: ChannelId;
 }
 
-/** The line for `draft`; null when there is no library to preview it from. */
+/** The lines for `draft`, a step's `footer` or the sheet's; null when there is no library to preview it from. */
 export function usePreviewLine(
   draft: ChannelDraft,
   library: ChannelLibrary | undefined,
   of: PreviewOf | undefined,
+  footer = false,
 ): string | null {
   const pool = poolOf(draft);
   // Nothing to draw from airs nothing, without reading the library.
   const bare = draft.sources.length === 0 && draft.kept.length === 0;
-  const [answer, setAnswer] = useState<{ pool: string; text: string } | null>(
-    null,
-  );
+  const [answer, setAnswer] = useState<{
+    pool: string;
+    preview: ChannelPreview;
+  } | null>(null);
   const asked = useMemo(
     () => ({ draft, of }),
     // Only what the pool depends on asks again.
@@ -105,11 +145,11 @@ export function usePreviewLine(
         },
       ).then(
         (preview) => {
-          if (live) setAnswer({ pool, text: previewText(preview) });
+          if (live) setAnswer({ pool, preview });
         },
         (e: unknown) => {
           if (live && !isStepsCancelled(e))
-            setAnswer({ pool, text: previewText({ kind: "unavailable" }) });
+            setAnswer({ pool, preview: { kind: "unavailable" } });
         },
       );
     }, PREVIEW_DEBOUNCE_MS);
@@ -120,5 +160,8 @@ export function usePreviewLine(
   }, [asked, pool, bare, snapshot]);
   if (snapshot === undefined || of === undefined) return null;
   if (bare) return previewText({ kind: "nothingFits", skipped: [] });
-  return answer?.pool === pool ? answer.text : "Counting what fits…";
+  if (answer?.pool !== pool) return "Counting what fits…";
+  return footer
+    ? footerText(answer.preview, draft.tier === "tots")
+    : previewText(answer.preview);
 }
