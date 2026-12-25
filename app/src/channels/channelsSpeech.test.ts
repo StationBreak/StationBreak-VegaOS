@@ -1,4 +1,4 @@
-import { focusSpeech } from "./channelsSpeech";
+import { focusSpeech, panelLabels, panelTitle } from "./channelsSpeech";
 import type { ChannelRow, ChannelsScreen } from "./channelsModel";
 
 const row: ChannelRow = {
@@ -62,6 +62,12 @@ describe("focusSpeech (Fire ChannelsAnnounce)", () => {
     expect(said({ confirmingReset: true, choice: 1 })).toMatch(
       /^Reset channels\? .*\. Cancel$/,
     );
+  });
+
+  it("shares the reset question and its labels with the drawn panel", () => {
+    const asked = screen({ confirmingReset: true });
+    expect(panelTitle(asked)).toMatch(/^Reset channels\? /);
+    expect(panelLabels(asked)).toEqual(["Reset", "Cancel"]);
   });
 
   it("says the number picker's digit", () => {
