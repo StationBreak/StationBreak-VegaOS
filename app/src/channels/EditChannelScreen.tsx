@@ -4,7 +4,7 @@
 // films in a row, Save, Reshuffle and Delete channel. OK turns a value row, round past the last. Back asks before it
 // drops changes, and does nothing while a change is stored; Delete asks first.
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { canReshuffle, type ChannelDraft } from "@stationbreak/core";
 import { Text } from "../layout/Text";
@@ -47,8 +47,8 @@ export function EditChannelScreen(props: {
   const [asking, setAsking] = useState<"delete" | "leave" | null>(null);
   const [picking, setPicking] = useState<Page | null>(null);
   const [askingOff, setAskingOff] = useState(false);
-  // The sheet comes back with the focus on the row that opened the page (Fire).
-  const [from, setFrom] = useState<Page | null>(null);
+  // The sheet comes back with the focus on the row that opened the page or the question (Fire).
+  const [from, setFrom] = useState<Page | "delete" | null>(null);
   const open = (page: Page) => {
     setFrom(page);
     setPicking(page);
@@ -58,19 +58,24 @@ export function EditChannelScreen(props: {
   // What the last change came to says nothing of the draft once it is turned again (Fire clears it).
   const [stale, setStale] = useState<string | null>(null);
   const message = props.message === stale ? null : props.message;
+  // Out of a question with nothing done.
+  const stay = useCallback(() => {
+    if (asking === "delete") setFrom("delete");
+    setAsking(null);
+  }, [asking]);
   useEffect(() => {
     const sub = addBackListener(() => {
       // Back on a question is its way out.
       if (saving) return true;
       if (picking !== null) setPicking(null);
       else if (askingOff) setAskingOff(false);
-      else if (asking !== null) setAsking(null);
+      else if (asking !== null) stay();
       else if (dirty) setAsking("leave");
       else onBack();
       return true;
     });
     return () => sub.remove();
-  }, [onBack, picking, askingOff, asking, dirty, saving]);
+  }, [onBack, picking, askingOff, asking, stay, dirty, saving]);
   const change = (next: Partial<ChannelDraft>) => {
     if (!saving) setStale(props.message);
     setDraft((was) => ({ ...was, ...next }));
@@ -113,7 +118,7 @@ export function EditChannelScreen(props: {
               <SetupButton
                 label={asking === "delete" ? "Cancel" : "Keep editing"}
                 preferred
-                onPress={() => setAsking(null)}
+                onPress={stay}
               />
               <SetupButton
                 label={asking === "delete" ? "Delete" : "Leave"}
@@ -185,6 +190,7 @@ export function EditChannelScreen(props: {
               ) : null}
               <SetupButton
                 label="Delete channel"
+                preferred={from === "delete"}
                 onPress={() => setAsking("delete")}
               />
             </>

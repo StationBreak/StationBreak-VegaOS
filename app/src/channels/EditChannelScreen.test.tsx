@@ -372,4 +372,16 @@ describe("the edit sheet", () => {
     expect(calls.onBack).toHaveBeenCalledTimes(2);
     expect(calls.onSave).not.toHaveBeenCalled();
   });
+
+  it("comes back to Delete channel from its question, by Cancel", () => {
+    open();
+    const preferred = () =>
+      tree!.root
+        .findAllByType(SetupButton)
+        .filter((b) => b.props.preferred)
+        .map((b) => b.props.label);
+    press("Delete channel");
+    press("Cancel");
+    expect(preferred()).toEqual(["Delete channel"]);
+  });
 });

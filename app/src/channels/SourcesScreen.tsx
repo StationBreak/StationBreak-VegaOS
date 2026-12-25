@@ -119,8 +119,8 @@ const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
     // Left of the picture's hole, as the sheet is (Fire `BuilderSteps`).
     page: { flex: 1, width: "50%", rowGap: dp(8) },
     columns: { flex: 1, flexDirection: "row", columnGap: dp(16) },
-    // Fire's 168 dp.
-    tabs: { width: dp(168), flexGrow: 0 },
+    // Wider than Fire's 168 dp: a setup button's padding left "Collections" breaking mid-word.
+    tabs: { width: dp(192), flexGrow: 0 },
     tabList: { rowGap: dp(4) },
     entries: { flex: 1, rowGap: dp(8) },
     text: { color: c.textPrimary, fontSize: dp(16) },

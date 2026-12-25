@@ -52,8 +52,11 @@ export function TickList(props: {
             >
               <View style={styles.line}>
                 <Text style={[styles.text, styles.mark]}>{on ? "✓" : "○"}</Text>
-                <Text style={[styles.text, styles.name]}>{item.text}</Text>
-                {live ? <Text style={styles.marker}>{UPDATES}</Text> : null}
+                {/* The marker is under the name: beside it, the narrow column broke names mid-word. */}
+                <View style={styles.name}>
+                  <Text style={styles.text}>{item.text}</Text>
+                  {live ? <Text style={styles.marker}>{UPDATES}</Text> : null}
+                </View>
               </View>
             </SetupRow>
           );
@@ -67,7 +70,7 @@ const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
     list: { flex: 1 },
     text: { color: c.textPrimary, fontSize: dp(16) },
-    // `SetupRow` is itself a row: without the flex the name would shrink and the marker would not reach the edge.
+    // `SetupRow` is itself a row: without the flex the name would shrink to nothing.
     line: { flex: 1, flexDirection: "row", columnGap: dp(8) },
     mark: { width: dp(20) },
     name: { flex: 1 },
