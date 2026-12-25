@@ -2295,7 +2295,9 @@ describe("App launch", () => {
             await ticked();
             expect(without.mock.calls[0][1]).toEqual(new Set([LIST_A]));
             await act(async () => mockPanel.props.onDone());
-            expect(mockLive.props?.run?.days).toBe(repaired);
+            const days = () =>
+              (mockLive.props?.run as { days?: unknown } | undefined)?.days;
+            expect(days()).toBe(repaired);
             await act(async () =>
               mockLoads[1].settle(
                 fails
@@ -2307,9 +2309,7 @@ describe("App launch", () => {
               ),
             );
             expect(mockLive.props?.run?.nowMs).toBe(fails ? 0n : 5n);
-            expect(mockLive.props?.run?.days).toBe(
-              fails ? undefined : repaired,
-            );
+            expect(days()).toBe(fails ? undefined : repaired);
             act(() => tree.unmount());
             jest.restoreAllMocks();
           },
