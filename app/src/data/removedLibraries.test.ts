@@ -68,6 +68,28 @@ describe("a removed library's programmes", () => {
     expect(decodeRepairs(null, "server", "user")).toBeNull();
   });
 
+  it("is not read from a damaged store, and a day with a gap is left as built", async () => {
+    const { record: written } = await record();
+    const text = (change: object) =>
+      encodeRepairs({ ...written, ...change } as never);
+    for (const damaged of [
+      text({ days: [{}] }),
+      text({ days: [{ ...written.days[0], blocks: "none" }] }),
+      text({ days: [{ ...written.days[0], blocks: [null] }] }),
+      JSON.stringify({ server: "server", user: "user", days: [], info: 1 }),
+    ]) {
+      expect(decodeRepairs(damaged, "server", "user")).toBeNull();
+    }
+    const gapped = {
+      ...written,
+      days: written.days.map((d) => ({
+        ...d,
+        blocks: [d.blocks[0]!, d.blocks[d.blocks.length - 1]!],
+      })),
+    };
+    expect(() => repairedRun(run, gapped, () => {})).not.toThrow();
+  });
+
   it("is laid over the days built afterwards, and those built from them, for the same day", async () => {
     const { after, record: written } = await record();
     const built = repairedRun(run, written, () => {});

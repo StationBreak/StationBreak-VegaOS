@@ -103,11 +103,16 @@ export function repairedRun(
     ) {
       return day;
     }
-    return {
-      ...day,
-      hidden: null,
-      day: composedDay(n, startMs, endMs, entry.blocks, pool),
-    };
+    try {
+      return {
+        ...day,
+        hidden: null,
+        day: composedDay(n, startMs, endMs, entry.blocks, pool),
+      };
+    } catch {
+      // Blocks that do not join up: a damaged record, not a failed load.
+      return day;
+    }
   };
   const over = <T extends LiveData>(data: T): T => ({
     ...data,
@@ -140,7 +145,24 @@ export function encodeRepairs(record: RepairRecord): string {
   return JSON.stringify(
     { ...record, info: [...record.info] },
     (_key, value: unknown) =>
-      typeof value === "bigint" ? { big: value.toString() } : value,
+      typeof value === "bigint" ? { $bigint: value.toString() } : value,
+  );
+}
+
+// A stored day has the shape `repairedRun` reads.
+function isRepairedChannel(entry: unknown): boolean {
+  const day = entry as Partial<RepairedChannel> | null;
+  return (
+    typeof day?.channel === "string" &&
+    typeof day.source === "string" &&
+    typeof day.n === "bigint" &&
+    Array.isArray(day.blocks) &&
+    day.blocks.every(
+      (block: Partial<ScheduleBlock> | null) =>
+        typeof block?.startMs === "bigint" &&
+        typeof block.endMs === "bigint" &&
+        typeof block.content?.kind === "string",
+    )
   );
 }
 
@@ -153,12 +175,14 @@ export function decodeRepairs(
   if (text === null) return null;
   try {
     const read = JSON.parse(text, (_key, value: unknown) =>
-      typeof value === "object" && value !== null && "big" in value
-        ? BigInt((value as { big: string }).big)
+      typeof value === "object" && value !== null && "$bigint" in value
+        ? BigInt((value as { $bigint: string }).$bigint)
         : value,
     ) as Omit<RepairRecord, "info"> & { info: [string, ProgramInfo][] };
     if (read.server !== server || read.user !== user) return null;
-    if (!Array.isArray(read.days)) return null;
+    if (!Array.isArray(read.days) || !read.days.every(isRepairedChannel)) {
+      return null;
+    }
     return { ...read, info: new Map(read.info) };
   } catch {
     return null;

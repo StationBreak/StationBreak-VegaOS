@@ -2289,6 +2289,7 @@ describe("App launch", () => {
             const without = jest
               .spyOn(removedLibraries, "withoutLibraries")
               .mockImplementation(async (run) => ({ ...run, days: repaired }));
+            await deviceRepairs().write("kept before");
             const kept = jest.spyOn(deviceRepairs(), "write");
             jest.spyOn(removedLibraries, "recordOf").mockReturnValue({
               server: "s",
@@ -2315,11 +2316,21 @@ describe("App launch", () => {
             );
             expect(mockLive.props?.run?.nowMs).toBe(fails ? 0n : 5n);
             // The record is kept, and a failed change puts back what was kept before (nothing).
-            expect(kept).toHaveBeenCalledTimes(fails ? 2 : 1);
+            expect(kept.mock.calls.slice(1)).toEqual(
+              fails ? [["kept before"]] : [],
+            );
             act(() => tree.unmount());
             jest.restoreAllMocks();
           },
         );
+
+        it("adding a library drops the kept repair", async () => {
+          await deviceRepairs().write("kept before");
+          const tree = await asked();
+          await ticked();
+          expect(await deviceRepairs().read()).toBeNull();
+          act(() => tree.unmount());
+        });
 
         it("a build that fails stores the previous choice again, says so, and live TV is as it was", async () => {
           const tree = await asked();
