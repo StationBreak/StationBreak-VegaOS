@@ -4,6 +4,7 @@
 // them, and the family rows. OK turns each value, round past the last.
 
 import React from "react";
+import { StyleSheet } from "react-native";
 import {
   DEFAULT_FILM_CAP,
   DEFAULT_SERIES_CAP,
@@ -13,7 +14,10 @@ import {
   type ChannelDraft,
   type PlayOrder,
 } from "@stationbreak/core";
+import { Text } from "../layout/Text";
 import { SetupButton } from "../setup/SetupFrame";
+import type { GuideColors } from "../layout/guideTheme";
+import { useScaledStyles } from "../layout/useScaledStyles";
 import { ORDER_NAMES } from "./channelSheetText";
 import { FamilyRows, type NumbersOf } from "./FamilyRows";
 
@@ -39,6 +43,20 @@ function capsTurned(
     : { ...both, [knob]: (both[knob] % 10) + 1 };
 }
 
+// Fire's `orderHint`: what each order does, under its row.
+const ORDER_HINTS: Record<PlayOrder, string> = {
+  shuffle:
+    "Random order. No show plays more episodes in a row than its limit while others wait.",
+  rotation: "Shows and collections take turns, each keeping its place.",
+  inOrder: "One show start to finish, then the next, oldest first.",
+};
+
+// Fire says nothing of a kept order, which is no choice of the builder's.
+const orderHint = (draft: ChannelDraft): string | undefined =>
+  draft.order === null && draft.kept.some((item) => item.kind === "order")
+    ? undefined
+    : ORDER_HINTS[draft.order ?? "shuffle"];
+
 const orderName = (draft: ChannelDraft): string => {
   if (draft.order !== null) return ORDER_NAMES[draft.order];
   const kept = draft.kept.find((item) => item.kind === "order");
@@ -56,16 +74,20 @@ export function PlayRows(props: {
   readonly onAsk: (asking: boolean) => void;
 }): React.JSX.Element {
   const { draft, onChange } = props;
+  const styles = useScaledStyles(stylesFor);
+  const hint = orderHint(draft);
   return (
     <>
       <SetupButton
         label={`Play order: ${orderName(draft)}`}
         preferred={props.preferred}
+        hint={hint}
         onPress={() =>
           // A kept order turns from Shuffle, as Fire's.
           onChange({ order: NEXT_ORDER[draft.order ?? "shuffle"] })
         }
       />
+      {hint === undefined ? null : <Text style={styles.hint}>{hint}</Text>}
       {showsCaps(draft) ? (
         <>
           <SetupButton
@@ -88,3 +110,6 @@ export function PlayRows(props: {
     </>
   );
 }
+
+const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
+  StyleSheet.create({ hint: { color: c.textSecondary, fontSize: dp(14) } });

@@ -384,4 +384,19 @@ describe("the edit sheet", () => {
     press("Cancel");
     expect(preferred()).toEqual(["Delete channel"]);
   });
+
+  it("says under the order row what the order does, and nothing for a kept one", () => {
+    open();
+    const said = () => JSON.stringify(tree!.toJSON());
+    expect(said()).toContain("No show plays more episodes in a row");
+    press("Play order: Shuffle");
+    expect(said()).toContain("take turns, each keeping its place");
+    act(() => tree!.unmount());
+    open({
+      ...DRAFT,
+      order: null,
+      kept: [{ kind: "order", mode: "curated" }],
+    });
+    expect(said()).not.toContain("No show plays");
+  });
 });
