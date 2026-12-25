@@ -147,6 +147,7 @@ describe("MUST 2: only the lock's store names its keys, and nothing can wipe the
       // The stored lineup's own keys (#463): the file's, its aside slots and its upgrade copies, each built from `stationbreak.lineup.v1.`.
       "app/src/lineup/lineupFileStore.ts: key",
       // The kept library snapshot's one key (#463 step 3).
+      "app/src/lineup/repairKeeper.ts: KEY",
       "app/src/lineup/snapshotKeeper.ts: KEY",
     ]);
   });

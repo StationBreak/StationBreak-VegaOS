@@ -84,12 +84,18 @@ import { readForPlan } from "./channels/choicesWriter";
 import {
   deviceLineups,
   deviceDays,
+  deviceRepairs,
   deviceSnapshots,
   forgetViewerState,
 } from "./lineup/deviceLineups";
 import { planChoices } from "./channels/planRead";
 import { hasDeviceStore } from "./storage/deviceStore";
-import { keepingDays, withoutLibraries } from "./data/removedLibraries";
+import {
+  decodeRepairs,
+  encodeRepairs,
+  recordOf,
+  withoutLibraries,
+} from "./data/removedLibraries";
 import { nothingBuilt } from "./data/lineupSource";
 import { plannerId } from "./data/snapshotBuilder";
 import { trace } from "./debugTrace";
@@ -621,6 +627,7 @@ const AppScreens = ({
       deviceDays() ?? undefined,
       collections,
       (server, user) => CHOICES_STORE.forget(server, user),
+      deviceRepairs(),
     );
   // The Settings sheet's Libraries and Update library rows: read the stored choice, once at a time, and go on with it only if the live screen of
   // `run` is still the screen (signed out, or somewhere else, or another lineup, while it was read: nothing to do).
@@ -708,14 +715,16 @@ const AppScreens = ({
         RESTORE_SAVE_WAIT_MS,
         false,
       );
-    // The lineup as it played before this change, when its days were repaired for a removed library.
+    // The lineup as it played and the repairs as kept before this change, for a change that is undone.
     let unrepaired: LineupResult | null = null;
+    let keptRepairs: string | null | undefined;
     const revert = async () => {
       if (previous === null || !held()) return;
       // Not put back: the new choice stays stored.
       if (!(await keep(previous))) return;
       if (behind.current !== null)
         behind.current.librariesChanged = librariesChanged;
+      if (keptRepairs !== undefined) await deviceRepairs().write(keptRepairs);
       if (unrepaired !== null) adopt(unrepaired);
     };
     if (!held()) return "Failed";
@@ -728,11 +737,11 @@ const AppScreens = ({
     const now = screenNow.current;
     const playing =
       now.kind === "channels" ? (rebuilt.current ?? now.run) : null;
-    let repaired: LineupResult | null = null;
-    if (
-      playing !== null &&
-      (previous === null || [...ticked].every((id) => previous.has(id)))
-    ) {
+    const before = await deviceRepairs().read();
+    keptRepairs = before;
+    if (previous !== null && ![...ticked].every((id) => previous.has(id))) {
+      await deviceRepairs().write(null);
+    } else if (playing !== null) {
       const without = await withoutLibraries(
         playing,
         ticked,
@@ -741,7 +750,17 @@ const AppScreens = ({
       if (!held()) return "Failed";
       if (without !== playing) {
         unrepaired = playing;
-        repaired = without;
+        const account = {
+          server: session.server.id.value,
+          user: session.userId.value,
+        };
+        const record = recordOf(
+          account,
+          playing,
+          without,
+          decodeRepairs(before, account.server, account.user),
+        );
+        await deviceRepairs().write(encodeRepairs(record));
         adopt(without);
       }
     }
@@ -763,11 +782,7 @@ const AppScreens = ({
         await revert();
         return "NotListed";
       }
-      adopt(
-        repaired === null
-          ? result.value
-          : keepingDays(result.value, repaired.days),
-      );
+      adopt(result.value);
       // The library kept for the next start is written once the lineup is in use.
       setTimeout(() => {
         if (held()) source.afterShown?.(held).catch(() => undefined);

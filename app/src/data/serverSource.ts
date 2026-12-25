@@ -25,6 +25,7 @@ import type { Lineup } from "@stationbreak/core";
 import type { RefreshMeta } from "@stationbreak/core";
 import type { LineupStart } from "../lineup/lineupKeeper";
 import type { SnapshotRead } from "../lineup/snapshotKeeper";
+import type { RepairKeeper } from "../lineup/repairKeeper";
 import type { StoredSnapshot } from "./snapshotFile";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import {
@@ -32,6 +33,7 @@ import {
   type LibrarySelection,
 } from "../libraries/librarySelection";
 import { mapBounded } from "./mapBounded";
+import { decodeRepairs, repairedRun } from "./removedLibraries";
 import { backgroundYield } from "./yieldNow";
 import {
   nextBoundary,
@@ -343,6 +345,8 @@ export class ServerLineupSource implements LineupSource {
       server: string,
       user: string,
     ) => Promise<unknown>,
+    /** The days repaired for removed libraries (data/removedLibraries.ts), laid over what a load builds. */
+    private readonly repairs?: Pick<RepairKeeper, "read" | "write">,
   ) {
     this.session = session;
   }
@@ -681,11 +685,14 @@ export class ServerLineupSource implements LineupSource {
       ? { server: serverId, user: userId, built, days: dayContext }
       : null;
     return ok(
-      resultOf(planned, built, args.nowMs, t1 - t0, {
-        libraries: chosen.length,
-        listedLibraries: libraries.value.length,
-        selectionEmpty,
-      }),
+      await this.repaired(
+        resultOf(planned, built, args.nowMs, t1 - t0, {
+          libraries: chosen.length,
+          listedLibraries: libraries.value.length,
+          selectionEmpty,
+        }),
+        session,
+      ),
     );
   }
 
@@ -852,11 +859,28 @@ export class ServerLineupSource implements LineupSource {
     );
     if (!live()) return null;
     trace("launch:stored", "used");
-    return resultOf(result, built, args.nowMs, 0, {
-      libraries: kept.libraries.length,
-      listedLibraries: kept.libraries.length,
-      selectionEmpty: false,
-    });
+    return this.repaired(
+      resultOf(result, built, args.nowMs, 0, {
+        libraries: kept.libraries.length,
+        listedLibraries: kept.libraries.length,
+        selectionEmpty: false,
+      }),
+      session,
+    );
+  }
+
+  private async repaired(
+    run: LineupResult,
+    session: Session,
+  ): Promise<LineupResult> {
+    const record = decodeRepairs(
+      (await this.repairs?.read()) ?? null,
+      session.server.id.value,
+      session.userId.value,
+    );
+    return record === null
+      ? run
+      : repairedRun(run, record, () => void this.repairs?.write(null));
   }
 
   // Keeps the fetched library; a refusal or a fault is a snapshot not kept, never a failed load.

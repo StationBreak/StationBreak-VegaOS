@@ -21,6 +21,7 @@ import { FIT_CASES, flatStyle, marginsAt, TEST_WINDOW } from "./layout/testing";
 import { SessionHolder } from "./session/sessionHolder";
 import { LOAD_WATCHDOG_MS, REFRESH_DELAY_MS } from "./App";
 import * as removedLibraries from "./data/removedLibraries";
+import { deviceRepairs } from "./lineup/deviceLineups";
 import { MAX_LOAD_MS } from "./data/serverSource";
 import { RESTORE_DEADLINE_MS } from "./session/sessionService";
 import { StationCard } from "./live/StationCard";
@@ -2278,7 +2279,7 @@ describe("App launch", () => {
         });
 
         it.each([false, true])(
-          "an unticked library is off the air before the build ends; the build keeps the repaired days, or failing undoes it (fails: %s)",
+          "an unticked library is off the air before the build ends; the repair is kept for the build, or failing undoes it (fails: %s)",
           async (fails) => {
             mockSelection.load.mockResolvedValue({
               kind: "chosen",
@@ -2288,9 +2289,13 @@ describe("App launch", () => {
             const without = jest
               .spyOn(removedLibraries, "withoutLibraries")
               .mockImplementation(async (run) => ({ ...run, days: repaired }));
-            jest
-              .spyOn(removedLibraries, "keepingDays")
-              .mockImplementation((run, days) => ({ ...run, days }));
+            const kept = jest.spyOn(deviceRepairs(), "write");
+            jest.spyOn(removedLibraries, "recordOf").mockReturnValue({
+              server: "s",
+              user: "u",
+              days: [],
+              info: new Map(),
+            });
             const tree = await asked();
             await ticked();
             expect(without.mock.calls[0][1]).toEqual(new Set([LIST_A]));
@@ -2309,7 +2314,8 @@ describe("App launch", () => {
               ),
             );
             expect(mockLive.props?.run?.nowMs).toBe(fails ? 0n : 5n);
-            expect(days()).toBe(fails ? undefined : repaired);
+            // The record is kept, and a failed change puts back what was kept before (nothing).
+            expect(kept).toHaveBeenCalledTimes(fails ? 2 : 1);
             act(() => tree.unmount());
             jest.restoreAllMocks();
           },

@@ -99,6 +99,7 @@ export type { ChannelDay } from "./engine/lineup/channelDays";
 export { ChannelFloors } from "./engine/lineup/channelFloors";
 export { lineupDayInputs } from "./engine/lineup/dayInputs";
 export { repairedDay } from "./engine/lineup/repairedDay";
+export { composedDay } from "./scheduler/dayTail";
 export { isKidChannel } from "./engine/lineup/kidStatus";
 export { isViewerMade, isViewerCustom, canHoldAddedMark, channelNumber, createLineup } from "./engine/lineup/lineup";
 export type { Lineup, LineupChannel, ShelfReason } from "./engine/lineup/lineup";
