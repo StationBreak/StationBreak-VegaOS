@@ -38,6 +38,7 @@ describe("the Settings sheet", () => {
       { flag: "Playback", rows: ["channelChange"] },
       { flag: "Library", rows: ["libraries", "update"] },
       { flag: "Account", rows: ["signOut"] },
+      { flag: "Help", rows: ["userGuide"] },
     ]);
     expect(SETTINGS_LABELS.appearance).toBe("Appearance");
     expect(SETTINGS_LABELS.screenFit).toBe("Screen fit");
@@ -55,6 +56,7 @@ describe("the Settings sheet", () => {
       libraries: "link",
       update: "action",
       signOut: "action",
+      userGuide: "link",
     });
   });
 
@@ -63,12 +65,14 @@ describe("the Settings sheet", () => {
       { flag: "Picture", rows: ["appearance", "screenFit"] },
       { flag: "Playback", rows: ["channelChange"] },
       { flag: "Account", rows: ["signOut"] },
+      { flag: "Help", rows: ["userGuide"] },
     ]);
     expect(rowsOf(groupsFor({ libraries: false }))).toEqual([
       "appearance",
       "screenFit",
       "channelChange",
       "signOut",
+      "userGuide",
     ]);
   });
 
@@ -91,10 +95,13 @@ describe("the Settings sheet", () => {
     expect(pressSheet(update, "select", rows).effect).toBe("update");
     const second = pressSheet(update, "down", rows).state;
     expect(second.row).toBe("signOut");
-    expect(pressSheet(second, "down", rows)).toEqual({
-      state: second,
+    const guide = pressSheet(second, "down", rows).state;
+    expect(guide.row).toBe("userGuide");
+    expect(pressSheet(guide, "down", rows)).toEqual({
+      state: guide,
       effect: null,
     });
+    expect(pressSheet(guide, "select", rows).effect).toBe("userGuide");
     expect(pressSheet(second, "select", rows)).toEqual({
       state: second,
       effect: "signOut",
@@ -132,10 +139,18 @@ describe("the Family Mode rows", () => {
       "Playback",
       "Library",
       "Account",
+      "Help",
     ]);
     expect(
       groupsFor({ libraries: true, family: view() }).map((g) => g.flag),
-    ).toEqual(["Picture", "Playback", "Family Mode", "Library", "Account"]);
+    ).toEqual([
+      "Picture",
+      "Playback",
+      "Family Mode",
+      "Library",
+      "Account",
+      "Help",
+    ]);
   });
 
   it("show Change PIN only with a PIN set and Family Mode off, and the cap stays while it is off", () => {

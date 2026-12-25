@@ -29,7 +29,8 @@ export type SettingsRow =
   | "changePin"
   | "libraries"
   | "update"
-  | "signOut";
+  | "signOut"
+  | "userGuide";
 
 /**
  * How a row behaves (Fire `SettingsRow` kinds): a Link opens another screen (drawn with a chevron), an Action does something, a Choice
@@ -48,6 +49,7 @@ export const SETTINGS_KINDS: Readonly<
   libraries: "link",
   update: "action",
   signOut: "action",
+  userGuide: "link",
 };
 
 export interface SettingsGroup {
@@ -87,6 +89,7 @@ export function groupsFor(options: SheetOptions): readonly SettingsGroup[] {
     rows: ["appearance", "screenFit"],
   };
   // Fire `guide_settings_group_playback`; its other row, volume levelling, is not ported.
+  const help: SettingsGroup = { flag: "Help", rows: ["userGuide"] };
   const playback: SettingsGroup = { flag: "Playback", rows: ["channelChange"] };
   // Fire `guide_settings_group_kids`, now "Family Mode": the mode, its cap, and Change PIN only with a PIN set and the mode off. Fire's
   // hours of operation row (Pro) is not here.
@@ -110,8 +113,9 @@ export function groupsFor(options: SheetOptions): readonly SettingsGroup[] {
         ...familyGroup,
         { flag: "Library", rows: ["libraries", "update"] },
         account,
+        help,
       ]
-    : [picture, playback, ...familyGroup, account];
+    : [picture, playback, ...familyGroup, account, help];
 }
 
 export function rowsOf(groups: readonly SettingsGroup[]): SettingsRow[] {
@@ -133,6 +137,7 @@ export const SETTINGS_LABELS: Readonly<Record<SettingsRow, string>> = {
   // Fire `guide_settings_sync_now`.
   update: "Update library",
   signOut: "Sign out",
+  userGuide: "User guide",
 };
 
 export type SheetKey = "up" | "down" | "select" | "back";
@@ -291,6 +296,7 @@ const HELP_PLAIN: Readonly<Partial<Record<SettingsRow, string>>> = {
   update:
     "Looks for new and changed titles. StationBreak also does this on its own.",
   signOut: "Signs this TV out of your server. Your channels are kept.",
+  userGuide: "Shows a QR code for the user guide, to scan with your phone.",
 };
 
 /**
