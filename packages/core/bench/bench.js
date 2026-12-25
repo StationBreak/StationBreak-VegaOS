@@ -10,7 +10,7 @@
 const path = require("node:path");
 const dist = path.join(__dirname, "..", "dist");
 const load = (p) => require(path.join(dist, p));
-const { syntheticSnapshot } = load("testing/syntheticSnapshot");
+const { syntheticSnapshot } = load("synthetic/syntheticSnapshot");
 const { evaluatePool } = load("engine/poolEvaluator");
 const { LineupPlanner } = load("engine/lineup/lineupPlanner");
 const { channelDays, Ceilings, policyRules } = load(
