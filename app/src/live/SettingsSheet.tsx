@@ -4,6 +4,7 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { KeyCap, KeyHintRow } from "../layout/KeyHintRow";
 import { Text } from "../layout/Text";
 import { guideProse, guideText } from "../layout/typography";
+import { oneLine } from "./oneLine";
 import { teletype } from "../stan/stanStyle";
 import { TELETYPE_TRACKING } from "../guide/MetaRow";
 import { traceFields } from "../debugTrace";
@@ -645,7 +646,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     value: {
       flexShrink: 0,
       color: colors.textSecondary,
-      fontSize: s(32),
+      ...oneLine(s(32)),
       ...guideText("500"),
     },
     // Fire `PipSize` 8 dp, `PipGap` 4 dp, `PipStroke` 1.5 dp, `ValueGap` 12 dp (design pixels at density 2).
