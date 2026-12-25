@@ -47,6 +47,20 @@ interface ShakaLike {
   };
 }
 
+interface CueLike {
+  readonly text: {
+    readonly Cue: new (
+      start: number,
+      end: number,
+      payload: string,
+    ) => { line: number | null };
+    readonly SimpleTextDisplayer: new (
+      media: object,
+      label: string,
+    ) => { append(cues: readonly object[]): void };
+  };
+}
+
 describe("the vendored Shaka build", () => {
   it("is the build VENDOR.md records", () => {
     const recorded = /^bundle-sha256: ([0-9a-f]{64})$/m.exec(
@@ -156,6 +170,71 @@ describe("the vendored Shaka build", () => {
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
+  });
+
+  it("keeps one of each cue, without comparing every cue with every other", async () => {
+    const added: { startTime: number; endTime: number; text: string }[] = [];
+    class FakeCue {
+      id = "";
+      constructor(
+        readonly startTime: number,
+        readonly endTime: number,
+        readonly text: string,
+      ) {}
+    }
+    const track = {
+      label: "en",
+      kind: "subtitles",
+      mode: "showing",
+      cues: [] as unknown[],
+      addCue: (cue: FakeCue) => added.push(cue),
+    };
+    await withGlobals({ VTTCue: FakeCue }, (m) => {
+      m.installShakaGlobals();
+      const g = globalThis as unknown as Record<string, unknown>;
+      g.VTTCue = FakeCue;
+      const shaka = jest.requireActual<CueLike>(bundlePath);
+      const displayer = new shaka.text.SimpleTextDisplayer(
+        { textTracks: [track] },
+        "en",
+      );
+      const cue = (at: number, payload: string, line?: number): object => {
+        const made = new shaka.text.Cue(at, at + 1, payload);
+        if (line !== undefined) made.line = line;
+        return made;
+      };
+      // Counted on many different cues: comparing every pair would read `payload` tens of thousands of times.
+      let reads = 0;
+      displayer.append(
+        Array.from({ length: 200 }, (_, at) => {
+          const made = cue(at, "x");
+          Object.defineProperty(made, "payload", {
+            enumerable: true,
+            get: () => {
+              reads++;
+              return `line ${at}`;
+            },
+          });
+          return made;
+        }),
+      );
+      expect(reads).toBeLessThan(2000);
+      added.length = 0;
+      // The repeat of "a" is dropped; the same words at another time or place are not.
+      displayer.append([
+        cue(1, "a"),
+        cue(1, "a"),
+        cue(2, "a"),
+        cue(1, "a", 3),
+        cue(1, "b"),
+      ]);
+    });
+    expect(added.map((c) => `${c.startTime} ${c.text}`).sort()).toEqual([
+      "1 a",
+      "1 a",
+      "1 b",
+      "2 a",
+    ]);
   });
 });
 

@@ -33,17 +33,17 @@ not edit the files here by hand except as listed under "Local changes"; rebuild 
 
 | File | As built | As vendored |
 |---|---|---|
-| `shaka-player.hls.js` (`dist/`, release, HLS only) | `304210c03c3c9f08f958c0b4c3f75abf54c158476e472e4862591a8c2d3524ab` | `a033a01a720557753d63d3993029e5dcb21d93dfcadc05b271cff4a51d2a3adb` |
+| `shaka-player.hls.js` (`dist/`, release, HLS only) | `304210c03c3c9f08f958c0b4c3f75abf54c158476e472e4862591a8c2d3524ab` | `0f6b42c7cb18f08612df7258f5aafd184670aa41c2e4fa6d210ea7918809bc89` |
 | `shaka-player.hls.d.ts` (`dist/`) | `3a923f5ed668dd12a537eb01923c4fe496a05082f63cf58bd27d15d3c5b7240a` | `a3f1aa2cf6fc84c1f3c11798f08c4ded8f52bbdf65f597f4d0604a10904d1802` |
 
-bundle-sha256: a033a01a720557753d63d3993029e5dcb21d93dfcadc05b271cff4a51d2a3adb
+bundle-sha256: 0f6b42c7cb18f08612df7258f5aafd184670aa41c2e4fa6d210ea7918809bc89
 dts-sha256: a3f1aa2cf6fc84c1f3c11798f08c4ded8f52bbdf65f597f4d0604a10904d1802
 
 (The two lines above are read by `src/live/player/shakaBundle.test.ts`: a file that differs fails the tests.)
 
 ## Local changes (exact)
 
-`shaka-player.hls.js`, three replacements, each of a string that occurs exactly once:
+`shaka-player.hls.js`, four replacements, each of a string that occurs exactly once:
 
 1. Shaka's console sinks. The release build wires its always-on `alwaysWarn` / `alwaysError` (and every log level) to
    `console.*`, and some call sites pass whole request objects (URL with token, headers), serialised errors or subtitle
@@ -66,6 +66,21 @@ dts-sha256: a3f1aa2cf6fc84c1f3c11798f08c4ded8f52bbdf65f597f4d0604a10904d1802
 
    ```
    //# sourceMappingURL=shaka-player.hls.map
+   ```
+
+4. `ss`, which drops duplicate cues before they are added to a text track, compared every cue with every one kept so
+   far, on the JavaScript thread: about half a second of a tune on the stick (#485). It now compares a cue only with
+   those of the same payload, which `shaka.text.Cue.equal` requires anyway, so the same cues are kept in the same order.
+   Replaced:
+
+   ```
+   function ss(a){var b=[];a=t(a);for(var c=a.next(),d={};!c.done;d={Re:void 0},c=a.next())d.Re=c.value,b.some(function(e){return function(f){return Pd(e.Re,f)}}(d))||b.push(d.Re);return b}
+   ```
+
+   with:
+
+   ```
+   function ss(a){var b=[],g=new Map;a=t(a);for(var c=a.next();!c.done;c=a.next()){var d=c.value,e=g.get(d.payload);e||g.set(d.payload,e=[]);e.some(function(f){return function(h){return Pd(f,h)}}(d))||(e.push(d),b.push(d))}return b}
    ```
 
 The file then contains no `console` at all. `src/logLines.test.ts` checks that, and `shakaBundle.test.ts` loads the
