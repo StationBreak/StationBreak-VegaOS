@@ -31,6 +31,7 @@ import {
 } from "./bannerLabel";
 import { chromeSurface } from "./chromeSurface";
 import { minutesLeft } from "./bannerText";
+import { oneLine } from "./oneLine";
 
 // The tune banner, as Fire's `CableBanner` (feature/live/.../ui/CableBanner.kt, v1.0.0): a strip along the bottom of the safe area in the
 // guide's colours on Fire's `chromeSurface`, a 2 dp progress line along its top, then one row: the channel's mark and number, the title, and
@@ -172,7 +173,7 @@ export function TuneBanner(props: {
         <Text
           style={{
             marginLeft: s(24),
-            fontSize: s(40),
+            ...oneLine(s(40)),
             ...guideFigures("600"),
             color: colors.textPrimary,
           }}
@@ -184,7 +185,7 @@ export function TuneBanner(props: {
           style={{
             flex: 1,
             marginLeft: s(24),
-            fontSize: s(30),
+            ...oneLine(s(30)),
             ...guideText("600"),
             color: colors.textPrimary,
           }}
@@ -234,7 +235,7 @@ export function TuneBanner(props: {
           <Text
             style={{
               marginLeft: s(20),
-              fontSize: s(26),
+              ...oneLine(s(26)),
               ...guideFigures("500"),
               color: colors.textSecondary,
             }}
@@ -248,7 +249,7 @@ export function TuneBanner(props: {
               style={{
                 marginLeft: s(16),
                 maxWidth: s(280),
-                fontSize: s(26),
+                ...oneLine(s(26)),
                 ...guideText("500"),
                 color: colors.textSecondary,
               }}
@@ -263,7 +264,7 @@ export function TuneBanner(props: {
               <Text
                 numberOfLines={1}
                 style={{
-                  fontSize: s(36),
+                  ...oneLine(s(36)),
                   ...guideText("bold"),
                   color: colors.textPrimary,
                 }}
@@ -279,7 +280,7 @@ export function TuneBanner(props: {
                   <Text
                     numberOfLines={1}
                     style={{
-                      fontSize: s(20),
+                      ...oneLine(s(20)),
                       fontFamily: "SpaceMono-Bold",
                       letterSpacing: s(20) * 0.13,
                       color: colors.focusFill,
@@ -295,7 +296,7 @@ export function TuneBanner(props: {
                     style={[
                       styles.meta,
                       {
-                        fontSize: s(22),
+                        ...oneLine(s(22)),
                         color: colors.textSecondary,
                         flexShrink: 1,
                       },
@@ -310,7 +311,7 @@ export function TuneBanner(props: {
                     numberOfLines={1}
                     style={[
                       styles.meta,
-                      { fontSize: s(22), color: colors.textSecondary },
+                      { ...oneLine(s(22)), color: colors.textSecondary },
                     ]}
                   >
                     {banner.meta}
@@ -375,7 +376,7 @@ export function TuneBanner(props: {
                   style={{
                     flex: 1,
                     textAlign: "right",
-                    fontSize: s(22),
+                    ...oneLine(s(22)),
                     ...guideText("400"),
                     color: colors.textSecondary,
                   }}
@@ -446,7 +447,7 @@ function ActionButton(props: {
     >
       <Text
         numberOfLines={1}
-        style={{ fontSize: s(24), ...guideText("500"), color: ink }}
+        style={{ ...oneLine(s(24)), ...guideText("500"), color: ink }}
       >
         {children}
       </Text>
@@ -455,7 +456,7 @@ function ActionButton(props: {
           numberOfLines={1}
           style={{
             marginLeft: s(12),
-            fontSize: s(24),
+            ...oneLine(s(24)),
             ...guideText("400"),
             color: ink,
           }}
@@ -493,7 +494,7 @@ function NextLine(props: {
 }): React.JSX.Element {
   const { lead, title, tail } = nextParts(props.next);
   const style = {
-    fontSize: props.s(22),
+    ...oneLine(props.s(22)),
     ...guideText("400"),
     color: GUIDE_COLORS.dark.textSecondary,
   };
@@ -525,7 +526,7 @@ function Separator(): React.JSX.Element {
       style={[
         styles.meta,
         {
-          fontSize: Math.round((22 * width) / DESIGN_WIDTH),
+          ...oneLine(Math.round((22 * width) / DESIGN_WIDTH)),
           color: GUIDE_COLORS.dark.textSecondary,
         },
       ]}

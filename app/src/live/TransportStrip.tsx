@@ -9,6 +9,7 @@ import { useSafeInsets } from "../layout/ScreenFitContext";
 import { Text } from "../layout/Text";
 import { guideText } from "../layout/typography";
 import { ProgressSpinner } from "../setup/ProgressSpinner";
+import { oneLine } from "./oneLine";
 
 // The transport strip, as Fire's `TransportStrip` (feature/live/.../ui/TransportStrip.kt, v1.0.0): a chip at the safe area's top left with the
 // words ("Paused", "20 seconds behind") and, while a seek is under way, a turning arc. Its ground is Fire's `chromeSurface`. Sizes are
@@ -52,7 +53,7 @@ export function TransportStrip({
           numberOfLines={1}
           style={{
             color: colors.textPrimary,
-            fontSize: dp(12),
+            ...oneLine(dp(12)),
             ...guideText("500"),
           }}
         >

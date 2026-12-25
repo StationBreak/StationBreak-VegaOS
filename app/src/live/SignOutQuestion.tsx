@@ -10,6 +10,7 @@ import { KeyHintRow } from "../layout/KeyHintRow";
 import { backHint, okHint } from "../layout/keyHints";
 import { Text } from "../layout/Text";
 import { guideProse, guideText } from "../layout/typography";
+import { oneLine } from "./oneLine";
 import { monotonicMs } from "../input/quietGate";
 import { scaleFor } from "../layout/designScale";
 import { leftPanelStyle } from "../layout/fitLayout";
@@ -264,7 +265,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     answers: { marginTop: s(32) },
     answer: {
       color: colors.textPrimary,
-      fontSize: s(32),
+      ...oneLine(s(32)),
       ...guideText("500"),
       paddingVertical: s(14),
       paddingHorizontal: s(20),

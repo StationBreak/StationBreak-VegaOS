@@ -80,6 +80,7 @@ import { useChannelChange } from "../layout/ChannelChangeContext";
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import { useScaledStyles } from "../layout/useScaledStyles";
 import { chromeSurface } from "./chromeSurface";
+import { oneLine } from "./oneLine";
 import { SettingsSheet } from "./SettingsSheet";
 import { KidsPinPad } from "../kids/KidsPinPad";
 import type { LoadDetails } from "../guide/useItemDetails";
@@ -3952,7 +3953,7 @@ const overlayStylesFor = (_: unknown, dp: (n: number) => number) => {
     },
     entryNumber: {
       color: LIVE.textPrimary,
-      fontSize: dp(20),
+      ...oneLine(dp(20)),
       ...guideFigures("600"),
       minWidth: dp(40),
       marginRight: dp(12),
@@ -3960,7 +3961,7 @@ const overlayStylesFor = (_: unknown, dp: (n: number) => number) => {
     entryName: {
       flex: 1,
       color: LIVE.textPrimary,
-      fontSize: dp(15),
+      ...oneLine(dp(15)),
       ...guideText("600"),
     },
   });

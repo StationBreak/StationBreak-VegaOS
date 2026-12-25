@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React from "react";
-import { Dimensions, Text } from "react-native";
+import { Dimensions, StyleSheet, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { markInitialsOf } from "../marks/markInitials";
 import { TuneBanner, type TuneBannerData } from "./TuneBanner";
 
 const card: TuneBannerData = {
@@ -59,5 +60,26 @@ it("draws the mark in Fire's 50 by 28 dp box", () => {
     width: Math.round((100 * width) / 1920),
     height: Math.round((56 * width) / 1920),
   });
+  act(() => r!.unmount());
+});
+
+it("gives every line of the banner Fire's line height, the size of its type", () => {
+  let r: ReactTestRenderer | undefined;
+  act(() => {
+    r = create(
+      <TuneBanner
+        banner={{ ...card, label: "now", title: "A Show", meta: "22 min left" }}
+        nowMs={0}
+      />,
+    );
+  });
+  // The mark's initials are the shared mark's own.
+  const lines = r!.root
+    .findAllByType(Text)
+    .filter((t) => t.props.children !== markInitialsOf(card.name))
+    .map((t) => StyleSheet.flatten(t.props.style))
+    .filter((style) => style.fontSize !== undefined);
+  expect(lines.length).toBeGreaterThan(3);
+  for (const style of lines) expect(style.lineHeight).toBe(style.fontSize);
   act(() => r!.unmount());
 });
