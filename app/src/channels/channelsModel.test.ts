@@ -230,6 +230,7 @@ function rowFor(input: {
     reason: input.reason ?? null,
     shelfReason: input.shelfReason ?? null,
     hasOverride: input.hasOverride ?? false,
+    gettingReady: false,
     markKey: null,
   };
 }
@@ -719,6 +720,24 @@ describe("the number picker", () => {
 
 // --- the list of rows -------------------------------------------------------------------------------------------------
 
+describe("a channel switched on since the screen opened", () => {
+  it("says it is getting ready and offers no Watch (#722)", () => {
+    const lineup = lineupOf([
+      leftoversChannel("leftovers:one", 100),
+      leftoversChannel("leftovers:off", 150, { state: "userHidden" }),
+    ]);
+    const ctx = context(lineup);
+    let screen = openChannels(ctx, []);
+    for (const key of ["down", "OK", "OK"] as const) {
+      screen = channelsKey(screen, key, ctx).screen;
+    }
+    const row = screen.rows.find((r) => r.id === "leftovers:off")!;
+    expect(row).toMatchObject({ group: "on", gettingReady: true });
+    expect(rowStatus(row)).toBe("Getting ready");
+    expect(actionsOf(row)).not.toContain("watch");
+  });
+});
+
 describe("channelsKey in the list", () => {
   function threeRows(): { ctx: ChannelsContext; screen: ChannelsScreen } {
     const lineup = lineupOf([
@@ -891,7 +910,8 @@ describe("the properties sheet (Fire `ChannelPropertiesSheet`)", () => {
     const out = channelsKey(about("leftovers:shelf"), "OK", ctx);
     expect(out.effects.map((effect) => effect.kind)).toEqual(["save"]);
     expect(out.screen.about).toBe("leftovers:shelf");
-    expect(panelChoices(out.screen)[0]).toBe("watch");
+    // No Watch yet: nothing is planned for it (#722).
+    expect(panelChoices(out.screen)[0]).toBe("switchOff");
   });
 
   it("keeps the sheet under the number panel, and Back closes the panel only", () => {

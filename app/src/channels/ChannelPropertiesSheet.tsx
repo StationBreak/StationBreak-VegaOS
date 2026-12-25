@@ -6,7 +6,6 @@ import {
   type ChannelDay,
   type ChannelHoldings,
   type ChannelProperties,
-  type Lineup,
   type LineupChannel,
 } from "@stationbreak/core";
 import React, { useEffect, useRef, useState } from "react";
@@ -196,8 +195,6 @@ function Holds(props: {
 
 export function ChannelPropertiesSheet(props: {
   readonly screen: ChannelsScreen;
-  /** The lineup the screen opened over. It can be newer than the one today's days were planned from, until the replan lands. */
-  readonly planned: Lineup;
   /** Why the last change did nothing or was not saved: the screen's own lines, which the sheet's scrim would hide. */
   readonly notes: readonly (string | null | undefined)[];
   readonly s: (px: number) => number;
@@ -210,7 +207,7 @@ export function ChannelPropertiesSheet(props: {
   /** Filled with what scrolls the blocks between the identity and the actions. */
   readonly scroll: React.MutableRefObject<((down: boolean) => void) | null>;
 }): React.JSX.Element | null {
-  const { screen, planned, notes, s, choiceStyle } = props;
+  const { screen, notes, s, choiceStyle } = props;
   const colors = useGuideColors();
   const insets = useSafeInsets();
   const channel = screen.lineup.channels.find(
@@ -231,10 +228,6 @@ export function ChannelPropertiesSheet(props: {
     view.current?.scrollTo({ y: offset.current, animated: true });
   };
   if (channel === undefined || row === undefined) return null;
-  const wasOn = planned.channels.some(
-    (c) => c.id.value === screen.about && c.state === "on",
-  );
-
   const identity = channelIdentityOf(channel, StarterCatalog);
   // The kind first, then the kids tag (Fire's order here; the guide's channel box has them the other way round).
   const tags =
@@ -366,7 +359,7 @@ export function ChannelPropertiesSheet(props: {
             </>
           )}
           <Text accessibilityLiveRegion="polite" numberOfLines={3} style={body}>
-            {statusLine(row, Number(channel.onSinceMs), !wasOn)}
+            {statusLine(row, Number(channel.onSinceMs), row.gettingReady)}
           </Text>
         </ScrollView>
         <View>
