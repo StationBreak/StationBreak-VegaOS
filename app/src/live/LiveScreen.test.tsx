@@ -1085,6 +1085,11 @@ describe("LiveScreen", () => {
       const card = StyleSheet.flatten(panel.props.style);
       expect(card.paddingHorizontal).toBe(px(40));
       expect(card.maxWidth).toBe(px(900));
+      // Fire's live chrome, always Dark (`chromeSurface`).
+      expect(card.backgroundColor).toBe(
+        withAlpha(GUIDE_COLORS.dark.page, 0.92),
+      );
+      expect(card.borderColor).toBe(GUIDE_COLORS.dark.line);
     });
 
     it("a lock that moves its cap under the channel on refuses it, and one that lets it back tunes it again", async () => {
@@ -4468,7 +4473,6 @@ describe("LiveScreen", () => {
     const dark = GUIDE_COLORS.dark;
     const allowed = new Set<string>([
       ...(Object.values(dark).filter((v) => typeof v === "string") as string[]),
-      withAlpha(dark.card, 0.85),
       // The banner's ground (Fire's `chromeSurface`).
       withAlpha(dark.page, 0.92),
       "#000000",
