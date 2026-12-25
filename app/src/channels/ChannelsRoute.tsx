@@ -353,6 +353,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   const onClose = useCallback(() => {
     wantedCopy.current++;
+    const closing = ++wantedClose.current;
     const id = watchId.current;
     // Back while a reset plans: the replan is already on its way to the live screen.
     if (resetting.current !== null) {
@@ -377,7 +378,6 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       return;
     }
     // A replan a later close superseded is that close's to hand back.
-    const closing = ++wantedClose.current;
     next.then(
       (planned) => {
         if (closing !== wantedClose.current) return;

@@ -63,6 +63,7 @@ let mockList: {
   onCopy: (id: string) => void;
   onEdit: (id: string) => void;
   onNew: () => void;
+  onReset: () => void;
   onClose: () => void;
   onHousehold: (on: boolean) => void;
   onWatch: (id: string) => void;
@@ -461,22 +462,44 @@ describe("ChannelsRoute copying", () => {
     expect(onDone).toHaveBeenCalledWith("planned", 700);
   });
 
-  it("keeps the name step when an earlier Watch's replan lands under it", async () => {
+  // The switch alone, then Watch: the close waits for the replan while the viewer stays on the screen.
+  async function watchStillPlanning(onDone: jest.Mock) {
     let land: (planned: unknown) => void = () => undefined;
     mockReplanned.mockImplementationOnce(
       () => new Promise((resolve) => (land = resolve)),
     );
-    const onDone = jest.fn();
     await openRoute(jest.fn(), onDone, undefined, false);
     await act(async () => {
       mockList!.onHousehold(true);
       mockList!.onWatch(ID.value);
       mockList!.onClose();
     });
-    await act(async () => mockList!.onCopy(ID.value));
-    await settle();
-    await act(async () => land("late"));
-    expect(onDone).not.toHaveBeenCalled();
+    return () => act(async () => land("late"));
+  }
+
+  it.each([
+    ["a copy", () => mockList!.onCopy(ID.value)],
+    ["an edit", () => mockList!.onEdit(ID.value)],
+    ["a new channel", () => mockList!.onNew()],
+  ])(
+    "does not close on an earlier Watch's replan once %s is asked for",
+    async (_name, ask) => {
+      const onDone = jest.fn();
+      const land = await watchStillPlanning(onDone);
+      await act(async () => ask());
+      await settle();
+      await land();
+      expect(onDone).not.toHaveBeenCalled();
+    },
+  );
+
+  it("is not closed again by a replan a later close left behind", async () => {
+    const onDone = jest.fn();
+    const land = await watchStillPlanning(onDone);
+    await act(async () => mockList!.onReset());
+    await act(async () => mockList!.onClose());
+    await land();
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 
   it("does not leave the name step while it saves", async () => {
