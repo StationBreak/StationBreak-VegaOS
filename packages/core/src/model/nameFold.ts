@@ -7,6 +7,7 @@ import { studioKeys2 } from "./studioFold2";
 
 /** The distance from an ASCII capital to its small letter, `'a' - 'A'`. */
 const CASE_GAP = 0x20;
+const LAST_ASCII = 0x7f;
 
 const UPPER_A = 0x41;
 const UPPER_Z = 0x5a;
@@ -36,32 +37,32 @@ function isSurrogate(code: number): boolean {
 }
 
 /**
- * Folds the ASCII capitals `A` to `Z` to `a` to `z`, one UTF-16 code unit at a time, and changes nothing else. The
- * single definition of the fold is docs/rules-format.md, "String matching"; this is its one implementation. It does not
- * use `toLowerCase()`, which would fold `K` (the Kelvin sign) and the Turkish dotted capital I and is locale-sensitive
- * on some platforms. No trimming, no normalisation.
+ * Folds the ASCII capitals `A` to `Z` to `a` to `z` and changes nothing else. The single definition of the fold is
+ * docs/rules-format.md, "String matching"; this is its one implementation. It never calls `toLowerCase()` on a text
+ * with anything past ASCII: that would fold `K` (the Kelvin sign) and the Turkish dotted capital I. No trimming, no
+ * normalisation.
  *
- * Folding by code unit is the same as by code point here: every UTF-16 surrogate unit is outside `A` to `Z`, so a pair
- * passes through whole. A text with no capital is returned as it is (the same string).
+ * Every UTF-16 surrogate unit is outside `A` to `Z`, so a pair passes through whole. A text with no capital is returned
+ * as it is (the same string).
  */
 export function foldNameAscii(text: string): string {
-  let first = -1;
+  let capitals = false;
+  let ascii = true;
   for (let i = 0; i < text.length; i++) {
-    if (isUpperAscii(text.charCodeAt(i))) {
-      first = i;
-      break;
-    }
-  }
-  if (first < 0) return text;
-  const out: string[] = [];
-  for (let i = 0; i < first; i++) out.push(text[i]);
-  for (let i = first; i < text.length; i++) {
     const code = text.charCodeAt(i);
-    out.push(
-      isUpperAscii(code) ? String.fromCharCode(code + CASE_GAP) : text[i],
-    );
+    if (code > LAST_ASCII) ascii = false;
+    else if (isUpperAscii(code)) capitals = true;
   }
-  return out.join("");
+  if (!capitals) return text;
+  // On ASCII alone `toLowerCase()` is exactly this fold, and one native call instead of a string per character: this
+  // runs for every name the engine matches (#464).
+  if (ascii) return text.toLowerCase();
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    out += isUpperAscii(code) ? String.fromCharCode(code + CASE_GAP) : text[i];
+  }
+  return out;
 }
 
 /** [names] folded by [foldNameAscii], in order; the same array instance when no name has a capital. */
