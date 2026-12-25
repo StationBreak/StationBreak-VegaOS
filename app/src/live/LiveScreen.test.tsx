@@ -1323,6 +1323,28 @@ describe("LiveScreen", () => {
       expect(shown()).toContain("Not available in Family Mode.");
     });
 
+    // The lock is asked where a seek would be made in place: a refresh can change what it refuses before the screen hears of it.
+    it.each([
+      ["still allowed", false],
+      ["now refused", true],
+    ])(
+      "a step on a channel %s moves the player in place only when allowed (#733)",
+      async (_name, refused) => {
+        const { run, teenA } = swapRun();
+        await openWatched(teen, run, 70);
+        act(() => controller().deps.onPlaying());
+        controller().seek.mockReturnValue(true);
+        if (refused)
+          (teenA.channel as { numberOverride: number | null }).numberOverride =
+            50;
+        press("rewind");
+        act(() => {
+          jest.advanceTimersByTime(1000);
+        });
+        expect(controller().seek).toHaveBeenCalledTimes(refused ? 0 : 1);
+      },
+    );
+
     describe("the guide and the screens beside it (Fire: Family Mode hides what it refuses, and switches off what could sidestep it)", () => {
       let pressBack: () => boolean = () => false;
       beforeEach(() => {
