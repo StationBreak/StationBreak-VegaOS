@@ -3557,6 +3557,35 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    it("a failed change whose previous choice cannot be stored again leaves the old fetch stopped (#721)", async () => {
+      const tree = await editThenWait();
+      await behind();
+      // The new choice is stored; putting the old one back is refused.
+      mockSelection.save.mockResolvedValueOnce(true);
+      mockSelection.save.mockResolvedValueOnce(false);
+      await changeLibraries();
+      await act(async () => mockLoads[1].settle(fails));
+      expect(mockLoads[0].wanted?.()).toBe(false);
+      await act(async () => mockLoads[0].settle(fails));
+      expect(mockLoads).toHaveLength(2);
+      act(() => tree.unmount());
+    });
+
+    it("a library change before the fetched library is kept stops it being written (#721)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await behind();
+      await fetchSettles(0, FRESH_RUN);
+      await changeLibraries();
+      await act(async () => {
+        jest.advanceTimersByTime(2100);
+      });
+      expect(mockStored.afterShown).not.toHaveBeenCalled();
+      act(() => tree.unmount());
+    });
+
     it("an edit that lands after a failed library change is still shown (#785)", async () => {
       held();
       mockStored.answer = STORED_RUN;
