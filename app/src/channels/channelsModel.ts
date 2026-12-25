@@ -68,6 +68,8 @@ export interface ChannelRow {
   readonly custom: boolean;
   /** The hidden reason code of an "on" row with nothing to air; null otherwise. */
   readonly reason: string | null;
+  /** Switched on since the screen opened, so nothing is planned for it yet (Fire `gettingReady`): no Watch. */
+  readonly gettingReady: boolean;
   readonly shelfReason: ShelfReason | null;
   readonly hasOverride: boolean;
   /** The key of the channel's mark (a starter or leftovers recipe key); null for a custom channel, which shows initials. */
@@ -253,6 +255,7 @@ function rowOf(channel: LineupChannel, ctx: ChannelsContext): ChannelRow {
     starter: channel.source.kind === "starter",
     custom: channel.source.kind === "custom",
     reason: group === "on" ? (ctx.hidden.get(id) ?? null) : null,
+    gettingReady: group === "on" && channelOf(ctx.lineup, id)?.state !== "on",
     shelfReason: group === "off" ? null : channel.shelfReason,
     hasOverride:
       defaultNumber !== null && number !== null && number !== defaultNumber,
@@ -311,12 +314,12 @@ function nameOf(screen: ChannelsScreen, id: string): string {
 
 /**
  * What the actions panel of `row` offers, in order. A channel that is on offers Watch only when it has something to
- * air; the way back to the default number is offered only once the viewer has given one.
+ * air and is not still getting ready; the way back to the default number is offered only once the viewer has given one.
  */
 export function actionsOf(row: ChannelRow, canCopy = false): ChannelAction[] {
   const actions: ChannelAction[] = [];
   if (row.group === "on") {
-    if (row.reason === null) actions.push("watch");
+    if (row.reason === null && !row.gettingReady) actions.push("watch");
     actions.push("switchOff");
   } else {
     actions.push("switchOn");
@@ -422,7 +425,9 @@ export function shelfText(reason: string | null): string {
 
 /** The line under a row's name: why an On row has nothing to air, or why a shelved channel is on the shelf. */
 export function rowStatus(row: ChannelRow): string {
-  if (row.group === "on") return reasonText(row.reason);
+  if (row.group === "on") {
+    return row.gettingReady ? "Getting ready" : reasonText(row.reason);
+  }
   if (row.group === "shelf") return shelfText(row.shelfReason);
   return "";
 }

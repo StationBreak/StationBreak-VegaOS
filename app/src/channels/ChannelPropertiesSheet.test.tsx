@@ -60,6 +60,7 @@ const row = (over: Partial<ChannelRow>): ChannelRow => ({
   starter: false,
   custom: false,
   reason: null,
+  gettingReady: false,
   shelfReason: null,
   hasOverride: false,
   markKey: null,
@@ -126,7 +127,6 @@ describe("ChannelPropertiesSheet", () => {
         withTheme(
           <ChannelPropertiesSheet
             screen={screen}
-            planned={CTX.lineup}
             notes={["A synthetic refusal"]}
             s={(px) => px}
             choiceStyle={() => ({})}
@@ -184,7 +184,6 @@ describe("the sheet on a custom channel", () => {
         withTheme(
           <ChannelPropertiesSheet
             screen={{ ...screen, about: id, lineup: planned }}
-            planned={planned}
             notes={[]}
             s={(px) => px}
             choiceStyle={() => ({})}
@@ -209,17 +208,15 @@ describe("a channel switched on since the screen opened", () => {
   it("is getting ready, with nothing said of today's guide", async () => {
     const screen = openChannels(CTX, []);
     const id = screen.rows[0].id;
-    const planned = {
-      ...CTX.lineup,
-      channels: CTX.lineup.channels.filter((c) => c.id.value !== id),
-    };
+    const rows = screen.rows.map((r) =>
+      r.id === id ? { ...r, gettingReady: true } : r,
+    );
     let tree!: ReturnType<typeof create>;
     await act(async () => {
       tree = create(
         withTheme(
           <ChannelPropertiesSheet
-            screen={{ ...screen, about: id }}
-            planned={planned}
+            screen={{ ...screen, about: id, rows }}
             notes={[]}
             s={(px) => px}
             choiceStyle={() => ({})}
@@ -451,7 +448,6 @@ describe("the sheet opened from the guide", () => {
           withTheme(
             <ChannelPropertiesSheet
               screen={screen}
-              planned={lineup}
               notes={[]}
               s={(px) => px}
               choiceStyle={() => ({})}

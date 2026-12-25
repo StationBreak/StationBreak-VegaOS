@@ -798,7 +798,6 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
       {screen.about !== null && (
         <ChannelPropertiesSheet
           screen={screen}
-          planned={ctx.lineup}
           day={sheetDay}
           describe={props.describe}
           library={props.library}
