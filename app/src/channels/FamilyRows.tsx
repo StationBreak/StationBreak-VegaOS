@@ -77,7 +77,7 @@ export function FamilyRows(props: {
       />
       {draft.tier === null ? (
         // There to see, dimmed and no stop of the focus (Fire `CapOff`).
-        <Text style={styles.off} aria-disabled>
+        <Text style={styles.off}>
           Cap: {Object.values(TIER_NAMES).join(" · ")}
         </Text>
       ) : (
