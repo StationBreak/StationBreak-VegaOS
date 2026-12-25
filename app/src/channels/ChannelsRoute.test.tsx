@@ -17,6 +17,7 @@ let mockScreen: {
   onReset: () => void;
   onHousehold: (on: boolean) => void;
   choosing?: boolean;
+  onChoosingFocus?: (focus: string) => void;
   notice?: string | null;
   readOnly?: string | null;
   about?: string | null;
@@ -435,6 +436,21 @@ describe("ChannelsRoute reset", () => {
     act(() => screen()?.onClose());
     expect(reset.onDone.mock.calls).toEqual([[RUN, null]]);
     expect(mockReplanned).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws the new list where the focus went while it was choosing", async () => {
+    const reset = await resetting(spied().store);
+    act(() => screen()?.onChoosingFocus?.("household"));
+    await act(async () => reset.land());
+    expect(screen()?.focus).toBe("household");
+  });
+
+  it("leaves where the list reopens as it was when the reset is rejected", async () => {
+    const reset = await resetting(spied().store);
+    act(() => screen()?.onChoosingFocus?.("household"));
+    await act(async () => reset.fail());
+    await settle();
+    expect(screen()?.focus).toBeNull();
   });
 
   it("forgets only once the plan is accepted, then keeps the new lineup", async () => {

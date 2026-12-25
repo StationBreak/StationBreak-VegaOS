@@ -44,10 +44,7 @@ import { PictureSurround } from "./PictureSurround";
 import type { GuideColors } from "../layout/guideTheme";
 import { useScaledStyles } from "../layout/useScaledStyles";
 import { ChannelsScreen } from "./ChannelsScreen";
-import {
-  copyRandom,
-  draftCopy,
-} from "./channelCopy";
+import { copyRandom, draftCopy } from "./channelCopy";
 import { failedText, type ChannelsContext, NEW_FOCUS } from "./channelsModel";
 import { bandFullLine, refusalLine } from "./familyText";
 import { numberOfChannel, replanned } from "./replanned";
@@ -299,6 +296,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       });
     }
     resetting.current = done;
+    const from = copiedFrom.current;
+    copiedFrom.current = "reset";
     setChoosing(true);
     onReplanning?.(done);
     done.then(
@@ -313,19 +312,24 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         switched.delete(run);
         latest.current = NO_CHOICES;
         setOpened(NO_CHOICES);
-        copiedFrom.current = "reset";
         setChoosing(false);
         setRedrawn((n) => n + 1);
       },
       (error: unknown) => {
         if (resetting.current !== done || isStepsCancelled(error)) return;
         resetting.current = null;
+        // No new list: a later redraw reopens where it would have before the reset.
+        copiedFrom.current = from;
         setChoosing(false);
         // A failed save has already put its own line up. A reset of the stored lineup rejects when it cannot be stored.
         setFailed((was) => was ?? (run.edit === undefined ? "replan" : "save"));
       },
     );
   }, [run, onReplanning, clearFailed, planAgain]);
+
+  const onChoosingFocus = useCallback((focus: string) => {
+    copiedFrom.current = focus;
+  }, []);
 
   const onHousehold = useCallback(
     (on: boolean) => {
@@ -666,6 +670,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         library={run.library}
         choices={opened}
         choosing={choosing}
+        onChoosingFocus={onChoosingFocus}
         onSave={onSave}
         onReset={onReset}
         onHousehold={onHousehold}

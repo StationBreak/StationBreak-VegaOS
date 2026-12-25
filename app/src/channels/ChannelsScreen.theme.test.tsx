@@ -525,25 +525,34 @@ describe("Reset channels on the real screen", () => {
     press("select");
     expect(choosing()).toBe(1);
     expect(onDone).not.toHaveBeenCalled();
-    // Only Back is taken meanwhile: Select on the Reset row does not ask again.
+    // OK is not taken meanwhile: Select on the Reset row does not ask again. The list still moves.
     press("select");
     expect(
       tree.root.findAll(
         (n) => (n.type as unknown) === "Text" && n.props.children === "Cancel",
       ),
     ).toHaveLength(0);
+    press("up");
     await act(async () => {
       await jest.advanceTimersByTimeAsync(60_000);
     });
     expect(choosing()).toBe(0);
     expect(onDone).not.toHaveBeenCalled();
-    // The list takes keys again, from the Reset row.
-    press("select");
-    expect(
+    // The focus is where it was moved, a row up from Reset: OK there does not ask to reset.
+    const asking = () =>
       tree.root.findAll(
         (n) => (n.type as unknown) === "Text" && n.props.children === "Cancel",
-      ).length,
-    ).toBeGreaterThan(0);
+      ).length;
+    press("select");
+    expect(asking()).toBe(0);
+    // OK is taken again: it opened that row's actions.
+    expect(
+      tree.root.findAll(
+        (n) =>
+          (n.type as unknown) === "Text" &&
+          n.props.children === "About this channel",
+      ),
+    ).not.toHaveLength(0);
     act(() => tree.unmount());
   });
 });

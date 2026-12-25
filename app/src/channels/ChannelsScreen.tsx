@@ -95,8 +95,10 @@ export interface ChannelsScreenProps {
   readonly notice?: string | null;
   /** Why nothing may be changed, said under the title (Fire's read-only lineup); null or omitted when it may. */
   readonly readOnly?: string | null;
-  /** A reset is being planned (Fire `choosing`): the line says so and only Back is taken. */
+  /** A reset is being planned (Fire `choosing`): the line says so; the focus still moves and Back is taken, not OK. */
   readonly choosing?: boolean;
+  /** Where the focus went meanwhile, so the list drawn again on the new plan can start there. */
+  readonly onChoosingFocus?: (focus: string) => void;
   /** A row's actions were opened, which takes the last save warning down (Fire's `select`). */
   readonly onSelectRow?: () => void;
   /** Open on this channel's properties sheet alone, over what is behind (the guide's About). */
@@ -611,7 +613,12 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     onEdit,
     onNew,
   } = props;
-  const { readOnly = null, onSelectRow, choosing = false } = props;
+  const {
+    readOnly = null,
+    onSelectRow,
+    choosing = false,
+    onChoosingFocus,
+  } = props;
   const { width, height } = useWindowDimensions();
   const s = useMemo(() => scaleFor(width), [width]);
   // The title, its note lines and the list keep to the safe area of the viewer's screen fit.
@@ -648,12 +655,13 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const sheetScroll = useRef<((down: boolean) => void) | null>(null);
   const press = useCallback(
     (key: ChannelKey) => {
-      if (choosing && key !== "back") return;
+      if (choosing && key === "OK") return;
       const out = channelsKey(latest.current, key, ctx);
       if (latest.current.panel === null && out.screen.panel?.kind === "actions")
         onSelectRow?.();
       latest.current = out.screen;
       setScreen(out.screen);
+      if (choosing) onChoosingFocus?.(out.screen.focus);
       for (const effect of out.effects) {
         if (effect.kind === "save") onSave(effect.choices, effect.edit);
         else if (effect.kind === "reset") onReset();
@@ -670,6 +678,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     [
       ctx,
       choosing,
+      onChoosingFocus,
       onSave,
       onReset,
       onHousehold,
