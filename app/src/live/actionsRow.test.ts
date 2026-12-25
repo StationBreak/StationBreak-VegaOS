@@ -20,16 +20,16 @@ import {
 } from "./actionsRow";
 import { playing, playingPlain } from "./trackPickerFixtures";
 
-describe("the Select banner's buttons (Fire ActionsRow, without Info)", () => {
-  it("shows Live only while behind and Last only with a previous channel, Live first", () => {
-    expect(actionsOf(false, false)).toEqual([]);
-    expect(actionsOf(false, true)).toEqual(["last"]);
-    expect(actionsOf(true, false)).toEqual(["live"]);
-    expect(actionsOf(true, true)).toEqual(["live", "last"]);
+describe("the Select banner's buttons (Fire ActionsRow)", () => {
+  it("shows Info always, Live only while behind and Last only with a previous channel", () => {
+    expect(actionsOf(false, false)).toEqual(["info"]);
+    expect(actionsOf(false, true)).toEqual(["info", "last"]);
+    expect(actionsOf(true, false)).toEqual(["live", "info"]);
+    expect(actionsOf(true, true)).toEqual(["live", "info", "last"]);
   });
 
   it("uses Fire's words", () => {
-    expect(ACTION_WORDS).toEqual({ live: "Live", last: "Last" });
+    expect(ACTION_WORDS).toEqual({ live: "Live", info: "Info", last: "Last" });
     expect(CHIP_NAMES).toEqual({
       audio: "Audio",
       subtitles: "Subtitles",
@@ -104,15 +104,16 @@ describe("the chips (Fire BannerActions.kt `Chips`)", () => {
     ).toBe("Unknown");
   });
 
-  it("only a chip with a choice takes the focus, after Live and Last", () => {
+  it("only a chip with a choice takes the focus, after Live, Info and Last", () => {
     expect(itemsOf(true, true, rich)).toEqual([
       "live",
+      "info",
       "last",
       "audio",
       "subtitles",
     ]);
-    expect(itemsOf(false, false, plain)).toEqual([]);
-    expect(itemsOf(false, true, null)).toEqual(["last"]);
+    expect(itemsOf(false, false, plain)).toEqual(["info"]);
+    expect(itemsOf(false, true, null)).toEqual(["info", "last"]);
   });
 
   it("Left and Right walk from the buttons across the chips", () => {
@@ -147,17 +148,21 @@ describe("the chips (Fire BannerActions.kt `Chips`)", () => {
     });
     expect(row?.buttons).toEqual([
       { key: "live", focused: false },
+      { key: "info", focused: false },
       { key: "last", focused: false },
     ]);
     expect(row?.chips.map((c) => c.focused)).toEqual([false, true, false]);
-    // Live went while it had the focus: the first remaining item has it.
+    // Live went while it had the focus: Info has it.
     const gone = rowViewOf(false, {
       hasLast: true,
       focus: "live",
       pickers: rich,
       picker: null,
     });
-    expect(gone?.buttons).toEqual([{ key: "last", focused: true }]);
+    expect(gone?.buttons).toEqual([
+      { key: "info", focused: true },
+      { key: "last", focused: false },
+    ]);
   });
 });
 
