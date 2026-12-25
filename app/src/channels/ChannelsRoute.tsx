@@ -144,6 +144,12 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   );
   // Moves on with anything the viewer does, so a copy still being made ready is dropped instead of covering it.
   const wantedCopy = useRef(0);
+  // The close still waiting for its replan: a later close, or a builder opened meanwhile, takes its place.
+  const wantedClose = useRef(0);
+  const supersedeClose = useCallback(() => {
+    wantedClose.current++;
+    watchId.current = null;
+  }, []);
   const saving = useRef(false);
   // A new change, or a row opened, takes the last failure's line down (Fire clears its message then).
   const clearFailed = useCallback(() => {
@@ -350,6 +356,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     const id = watchId.current;
     // Back while a reset plans: the replan is already on its way to the live screen.
     if (resetting.current !== null) {
+      wantedClose.current++;
       resetting.current = null;
       onDone(run, null);
       return;
@@ -360,6 +367,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       setFailed(null);
       return;
     }
+    // From here the screen closes: a replan an earlier close still waits for is no longer to hand back.
+    const closing = ++wantedClose.current;
     if (!changed.current) {
       onDone(run, id === null ? null : numberOfChannel(run, id));
       return;
@@ -372,9 +381,12 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     }
     // A replan a later close superseded is that close's to hand back.
     next.then(
-      (planned) => onDone(planned, numberOfChannel(planned, id)),
+      (planned) => {
+        if (closing !== wantedClose.current) return;
+        onDone(planned, numberOfChannel(planned, id));
+      },
       (error: unknown) => {
-        if (isStepsCancelled(error)) return;
+        if (closing !== wantedClose.current || isStepsCancelled(error)) return;
         // The changes are stored, so "Nothing was changed" would be untrue: close, as Fire does after a change. Fire tunes the
         // channel; the old lineup can only tune one it already has on, else the picture stays as it is.
         if (savedChange.current) {
@@ -398,6 +410,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const onCopy = useCallback(
     (id: string) => {
       clearFailed();
+      supersedeClose();
       copiedFrom.current = id;
       const wanted = wantedCopy.current;
       // Not before every change is in, so the free number is free.
@@ -418,7 +431,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
           if (wanted === wantedCopy.current) setFailed("save");
         });
     },
-    [run, clearFailed],
+    [run, clearFailed, supersedeClose],
   );
 
   // One stored change of the name step, after every earlier one: `done` once it is in, else why not on the step.
@@ -469,6 +482,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const onEdit = useCallback(
     (id: string) => {
       clearFailed();
+      supersedeClose();
       copiedFrom.current = id;
       const wanted = wantedCopy.current;
       // Not before every change is in.
@@ -488,7 +502,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         setEditing({ id: target, draft });
       });
     },
-    [run, clearFailed],
+    [run, clearFailed, supersedeClose],
   );
 
   // A save or a delete of the channel being edited: the list comes back once it is stored.
@@ -509,6 +523,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   const onNew = useCallback(() => {
     clearFailed();
+    supersedeClose();
     // Back returns to New channel (Fire).
     copiedFrom.current = NEW_FOCUS;
     const wanted = wantedCopy.current;
@@ -526,7 +541,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       .catch(() => {
         if (wanted === wantedCopy.current) setFailed("save");
       });
-  }, [run, clearFailed]);
+  }, [run, clearFailed, supersedeClose]);
 
   // Save and watch.
   const storeNew = useCallback(
