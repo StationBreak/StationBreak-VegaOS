@@ -24,6 +24,8 @@ import {
 } from "@amazon-devices/react-native-w3cmedia";
 import { trackPickers, type TrackPickerChoice } from "@stationbreak/core";
 import { Guide } from "../guide/Guide";
+import { MovedNote } from "../guide/MovedNote";
+import { useMovedNote } from "../guide/movedNote";
 import { LiveReporting } from "./report/liveReporting";
 import type { PlaybackReporter } from "./report/playbackReporter";
 import {
@@ -524,6 +526,8 @@ export function LiveScreen(props: LiveScreenProps) {
   const settingsKeys = useRef<((eventType: string) => void) | null>(null);
   // The PIN pad's door for the remote's presses: set while the pad is up.
   const padKeys = useRef<((eventType: string) => void) | null>(null);
+  // The moved-channels note's door.
+  const movedKeys = useRef<((eventType: string) => void) | null>(null);
   // Whether any key from the pad's time is held: with `padKeysDown`, the key traces of exactly those keys stay off after the pad closes, each until it comes up.
   const padTraceHold = useRef(false);
   // The keys that went down while the pad was up and have not come up: their releases (and repeats) are the PIN's too, even after the pad closes.
@@ -540,18 +544,26 @@ export function LiveScreen(props: LiveScreenProps) {
   // Guide key closed the guide and before the effect that ends the hold runs would type a channel number and trace it (`digit:entry`, and
   // `tune:same` with the channel number, so at most one digit of it). The Guide key cannot do this while the sheet is open.
   const keyQuiet = useRef(false);
-  const doorArmed = useRef({ question: true, sheet: true, pad: true });
+  const doorArmed = useRef({
+    question: true,
+    sheet: true,
+    pad: true,
+    moved: true,
+  });
   const overlayUp = useRef(false);
   const pausedKeys = useRef(new Map<string, PictureKey>());
   const armTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
-  const armDoor = useCallback((which: "question" | "sheet" | "pad") => {
-    doorArmed.current[which] = false;
-    const timer = setTimeout(() => {
-      armTimers.current.delete(timer);
-      doorArmed.current[which] = true;
-    }, 0);
-    armTimers.current.add(timer);
-  }, []);
+  const armDoor = useCallback(
+    (which: "question" | "sheet" | "pad" | "moved") => {
+      doorArmed.current[which] = false;
+      const timer = setTimeout(() => {
+        armTimers.current.delete(timer);
+        doorArmed.current[which] = true;
+      }, 0);
+      armTimers.current.add(timer);
+    },
+    [],
+  );
   // The arming timers do not outlive the screen.
   useEffect(() => {
     const timers = armTimers.current;
@@ -2942,6 +2954,8 @@ export function LiveScreen(props: LiveScreenProps) {
             if (doorArmed.current.pad) padKeys.current(event.eventType);
           } else if (settingsKeys.current !== null) {
             if (doorArmed.current.sheet) settingsKeys.current(event.eventType);
+          } else if (movedKeys.current !== null) {
+            if (doorArmed.current.moved) movedKeys.current(event.eventType);
           }
         }
         handleKey(event);
@@ -3544,7 +3558,13 @@ export function LiveScreen(props: LiveScreenProps) {
   useEffect(() => {
     if (!settingsOpen && padRequest !== null) closePad?.();
   }, [settingsOpen, padRequest, closePad]);
-  overlayUp.current = askSignOut || settingsOpen;
+  // The channels moved since the viewer last looked, told once over the guide (never under Family Mode).
+  const movedNote = useMovedNote(run, guideOpen, kidsLockActive(kidsLock));
+  const movedUp = movedNote.moved.length > 0 && channelsSlot == null;
+  useEffect(() => {
+    if (movedUp) armDoor("moved");
+  }, [movedUp, armDoor]);
+  overlayUp.current = askSignOut || settingsOpen || movedUp;
   // A question or the sheet left up when the guide goes away is gone with it.
   useEffect(() => {
     if (!guideOpen) {
@@ -3809,7 +3829,9 @@ export function LiveScreen(props: LiveScreenProps) {
             onMenu={onGuideMenu}
             onAbout={onGuideAbout}
             pictureLead={pictureLead}
-            disabled={askSignOut || settingsOpen || channelsSlot != null}
+            disabled={
+              askSignOut || settingsOpen || movedUp || channelsSlot != null
+            }
           />
           {settingsOpen && (
             <SettingsSheet
@@ -3844,6 +3866,13 @@ export function LiveScreen(props: LiveScreenProps) {
               recover={pinPad.recover}
               onClose={pinPad.onClose}
               keys={padKeys}
+            />
+          )}
+          {movedUp && (
+            <MovedNote
+              moved={movedNote.moved}
+              onDone={movedNote.dismiss}
+              keys={movedKeys}
             />
           )}
           {askSignOut && (

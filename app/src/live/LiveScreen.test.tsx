@@ -288,7 +288,7 @@ const RUN = {
   days: DAYS,
   daysAt: () => DAYS,
   describe: () => null,
-  lineup: { catalogVersion: 12, channels: [] },
+  lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
 } as unknown as LineupResult;
 
 // The controller is mocked, so only that a stream was described (not "none") matters; the tag tells two apart.
@@ -570,7 +570,11 @@ describe("LiveScreen", () => {
         days,
         daysAt: () => days,
         describe: () => null,
-        lineup: { catalogVersion: 12, channels: days.map((d) => d.channel) },
+        lineup: {
+          catalogVersion: 12,
+          channels: days.map((d) => d.channel),
+          movedNotices: [],
+        },
       }) as unknown as LineupResult;
     // "f" plays while it is the only custom channel; five that sort before it then lock it.
     const before = [custom("f", 6, true)];
@@ -611,7 +615,11 @@ describe("LiveScreen", () => {
       days,
       daysAt: () => days,
       describe: () => null,
-      lineup: { catalogVersion: 12, channels: days.map((d) => d.channel) },
+      lineup: {
+        catalogVersion: 12,
+        channels: days.map((d) => d.channel),
+        movedNotices: [],
+      },
     } as unknown as LineupResult;
     let pressBackKey: () => void = () => undefined;
     const back = jest
@@ -671,7 +679,11 @@ describe("LiveScreen", () => {
       days,
       daysAt: () => days,
       describe: () => null,
-      lineup: { catalogVersion: 12, channels: days.map((d) => d.channel) },
+      lineup: {
+        catalogVersion: 12,
+        channels: days.map((d) => d.channel),
+        movedNotices: [],
+      },
     } as unknown as LineupResult;
     const { source, pending } = fakePlayback();
     mount(source, {
@@ -704,7 +716,11 @@ describe("LiveScreen", () => {
         days,
         daysAt: () => days,
         describe: () => null,
-        lineup: { catalogVersion: 12, channels: days.map((d) => d.channel) },
+        lineup: {
+          catalogVersion: 12,
+          channels: days.map((d) => d.channel),
+          movedNotices: [],
+        },
       }) as unknown as LineupResult;
     const shelved = ["b", "c", "d", "e"].map((id, i) =>
       custom(id, i + 3, false),
@@ -751,7 +767,11 @@ describe("LiveScreen", () => {
         days,
         daysAt: () => days,
         describe: () => null,
-        lineup: { catalogVersion: 12, channels: days.map((d) => d.channel) },
+        lineup: {
+          catalogVersion: 12,
+          channels: days.map((d) => d.channel),
+          movedNotices: [],
+        },
       }) as unknown as LineupResult;
     const { source, pending } = fakePlayback();
     const props = {
@@ -803,7 +823,11 @@ describe("LiveScreen", () => {
         days,
         daysAt: () => days,
         describe: () => null,
-        lineup: { catalogVersion: 12, channels: days.map((d) => d.channel) },
+        lineup: {
+          catalogVersion: 12,
+          channels: days.map((d) => d.channel),
+          movedNotices: [],
+        },
       }) as unknown as LineupResult;
     const shelved = () =>
       ["a", "b", "c", "d", "e"].map((id, i) => custom(id, i + 1, false));
@@ -917,7 +941,7 @@ describe("LiveScreen", () => {
         days: kdays,
         daysAt: () => kdays,
         describe: () => null,
-        lineup: { catalogVersion, channels: [] },
+        lineup: { catalogVersion, channels: [], movedNotices: [] },
       }) as unknown as LineupResult;
     const KDAYS = [
       own(40, null),
@@ -1226,7 +1250,7 @@ describe("LiveScreen", () => {
       // The next day is built fresh (a new array), so the days the block's end reads are filtered by the lock as it is now.
       const run = {
         ...KRUN,
-        lineup: { catalogVersion: 12, channels: [] },
+        lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
         daysAt: () => [...KDAYS],
       } as unknown as LineupResult;
       const { source } = await open(m.lock, run);
@@ -1370,7 +1394,7 @@ describe("LiveScreen", () => {
         // The day after is built fresh from the whole lineup, so the lock must filter it too.
         const run = {
           ...KRUN,
-          lineup: { catalogVersion: 12, channels: [] },
+          lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
           daysAt: () => [...KDAYS],
         } as unknown as LineupResult;
         await open(teen, run);
@@ -1394,7 +1418,7 @@ describe("LiveScreen", () => {
       it("the picture moves to the guide's top-right hole while the guide is up", async () => {
         await open(teen, {
           ...KRUN,
-          lineup: { catalogVersion: 12, channels: [] },
+          lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
           daysAt: () => [...KDAYS],
         } as unknown as LineupResult);
         const flat = () =>
@@ -2137,7 +2161,7 @@ describe("LiveScreen", () => {
     );
     const RUN12 = {
       days: TWELVE,
-      lineup: { catalogVersion: 12, channels: [] },
+      lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
       daysAt: () => TWELVE,
       describe: () => null,
     } as unknown as LineupResult;
@@ -2437,7 +2461,7 @@ describe("LiveScreen", () => {
       const days = TWELVE.map((d, i) => (i === 4 ? dayOf(5, FULL) : d));
       const run = {
         days,
-        lineup: { catalogVersion: 12, channels: [] },
+        lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
         daysAt: () => days,
         describe: () => null,
       } as unknown as LineupResult;
@@ -2490,7 +2514,7 @@ describe("LiveScreen", () => {
       const runOf = (daysAt: () => typeof TWELVE) =>
         ({
           days: short,
-          lineup: { catalogVersion: 12, channels: [] },
+          lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
           daysAt,
           describe: () => null,
         }) as unknown as LineupResult;
@@ -2596,7 +2620,7 @@ describe("LiveScreen", () => {
       const days = TWELVE.map((d, i) => (i === 6 ? dayOf(7, FULL) : d));
       const run = {
         days,
-        lineup: { catalogVersion: 12, channels: [] },
+        lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
         daysAt: () => days,
         describe: () => null,
       } as unknown as LineupResult;
@@ -2717,7 +2741,7 @@ describe("LiveScreen", () => {
       const run = {
         days,
         daysAt: () => days,
-        lineup: { catalogVersion: 12, channels: [] },
+        lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
         describe: () => null,
       } as unknown as LineupResult;
       const { source, pending } = fakePlayback();
@@ -2750,7 +2774,7 @@ describe("LiveScreen", () => {
         const run = {
           days,
           daysAt: (at: bigint) => (at >= days[0].day.endMs ? later : days),
-          lineup: { catalogVersion: 12, channels: [] },
+          lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
           describe: () => null,
         } as unknown as LineupResult;
         const played = fakePlayback();
@@ -2944,7 +2968,7 @@ describe("LiveScreen", () => {
       );
       const RUN12 = {
         days: TWELVE,
-        lineup: { catalogVersion: 12, channels: [] },
+        lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
         daysAt: () => TWELVE,
         describe: () => null,
       } as unknown as LineupResult;
@@ -3345,7 +3369,7 @@ describe("LiveScreen", () => {
     const { source, pending } = fakePlayback();
     const empty = {
       days: [],
-      lineup: { catalogVersion: 12, channels: [] },
+      lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
       daysAt: () => [],
       describe: () => null,
     } as unknown as LineupResult;
@@ -3762,7 +3786,7 @@ describe("LiveScreen", () => {
       const days = [dayOf(1, specs)];
       const run = {
         days,
-        lineup: { catalogVersion: 12, channels: [] },
+        lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
         daysAt: () => days,
         describe: () => null,
       } as unknown as LineupResult;
@@ -3802,7 +3826,7 @@ describe("LiveScreen", () => {
         ]),
         dayOf(2, [[0, 24 * 60, "c", 0]]),
       ],
-      lineup: { catalogVersion: 12, channels: [] },
+      lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
       daysAt: undefined as unknown,
       describe: () => null,
     };
@@ -4632,7 +4656,7 @@ describe("LiveScreen", () => {
     const titled = (a: unknown, c: unknown) =>
       ({
         days: DAYS,
-        lineup: { catalogVersion: 12, channels: [] },
+        lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
         daysAt: () => DAYS,
         describe: (id: string) => (id === "a" ? a : id === "c" ? c : null),
       }) as unknown as LineupResult;
@@ -4936,7 +4960,7 @@ describe("LiveScreen", () => {
     it("the slate's card says when the channel returns: its name and the start of the next named programme (Fire offAirSpec)", async () => {
       const named = {
         days: DAYS,
-        lineup: { catalogVersion: 12, channels: [] },
+        lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
         daysAt: () => DAYS,
         describe: () => ({
           title: "Show b",
@@ -5312,7 +5336,7 @@ describe("LiveScreen", () => {
         days,
         daysAt: () => days,
         describe: named,
-        lineup: { catalogVersion: 12, channels: [] },
+        lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
       } as unknown as LineupResult;
       const { source, pending } = fakePlayback();
       mount(source, { run, ...over });
@@ -5521,7 +5545,7 @@ describe("LiveScreen", () => {
           days,
           daysAt: () => fresh,
           describe: named,
-          lineup: { catalogVersion: 12, channels: [] },
+          lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
         }) as unknown as LineupResult;
       const short = (second: string): readonly Spec[] => [
         [0, 60, "a", 0],
@@ -5848,7 +5872,7 @@ describe("LiveScreen", () => {
     ];
     const threeRun = {
       days: three,
-      lineup: { catalogVersion: 12, channels: [] },
+      lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
       daysAt: () => three,
       describe: () => null,
     } as unknown as LineupResult;
@@ -5927,7 +5951,7 @@ describe("LiveScreen", () => {
       mount(source, {
         run: {
           days: [],
-          lineup: { catalogVersion: 12, channels: [] },
+          lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
           daysAt: () => [],
           describe: () => null,
         } as unknown as LineupResult,
@@ -6007,7 +6031,7 @@ describe("LiveScreen", () => {
       mount(source, {
         run: {
           days: TWELVE,
-          lineup: { catalogVersion: 12, channels: [] },
+          lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
           daysAt: () => TWELVE,
           describe: () => null,
         } as unknown as LineupResult,
@@ -6759,7 +6783,7 @@ describe("LiveScreen", () => {
       mount(source, {
         run: {
           days: three,
-          lineup: { catalogVersion: 12, channels: [] },
+          lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
           daysAt: () => three,
           describe: () => null,
         } as unknown as LineupResult,
@@ -6808,7 +6832,7 @@ describe("LiveScreen", () => {
       mount(source, {
         run: {
           days: three,
-          lineup: { catalogVersion: 12, channels: [] },
+          lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
           daysAt: () => three,
           describe: () => null,
         } as unknown as LineupResult,

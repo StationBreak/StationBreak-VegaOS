@@ -101,7 +101,7 @@ jest.mock("../guide/Guide", () => ({
 const DAYS = [dayOf(1, FULL), dayOf(2, [[0, 24 * 60, "c", 0]])];
 const RUN = {
   days: DAYS,
-  lineup: { catalogVersion: 12, channels: [] },
+  lineup: { catalogVersion: 12, channels: [], movedNotices: [] },
   daysAt: () => DAYS,
   describe: () => null,
 } as unknown as LineupResult;
@@ -156,7 +156,7 @@ const settle = () =>
   });
 const shown = () => JSON.stringify(mounted?.toJSON());
 
-async function openGuide(): Promise<void> {
+async function openGuide(over: Partial<LiveScreenProps> = {}): Promise<void> {
   const answers: Array<(t: unknown) => void> = [];
   const source = {
     describe: jest.fn(
@@ -173,6 +173,7 @@ async function openGuide(): Promise<void> {
     playback: source,
     onExit: jest.fn(),
     onSignOut,
+    ...over,
   };
   act(() => {
     mounted = create(<LiveScreen {...props} />);
@@ -251,6 +252,70 @@ describe.each(["first-registered", "last-registered"] as const)(
       remote("select", 1);
       settle();
       expect(shown()).not.toContain("Sign out?");
+    });
+  },
+);
+
+const edit = jest.fn(() =>
+  Promise.resolve({ kind: "saved" as const, lineup: RUN.lineup }),
+);
+/** `RUN` with one channel moved from 47 to 100, under a user of its own (what was told of is remembered per user). */
+function movedRun(userId: string): LineupResult {
+  const id = { idKind: "ChannelId", value: "starter:moved" };
+  return {
+    ...RUN,
+    edit,
+    lineup: {
+      catalogVersion: 12,
+      serverId: "server",
+      userId,
+      channels: [{ id, nameOverride: "Synthetic Hour", source: {} }],
+      movedNotices: [
+        {
+          id,
+          from: 47,
+          to: 100,
+          day: BigInt(Math.floor(DAY_START / 86_400_000)),
+        },
+      ],
+    },
+  } as unknown as LineupResult;
+}
+
+describe.each(["first-registered", "last-registered"] as const)(
+  "the moved-channels note over the guide, listeners called %s first",
+  (which) => {
+    beforeEach(() => {
+      mockOrder = which;
+      edit.mockClear();
+    });
+
+    it("shows when the guide opens; OK closes it, saves that it was told, and does not press on the guide", async () => {
+      await openGuide({ run: movedRun(`ok ${which}`) });
+      settle();
+      expect(shown()).toContain("A channel moved");
+      expect(shown()).toContain("Synthetic Hour");
+      expect(shown()).toContain("47 → 100");
+      expect(mockGuideProps?.disabled).toBe(true);
+      remote("select");
+      settle();
+      expect(shown()).not.toContain("A channel moved");
+      expect(edit).toHaveBeenCalledWith(
+        { kind: "acknowledgeMoved" },
+        expect.any(BigInt),
+      );
+      expect(mockGuideProps?.disabled).toBe(false);
+      expect(shown()).not.toContain("ACCOUNT");
+    });
+
+    it("Back closes only the note", async () => {
+      await openGuide({ run: movedRun(`back ${which}`) });
+      settle();
+      platformBack();
+      settle();
+      expect(shown()).not.toContain("A channel moved");
+      expect(mockGuideProps?.disabled).toBe(false);
+      expect(edit).toHaveBeenCalledTimes(1);
     });
   },
 );
