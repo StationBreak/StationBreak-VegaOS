@@ -257,7 +257,9 @@ function rowOf(channel: LineupChannel, ctx: ChannelsContext): ChannelRow {
     starter: channel.source.kind === "starter",
     custom: channel.source.kind === "custom",
     reason: group === "on" ? (ctx.hidden.get(id) ?? null) : null,
-    gettingReady: group === "on" && channelOf(ctx.planned ?? ctx.lineup, id)?.state !== "on",
+    gettingReady:
+      group === "on" &&
+      channelOf(ctx.planned ?? ctx.lineup, id)?.state !== "on",
     shelfReason: group === "off" ? null : channel.shelfReason,
     hasOverride:
       defaultNumber !== null && number !== null && number !== defaultNumber,
