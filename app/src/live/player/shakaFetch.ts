@@ -397,7 +397,6 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
         // Shaka parses the playlist as soon as it is handed over: a turn in between keeps the check above and that parse
         // from holding the JS thread as one stretch, so keys and timers get in (#485).
         await yieldNow();
-        if (aborted) throw deps.error({ kind: "aborted" });
       }
 
       return {
