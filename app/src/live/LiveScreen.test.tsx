@@ -5474,6 +5474,7 @@ describe("LiveScreen", () => {
       await wait(MIN);
       press("playpause");
       press("select");
+      press("left");
       controller().seek.mockClear();
       press("select");
       expect(controller().seek).toHaveBeenCalledTimes(1);
@@ -5507,6 +5508,7 @@ describe("LiveScreen", () => {
       await wait(MIN);
       press("playpause");
       press("select");
+      press("left");
       press("select");
       expect(pending).toHaveLength(3);
       expect(pending[2].id).toBe(pending[1].id);
@@ -5524,6 +5526,7 @@ describe("LiveScreen", () => {
       press("playpause");
       controller().seek.mockClear();
       press("select");
+      press("left");
       press("playpause");
       // The clock alone moves past the piece, so the row stays up.
       jest.setSystemTime(Date.now() + 25 * MIN);
@@ -9504,70 +9507,124 @@ describe("LiveScreen", () => {
       return { pending };
     };
 
-    it("with nothing to show (live, no previous channel) Select is the plain banner, as before", async () => {
+    it("with nothing else to show (live, no previous channel) Select shows Info alone, focused", async () => {
       await open(false);
       press("select");
       expect(shown()).toContain("Channel 1");
-      expect(buttons()).toEqual([]);
+      expect(buttons()).toEqual([{ word: "Info", focused: true }]);
     });
 
-    it("Info is the plain banner even with buttons to show: the Info overlay is held back", async () => {
+    it("the Info key with no banner up opens the buttons, as Select does (Fire showInfo)", async () => {
       await open(true);
       press("info");
       expect(shown()).toContain("Channel 2");
-      expect(buttons()).toEqual([]);
+      expect(buttons()).toEqual([
+        { word: "Info", focused: true },
+        { word: "Last", focused: false },
+      ]);
     });
 
-    it("shows Last alone when live with a previous channel, focused; Left and Right stay on it", async () => {
+    const panel = () =>
+      mounted!.root.findAll(
+        (n) =>
+          (n.type as unknown) === "View" && n.props.testID === "info-panel",
+      );
+    const back = () =>
+      act(() => {
+        backs[backs.length - 1]();
+      });
+
+    it("Select on Info puts the details in the banner's place until Back, which brings the buttons back", async () => {
       await open(true);
       press("select");
-      expect(buttons()).toEqual([{ word: "Last", focused: true }]);
-      press("left");
+      press("select");
+      expect(panel()).toHaveLength(1);
+      expect(buttons()).toEqual([]);
+      expect(shown()).toContain("Back to close");
+      // No clock on the details, and Select does nothing on them.
+      await wait(3 * ACTIONS_MS);
+      press("select");
+      press("info");
+      expect(panel()).toHaveLength(1);
+      back();
+      expect(panel()).toHaveLength(0);
+      expect(buttons()).toEqual([
+        { word: "Info", focused: true },
+        { word: "Last", focused: false },
+      ]);
+    });
+
+    it("the Info key with the banner up opens the details, and Down with nothing to scroll flips", async () => {
+      await open(false);
+      press("select");
+      press("info");
+      expect(panel()).toHaveLength(1);
+      press("down");
+      expect(panel()).toHaveLength(0);
+    });
+
+    it("the guide takes the details down", async () => {
+      await open(false);
+      press("select");
+      press("select");
+      press("guide");
+      expect(panel()).toHaveLength(0);
+    });
+
+    it("shows Info focused with Last beside it; Right moves to Last", async () => {
+      await open(true);
+      press("select");
+      expect(buttons()).toEqual([
+        { word: "Info", focused: true },
+        { word: "Last", focused: false },
+      ]);
       press("right");
-      expect(buttons()).toEqual([{ word: "Last", focused: true }]);
+      press("right");
+      expect(buttons()[1].focused).toBe(true);
     });
 
     it("Select on Last tunes the channel before this one and ends the buttons", async () => {
       const { pending } = await open(true);
       const before = pending.length;
       press("select");
+      press("right");
       press("select");
       expect(pending.length).toBe(before + 1);
       expect(shown()).not.toContain("Channel actions");
       expect(shown()).toContain("Channel 1");
     });
 
-    it("shows Live first while behind, focused; Right moves to Last, Left back, and neither goes past the ends", async () => {
+    it("shows Live, Info, Last while behind, Info focused; neither end is passed", async () => {
       await open(true, true);
       press("select");
-      expect(buttons()).toEqual([
-        { word: "Live", focused: true },
-        { word: "Last", focused: false },
-      ]);
+      const focused = () => buttons().map((b) => b.focused);
+      expect(buttons().map((b) => b.word)).toEqual(["Live", "Info", "Last"]);
+      expect(focused()).toEqual([false, true, false]);
       press("left");
-      expect(buttons()[0].focused).toBe(true);
+      press("left");
+      expect(focused()).toEqual([true, false, false]);
       press("right");
       press("right");
-      expect(buttons()).toEqual([
-        { word: "Live", focused: false },
-        { word: "Last", focused: true },
-      ]);
-      press("left");
-      expect(buttons()[0].focused).toBe(true);
+      press("right");
+      expect(focused()).toEqual([false, false, true]);
     });
 
     it("Select on Live with a picture that cannot seek tunes the block again, and the viewer is live", async () => {
       const { pending } = await open(false, true);
       const before = pending.length;
       press("select");
-      expect(buttons()).toEqual([{ word: "Live", focused: true }]);
+      press("left");
+      expect(buttons()).toEqual([
+        { word: "Live", focused: true },
+        { word: "Info", focused: false },
+      ]);
       press("select");
       expect(pending.length).toBe(before + 1);
       expect(buttons()).toEqual([]);
       await act(async () => pending[pending.length - 1].answer(TARGET));
       act(() => controller().deps.onPlaying());
       press("select");
-      expect(buttons()).toEqual([]);
+      expect(buttons()).toEqual([{ word: "Info", focused: true }]);
     });
 
     it("Select on Live seeks the playing picture to its live place, with nothing described (#735)", async () => {
@@ -9579,6 +9636,7 @@ describe("LiveScreen", () => {
       const behind = pending[before - 1];
       const askedAt = Date.now();
       press("select");
+      press("left");
       press("select");
       expect(controller().seek).toHaveBeenCalledTimes(1);
       expect(pending).toHaveLength(before);
@@ -9595,6 +9653,7 @@ describe("LiveScreen", () => {
       controller().seek.mockClear();
       controller().seek.mockReturnValue(true);
       press("select");
+      press("left");
       // Past this block's end. The clock alone moves, so the row stays up and no block timer runs.
       jest.setSystemTime(Date.now() + 2 * 60 * 60_000);
       const before = pending.length;
@@ -9610,6 +9669,7 @@ describe("LiveScreen", () => {
       controller().seek.mockReturnValue(true);
       const before = pending.length;
       press("select");
+      press("left");
       // Paused with the row up: Select is still the row's.
       press("playpause");
       expect(controller().resume).not.toHaveBeenCalled();
@@ -9626,6 +9686,7 @@ describe("LiveScreen", () => {
       controller().seek.mockReturnValue(true);
       const before = pending.length;
       press("select");
+      press("left");
       press("select");
       // The seek's timeout runs for 20 s before it says so.
       jest.setSystemTime(Date.now() + 20_000);
@@ -9644,6 +9705,7 @@ describe("LiveScreen", () => {
       controller().seek.mockReturnValue(true);
       const before = pending.length;
       press("select");
+      press("left");
       press("select");
       press("playpause");
       press("playpause");
@@ -9676,7 +9738,7 @@ describe("LiveScreen", () => {
       await wait(ACTIONS_MS - 1000);
       press("right");
       await wait(ACTIONS_MS - 1000);
-      expect(buttons()).toHaveLength(2);
+      expect(buttons()).toHaveLength(3);
       await wait(1001);
       expect(buttons()).toEqual([]);
       expect(shown()).not.toContain("Channel 1");
@@ -9687,7 +9749,7 @@ describe("LiveScreen", () => {
       press("select");
       await wait(ACTIONS_MS - 1000);
       press("up");
-      expect(buttons()).toEqual([{ word: "Last", focused: true }]);
+      expect(buttons().map((b) => b.word)).toEqual(["Info", "Last"]);
     });
 
     it("a tune that lands ends the buttons", async () => {
@@ -9797,6 +9859,7 @@ describe("LiveScreen", () => {
     it("Select shows the chips with what plays, 'Converting for this TV', and the first chip with a choice has the focus", async () => {
       await open();
       press("select");
+      press("right");
       expect(chips()).toEqual([
         { label: "Audio: English 5.1", focused: true },
         { label: "Subtitles: Off", focused: false },
@@ -9811,11 +9874,11 @@ describe("LiveScreen", () => {
       await open();
       press("select");
       press("right");
+      press("right");
       expect(chips().map((c) => c.focused)).toEqual([false, true, false]);
       press("right");
       press("right");
       expect(chips().map((c) => c.focused)).toEqual([false, true, false]);
-      press("left");
       press("left");
       expect(chips().map((c) => c.focused)).toEqual([true, false, false]);
       await wait(ACTIONS_MS - 1000);
@@ -9834,8 +9897,6 @@ describe("LiveScreen", () => {
         ["Subtitles: None", false],
         ["Version: 1080p · HEVC", false],
       ]);
-      press("select");
-      expect(chips()).toHaveLength(3);
       await wait(ACTIONS_MS + 1);
       expect(chips()).toEqual([]);
     });
@@ -9853,6 +9914,7 @@ describe("LiveScreen", () => {
     it("Select on a chip opens its picker on the row that plays, and the banner's clock is suspended while it is up", async () => {
       await open();
       press("select");
+      press("right");
       press("select");
       expect(pickerRows()).toEqual([
         "English · 5.1 · AC3, playing now, brief pause",
@@ -9865,6 +9927,7 @@ describe("LiveScreen", () => {
     it("Up and Down move in the picker and never flip the channel; every other key is the picker's and does nothing", async () => {
       const { pending, tracks } = await open();
       press("select");
+      press("right");
       press("select");
       const before = pending.length;
       const focusAt = () =>
@@ -9909,6 +9972,7 @@ describe("LiveScreen", () => {
     it("Select chooses the row under the D-pad: it is handed to the source, and the screen describes the stream again", async () => {
       const { pending, tracks } = await open("applied");
       press("select");
+      press("right");
       press("select");
       press("down");
       press("select");
@@ -9925,6 +9989,7 @@ describe("LiveScreen", () => {
       act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 0 }));
       act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 1 }));
       // The first press opens the chips, the second the picker; the release of that second press arrives with the picker up.
+      press("right");
       act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 0 }));
       act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 1 }));
       expect(tracks.choose).not.toHaveBeenCalled();
@@ -9939,6 +10004,7 @@ describe("LiveScreen", () => {
     it("the playing row chosen again changes nothing and closes the picker to its chip", async () => {
       const { pending } = await open("unchanged");
       press("select");
+      press("right");
       press("select");
       press("select");
       expect(pickerRows()).toEqual([]);
@@ -9949,6 +10015,7 @@ describe("LiveScreen", () => {
     it("a busy source leaves the picker up; a stale row reads what plays again and closes it", async () => {
       const busy = await open("busy");
       press("select");
+      press("right");
       press("select");
       press("select");
       expect(pickerRows()).toHaveLength(2);
@@ -9957,6 +10024,7 @@ describe("LiveScreen", () => {
       mounted = null;
       const stale = await open("stale");
       press("select");
+      press("right");
       press("select");
       press("select");
       expect(pickerRows()).toEqual([]);
@@ -9967,6 +10035,7 @@ describe("LiveScreen", () => {
     it("Back closes the picker to its chip, then the banner; the next Back is the guide's", async () => {
       await open();
       press("select");
+      press("right");
       press("right");
       press("select");
       expect(pickerRows().length).toBeGreaterThan(0);
@@ -9985,6 +10054,7 @@ describe("LiveScreen", () => {
     it("the Subtitles picker lists Off, the tracks and Server default, with what plays marked", async () => {
       const { tracks } = await open();
       press("select");
+      press("right");
       press("right");
       press("select");
       expect(pickerRows()).toEqual(
@@ -10020,7 +10090,8 @@ describe("LiveScreen", () => {
       // Opens the picker of the chip `rights` places along, moves `downs` rows and chooses.
       const choose = (rights: number, downs: number) => {
         press("select");
-        for (let i = 0; i < rights; i++) press("right");
+        // The focus starts on Info, one before the first chip.
+        for (let i = 0; i <= rights; i++) press("right");
         press("select");
         for (let i = 0; i < downs; i++) press("down");
         press("select");

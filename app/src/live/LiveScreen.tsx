@@ -82,6 +82,7 @@ import { useChannelChange } from "../layout/ChannelChangeContext";
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import { useScaledStyles } from "../layout/useScaledStyles";
 import { chromeSurface } from "./chromeSurface";
+import { InfoPanel, type OverviewStep } from "./InfoPanel";
 import { oneLine } from "./oneLine";
 import { SettingsSheet } from "./SettingsSheet";
 import { KidsPinPad } from "../kids/KidsPinPad";
@@ -662,10 +663,24 @@ export function LiveScreen(props: LiveScreenProps) {
   const crashRef = useRef(useLiveCrash());
   // Called when the picture of tune `token` plays: ends a switch that was waiting for it; set below.
   const landedRef = useRef<(token: number) => void>(() => undefined);
+  // The details over the picture (Fire `LiveInfo`), with the words of the banner it was opened from. Any banner, and any
+  // clearing of one, closes it (Fire: a new state from the sitting or a flip does).
+  const [info, setInfo] = useState<{
+    readonly banner: Banner;
+    readonly itemId: string | null;
+  } | null>(null);
+  const infoRef = useRef(info);
+  const overviewStep = useRef<OverviewStep | null>(null);
+  const closeInfoRef = useRef<() => void>(() => undefined);
+  const putInfo = useCallback((next: typeof info) => {
+    infoRef.current = next;
+    setInfo(next);
+  }, []);
   const clearBanner = useCallback(() => {
+    putInfo(null);
     rowFocus.current = null;
     setBanner(null);
-  }, []);
+  }, [putInfo]);
   // Drops `channel`'s banner, picker and all, when a card takes over from what it said; another channel's (a flip in hand) stays.
   const clearBannerOf = useCallback(
     (channel: number) => {
@@ -1412,6 +1427,7 @@ export function LiveScreen(props: LiveScreenProps) {
       if (made === null) return null;
       // A channel change's, a stand-in's and a switch's: kept for the guide's label until their picture.
       if (untilPicture) setOnItsWay(made);
+      putInfo(null);
       setBanner(made);
       rowFocus.current = null;
       // A channel change's banner stays over the snow and lingers from the picture (`armBanner`), as the Fire's does.
@@ -1420,7 +1436,7 @@ export function LiveScreen(props: LiveScreenProps) {
       if (!untilPicture) armBanner();
       return made;
     },
-    [armBanner, bannerOf],
+    [armBanner, bannerOf, putInfo],
   );
 
   // Describes `air`'s item from `offsetMs` and starts the player on it. Used by a tune and by a seek: `token` tells a
@@ -3043,13 +3059,45 @@ export function LiveScreen(props: LiveScreenProps) {
     const playing = latest.current.playback.tracks?.playing() ?? null;
     return playing === null ? null : trackPickers(playing);
   }
+  // On a stand-in the banner is the piece's, not the dead programme's (as a guide Select of this channel shows it).
+  function shownAir(tuned: number, now: number): OnAir | null {
+    const air = onAirAt(refreshDays(now), tuned, now);
+    return air !== null &&
+      fill.current?.token === tuneToken.current &&
+      onAirNow.current
+      ? onAirNow.current
+      : air;
+  }
+  function openInfo(now: number): void {
+    const { channel: tuned } = latest.current;
+    const air = tuned === null ? null : shownAir(tuned, now);
+    const made = air === null ? null : bannerOf(air);
+    if (air === null || made === null) return;
+    // The banner goes, and its clock with it: the details stay until they are closed.
+    if (bannerTimer.current !== null) clearTimeout(bannerTimer.current);
+    bannerTimer.current = null;
+    bannerWaiting.current = false;
+    clearBanner();
+    putInfo({
+      banner: made,
+      itemId: air.kind === "program" ? air.itemId : null,
+    });
+  }
+  // Back from the details is back to the Select banner (Fire `dismiss`).
+  closeInfoRef.current = () => {
+    putInfo(null);
+    const now = Date.now();
+    const { channel: tuned } = latest.current;
+    const air = tuned === null ? null : shownAir(tuned, now);
+    if (air === null) return;
+    showBanner(air);
+    openRow(now);
+  };
   function openRow(now: number): void {
     const hasLast = recallTarget(history.current, refreshDays(now)) !== null;
     const pickers = lookAtTracks();
     const row: RowState = { hasLast, focus: null, pickers, picker: null };
-    const first = rowItems(row)[0] ?? null;
-    // Nothing on the row: the plain banner. Chips with nothing to choose from are shown, and nothing holds the focus.
-    if (first === null && pickers === null) return;
+    const first = focusedOf(rowItems(row), null);
     rowFocus.current = first;
     setBanner((b) =>
       b === null ? b : { ...b, row: { ...row, focus: first } },
@@ -3074,6 +3122,10 @@ export function LiveScreen(props: LiveScreenProps) {
     if (row == null || focus === null) return;
     const pressed = focusedOf(rowItems(row), focus);
     if (pressed === null) return;
+    if (pressed === "info") {
+      openInfo(now);
+      return;
+    }
     if (pressed !== "live" && pressed !== "last") {
       const picker = openPicker(row.pickers, pressed);
       if (picker === null) return;
@@ -3165,7 +3217,8 @@ export function LiveScreen(props: LiveScreenProps) {
       transport.current?.paused === true &&
       !overlayUp.current &&
       !guideOpenRef.current &&
-      rowFocus.current === null
+      rowFocus.current === null &&
+      infoRef.current === null
     ) {
       const paused = pausedKeyOf(event.eventType);
       if (paused !== null) {
@@ -3315,6 +3368,14 @@ export function LiveScreen(props: LiveScreenProps) {
       }
     } else {
       const { channel: tuned } = latest.current;
+      // Up and Down move an overview that does not all show (Fire `overviewScrollForward`); the channel keys still flip.
+      if (
+        infoRef.current !== null &&
+        (event.eventType === "up" || event.eventType === "down") &&
+        overviewStep.current?.(event.eventType === "down") === true
+      ) {
+        return;
+      }
       if (key === "flipUp" || key === "flipDown") {
         if (tuned === null) {
           // Kept for the first channel, as the Fire keeps a press made before its first sitting has a channel; a key held down adds
@@ -3397,19 +3458,24 @@ export function LiveScreen(props: LiveScreenProps) {
       } else if (
         (key === "banner" || key === "actions") &&
         tuned !== null &&
+        infoRef.current === null &&
         // Select does nothing on a station card: its banner is up already (Fire `Overlays.showBanner`: only over a picture).
         !(status.kind === "card" && status.station !== undefined)
       ) {
-        const air = onAirAt(refreshDays(now), tuned, now);
-        // On a stand-in the banner is the piece's, not the dead programme's (as a guide Select of this channel shows it).
-        if (air !== null)
-          showBanner(
-            fill.current?.token === tuneToken.current && onAirNow.current
-              ? onAirNow.current
-              : air,
-          );
-        // Select adds the buttons when there are any; with none (live, nothing to go back to) it is the plain banner.
-        if (key === "actions" && air !== null) openRow(now);
+        // The Info key with a banner up opens the details (Fire `showInfo`); with none it does what Select does.
+        if (
+          key === "banner" &&
+          bannerRef.current !== null &&
+          status.kind === "playing"
+        ) {
+          if (!repeat) openInfo(now);
+          return;
+        }
+        const air = shownAir(tuned, now);
+        if (air !== null) {
+          showBanner(air);
+          openRow(now);
+        }
       } else if (key === "results") {
         onDebugResults?.();
       }
@@ -3423,6 +3489,10 @@ export function LiveScreen(props: LiveScreenProps) {
       // Back closes an open picker to its chip, then the Select banner's buttons (Fire: Back closes an overlay; with none up it opens the guide).
       if (bannerRef.current?.row?.picker != null) {
         closePicker();
+        return true;
+      }
+      if (infoRef.current !== null) {
+        closeInfoRef.current();
         return true;
       }
       if (rowFocus.current !== null) {
@@ -3565,6 +3635,10 @@ export function LiveScreen(props: LiveScreenProps) {
     if (movedUp) armDoor("moved");
   }, [movedUp, armDoor]);
   overlayUp.current = askSignOut || settingsOpen || movedUp;
+  // The guide, a card or the stand-by over the picture takes the details down.
+  useEffect(() => {
+    if (guideOpen || status.kind !== "playing") putInfo(null);
+  }, [guideOpen, status.kind, putInfo]);
   // A question or the sheet left up when the guide goes away is gone with it.
   useEffect(() => {
     if (!guideOpen) {
@@ -3741,7 +3815,9 @@ export function LiveScreen(props: LiveScreenProps) {
                     banner?.channel === tuningChannel ? banner.title : null,
                   )
             }
-            bannerShown={corner === undefined && banner !== null}
+            bannerShown={
+              corner === undefined && (banner !== null || info !== null)
+            }
             frame={corner}
           />
         ))}
@@ -3780,6 +3856,14 @@ export function LiveScreen(props: LiveScreenProps) {
               : (entry.name ?? "Enter a channel number")}
           </Text>
         </View>
+      )}
+      {info !== null && entry === null && !guideOpen && (
+        <InfoPanel
+          banner={info.banner}
+          itemId={info.itemId}
+          load={loadDetails}
+          stepRef={overviewStep}
+        />
       )}
       {drawnBanner !== null && entry === null && !guideOpen && (
         <TuneBanner

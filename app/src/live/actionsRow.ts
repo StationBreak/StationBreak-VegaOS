@@ -14,7 +14,7 @@ import type {
 } from "@stationbreak/core";
 import type { BannerLabel } from "./bannerLabel";
 
-export type ActionKey = "live" | "last";
+export type ActionKey = "live" | "info" | "last";
 /** The chips, by the key `trackPickers` names its pickers with. */
 export type ChipKey = "audio" | "subtitles" | "version";
 /** Everything on the row that can hold the focus. */
@@ -23,6 +23,7 @@ export type RowKey = ActionKey | ChipKey;
 /** The words on the buttons (Fire strings `live_action_live`, `live_action_last`). */
 export const ACTION_WORDS: Readonly<Record<ActionKey, string>> = {
   live: "Live",
+  info: "Info",
   last: "Last",
 };
 
@@ -62,10 +63,11 @@ export function chipsShown(pickers: TrackPickers | null): ChipKey[] {
   ];
 }
 
-/** The buttons shown, left to right: Live while the viewer is paused or behind live, Last when a previous channel exists. */
+/** The buttons shown, left to right: Live while the viewer is paused or behind live, Info, then Last when a previous channel exists. */
 export function actionsOf(behind: boolean, hasLast: boolean): ActionKey[] {
   return [
     ...(behind ? (["live"] as const) : []),
+    "info",
     ...(hasLast ? (["last"] as const) : []),
   ];
 }
@@ -82,12 +84,13 @@ export function itemsOf(
   ];
 }
 
-/** The button that has the focus: `focus` while it is shown, else the first (Fire: the focus goes to a button that remains when Live goes). */
+/** The button that has the focus: `focus` while it is shown, else Info (Fire: Info has it as the row appears, and takes it when Live goes). */
 export function focusedOf(
   items: readonly RowKey[],
   focus: RowKey | null,
 ): RowKey | null {
-  return focus !== null && items.includes(focus) ? focus : (items[0] ?? null);
+  if (focus !== null && items.includes(focus)) return focus;
+  return items.includes("info") ? "info" : (items[0] ?? null);
 }
 
 /** Left or Right moves the focus one button and stops at the ends, as the row's focus search does. */
