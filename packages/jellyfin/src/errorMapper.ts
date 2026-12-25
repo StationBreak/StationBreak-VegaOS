@@ -110,3 +110,15 @@ export function mapTransportFailure(why: TransportFailure): MediaServerError {
       return { kind: "Unknown", causes };
   }
 }
+
+/**
+ * Whether `error` is the platform's code-less failure and nothing else (`unnamed`, #270): what Vega's fetch gives for every connection that
+ * is not made, so nothing about its cause can be said.
+ */
+export function isUnnamedFailure(error: MediaServerError): boolean {
+  return (
+    error.kind === "Unknown" &&
+    error.causes.length === 1 &&
+    error.causes[0] === ("unnamed" satisfies TransportFailure)
+  );
+}

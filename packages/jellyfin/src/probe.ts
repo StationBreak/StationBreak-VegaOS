@@ -15,7 +15,11 @@ import {
 } from "@stationbreak/core";
 
 import { candidateAt, candidateExplicit, parseAddress } from "./addressParser";
-import { fromStatus, mapTransportFailure } from "./errorMapper";
+import {
+  fromStatus,
+  isUnnamedFailure,
+  mapTransportFailure,
+} from "./errorMapper";
 import { checkProbeBody, PROBE_MAX_BODY_BYTES } from "./probeChecks";
 import {
   addressOfFinalUrl,
@@ -233,9 +237,7 @@ export function allowsHttpFallback(error: MediaServerError): boolean {
     error.kind === "ConnectionRefused" ||
     error.kind === "NetworkUnreachable" ||
     error.kind === "NotTls" ||
-    (error.kind === "Unknown" &&
-      error.causes.length === 1 &&
-      error.causes[0] === "unnamed")
+    isUnnamedFailure(error)
   );
 }
 

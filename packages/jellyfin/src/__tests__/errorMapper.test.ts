@@ -2,6 +2,7 @@
 
 import {
   fromStatus,
+  isUnnamedFailure,
   mapTransportFailure,
   type TransportFailure,
 } from "../errorMapper";
@@ -111,4 +112,10 @@ test("all cases", () => {
   if (hostile.kind !== "Unknown") failures.push("unexpected name not Unknown");
 
   expect(failures).toEqual([]);
+});
+
+test("only the code-less failure is the unnamed one", () => {
+  expect(isUnnamedFailure(mapTransportFailure("unnamed"))).toBe(true);
+  expect(isUnnamedFailure(mapTransportFailure("other"))).toBe(false);
+  expect(isUnnamedFailure(mapTransportFailure("refused"))).toBe(false);
 });
