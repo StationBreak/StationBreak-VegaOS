@@ -32,14 +32,23 @@ it("a restored day is not laid out until it is read", () => {
   ];
   const [s] = scheduledAt(lineup, nowMs, daysOptions());
   const day = built.find((d) => d.channel.id.value === s.channel.id.value)!;
+  // Laying a day out reads its pool; making the day back must not.
+  let reads = 0;
+  const pool = new Proxy(day.pool, {
+    get: (target, key, receiver) => {
+      reads += 1;
+      return Reflect.get(target, key, receiver) as unknown;
+    },
+  });
   const restored = dayRestorer(lineup, daysOptions())(s, {
-    pool: day.pool,
+    pool,
     films: day.films,
     weights: day.weights,
     keeps: day.keeps!,
     homed: day.homed!,
     hidden: day.hidden,
   });
-  expect(Object.getOwnPropertyDescriptor(restored, "day")?.get).toBeDefined();
+  expect(reads).toBe(0);
   expect(restored.day.blocks).toEqual(day.day.blocks);
+  expect(reads).toBeGreaterThan(0);
 });
