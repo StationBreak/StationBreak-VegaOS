@@ -545,8 +545,8 @@ describe("ChannelsRoute copying", () => {
       jest.fn(
         () => new Promise<{ kind: string }>((resolve) => (answer = resolve)),
       ),
-      undefined,
       jest.fn(),
+      undefined,
       false,
     );
     jest.useFakeTimers();
