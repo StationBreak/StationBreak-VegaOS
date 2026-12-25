@@ -138,15 +138,6 @@ export function playlistWithinLimits(data: ArrayBuffer): boolean {
   // The fetch caps a playlist too; this holds whatever the fetch did.
   if (data.byteLength > MAX_PLAYLIST_BYTES) return false;
   const bytes = new Uint8Array(data);
-  // Counted on the bytes first (with the native indexOf, one step per line), so an over-long playlist is refused before
-  // it is decoded or split.
-  let lines = 1;
-  for (let i = bytes.indexOf(10); i !== -1; i = bytes.indexOf(10, i + 1)) {
-    if (++lines > MAX_PLAYLIST_LINES) return false;
-  }
-  for (let i = bytes.indexOf(13); i !== -1; i = bytes.indexOf(13, i + 1)) {
-    if (bytes[i + 1] !== 10 && ++lines > MAX_PLAYLIST_LINES) return false;
-  }
   let text: string;
   try {
     text = new TextDecoder().decode(bytes);
@@ -154,8 +145,24 @@ export function playlistWithinLimits(data: ArrayBuffer): boolean {
     return false;
   }
   // Only ASCII, as Jellyfin's playlists are: a non-ASCII character in a URI grows ninefold when Shaka resolves and
-  // re-encodes it, and ASCII keeps the decoded text no bigger than the bytes. (An invalid byte decodes to U+FFFD.)
-  if (/[\u0080-\uffff]/.test(text)) return false;
+  // re-encodes it, and ASCII keeps the decoded text no bigger than the bytes. Read from the lengths, not by a regex over
+  // the text, which cost hundreds of ms on the stick (#485): only ASCII decodes to one unit a byte, apart from an invalid
+  // byte, which decodes to U+FFFD. A byte order mark the decoder drops is three bytes and no unit.
+  const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+  if (text.length !== bytes.length - (bom ? 3 : 0) || text.includes("\ufffd")) {
+    return false;
+  }
+  // An over-long playlist is refused before it is split.
+  let lines = 1;
+  for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) {
+    if (++lines > MAX_PLAYLIST_LINES) return false;
+  }
+  const returns = text.includes("\r");
+  if (returns) {
+    for (let i = text.indexOf("\r"); i !== -1; i = text.indexOf("\r", i + 1)) {
+      if (text[i + 1] !== "\n" && ++lines > MAX_PLAYLIST_LINES) return false;
+    }
+  }
   let segments = 0;
   let work = 0;
   let ended = false;
@@ -164,7 +171,8 @@ export function playlistWithinLimits(data: ArrayBuffer): boolean {
   let shortSegments = 0;
   const seenOnce = new Set<string>();
   const variantTags = new Map<string, number>();
-  for (const line of text.replace(/\r\n|\r/g, "\n").split("\n")) {
+  const unix = returns ? text.replace(/\r\n|\r/g, "\n") : text;
+  for (const line of unix.split("\n")) {
     if (line.length > MAX_LINE) return false;
     if (!line.startsWith("#EXT")) continue;
     work += line.length * line.length;
