@@ -75,6 +75,8 @@ describe("the family rows", () => {
   it("starts a family channel at Tots, with a rating limit and its band's number", () => {
     open();
     expect(labels()).toEqual(["Family channel: Off"]);
+    // The cap is there to see, dimmed and not a button.
+    expect(JSON.stringify(tree.toJSON())).toContain("Tots · Kids · Teens");
     press("Family channel: Off");
     expect(labels()).toEqual(["Family channel: On", "Cap: Tots"]);
     expect(held).toMatchObject({

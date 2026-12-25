@@ -161,6 +161,20 @@ describe("the sheet's preview line", () => {
     expect(line).not.toContain("Skipped");
   });
 
+  it("puts a Tots channel's skipped picks under the sheet's line", async () => {
+    mockAnswer = {
+      kind: "nothingFits",
+      skipped: [{ label: "One", reason: "notMadeForKids" }],
+    };
+    act(() => {
+      tree = create(<Probe draft={{ ...draft, tier: "tots" }} />);
+    });
+    await rest();
+    expect(line).toBe(
+      "Nothing in your libraries fits this channel yet\nSkipped for Tots: One (Not made for kids)",
+    );
+  });
+
   it("asks again for a new source, and not for a new name", async () => {
     act(() => {
       tree = create(<Probe draft={draft} />);

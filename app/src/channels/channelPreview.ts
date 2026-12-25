@@ -66,6 +66,14 @@ export function previewText(preview: ChannelPreview): string {
     : nextText(preview.next);
 }
 
+/** The sheet's line, and under it the picks a Tots channel leaves out (Fire `SheetLine.Skipped`). */
+function sheetText(preview: ChannelPreview, tots: boolean): string {
+  const line = previewText(preview);
+  return tots && preview.kind !== "unavailable" && preview.skipped.length > 0
+    ? `${line}\n${skippedText(preview.skipped)}`
+    : line;
+}
+
 /** Fire's words under a step: the count, what is next, and for a Tots channel the picks it leaves out. */
 export function footerText(preview: ChannelPreview, tots: boolean): string {
   if (preview.kind === "unavailable") return previewText(preview);
@@ -161,7 +169,8 @@ export function usePreviewLine(
   if (snapshot === undefined || of === undefined) return null;
   if (bare) return previewText({ kind: "nothingFits", skipped: [] });
   if (answer?.pool !== pool) return "Counting what fits…";
+  const tots = draft.tier === "tots";
   return footer
-    ? footerText(answer.preview, draft.tier === "tots")
-    : previewText(answer.preview);
+    ? footerText(answer.preview, tots)
+    : sheetText(answer.preview, tots);
 }
