@@ -143,6 +143,13 @@ describe("Guide channel box holdings", () => {
       fire("guide-grid", { y: 600 });
     });
 
+  const shown = (slots: readonly string[]) =>
+    slots.filter(
+      (key) =>
+        tree.root.findAll((n) => n.props.testID === `panel-slot-${key}`)[0]
+          .props.accessibilityElementsHidden === false,
+    );
+
   it.each([
     ["everything", 1, ["identity", "tags", "onNow", "hours", "list"]],
     ["all but the list", 5000, ["identity", "tags", "onNow", "hours"]],
@@ -158,25 +165,26 @@ describe("Guide channel box holdings", () => {
       hours: 1,
       list: list as number,
     });
-    const shown = ["identity", "tags", "onNow", "hours", "list"].filter(
-      (key) =>
-        tree.root.findAll((n) => n.props.testID === `panel-slot-${key}`)[0]
-          .props.accessibilityElementsHidden === false,
-    );
-    expect(shown).toEqual(kept);
+    expect(shown(["identity", "tags", "onNow", "hours", "list"])).toEqual(kept);
   });
 
-  it("gives its lines up in Fire's order: the list first, then up to the tags", async () => {
-    onColumn();
-    await rest(200);
-    expect(tree.root.findByType(PanelBody).props.order).toEqual([
-      "identity",
-      "tags",
-      "onNow",
-      "hours",
-      "list",
-    ]);
-  });
+  it.each([
+    [3, ["identity", "tags", "onNow"]],
+    [2, ["identity", "tags"]],
+  ])(
+    "gives its lines up in Fire's order: with room for %i equal lines, the first of them stay",
+    async (lines, kept) => {
+      onColumn();
+      await rest(200);
+      measureRoom();
+      const height = Math.floor(
+        tree.root.findByType(PanelBody).props.room / lines,
+      );
+      const slots = ["identity", "tags", "onNow", "hours", "list"];
+      await layout(Object.fromEntries(slots.map((key) => [key, height])));
+      expect(shown(slots)).toEqual(kept);
+    },
+  );
 
   it("says nothing of a channel whose holdings could not be read", async () => {
     read.mockRejectedValue(new Error("synthetic"));
