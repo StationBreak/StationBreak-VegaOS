@@ -9,6 +9,7 @@
 //
 // Shaka itself is not imported (Jest cannot load it): the abortable operation and the error type are passed in.
 
+import { yieldNow } from "../../data/yieldNow";
 import { trace } from "../../debugTrace";
 import {
   MAX_PLAYLIST_BYTES,
@@ -393,6 +394,10 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
         // Debug builds only (#485): what the app's own check costs, for a stick run to compare with `play:shakaload`.
         if (__DEV__) trace("play:prescan", undefined, Date.now() - began);
         if (!within) throw deps.error({ kind: "refused" });
+        // Shaka parses the playlist as soon as it is handed over: a turn in between keeps the check above and that parse
+        // from holding the JS thread as one stretch, so keys and timers get in (#485).
+        await yieldNow();
+        if (aborted) throw deps.error({ kind: "aborted" });
       }
 
       return {
