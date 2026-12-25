@@ -20,6 +20,7 @@ import { GUIDE_COLORS } from "./layout/guideTheme";
 import { FIT_CASES, flatStyle, marginsAt, TEST_WINDOW } from "./layout/testing";
 import { SessionHolder } from "./session/sessionHolder";
 import { LOAD_WATCHDOG_MS, REFRESH_DELAY_MS } from "./App";
+import * as removedLibraries from "./data/removedLibraries";
 import { MAX_LOAD_MS } from "./data/serverSource";
 import { RESTORE_DEADLINE_MS } from "./session/sessionService";
 import { StationCard } from "./live/StationCard";
@@ -2275,6 +2276,44 @@ describe("App launch", () => {
           expect(mockStored.afterShown).toHaveBeenCalledTimes(1);
           act(() => tree.unmount());
         });
+
+        it.each([false, true])(
+          "an unticked library is off the air before the build ends; the build keeps the repaired days, or failing undoes it (fails: %s)",
+          async (fails) => {
+            mockSelection.load.mockResolvedValue({
+              kind: "chosen",
+              ids: new Set([LIST_A, LIST_B]),
+            });
+            const repaired = ["repaired"] as never;
+            const without = jest
+              .spyOn(removedLibraries, "withoutLibraries")
+              .mockImplementation(async (run) => ({ ...run, days: repaired }));
+            jest
+              .spyOn(removedLibraries, "keepingDays")
+              .mockImplementation((run, days) => ({ ...run, days }));
+            const tree = await asked();
+            await ticked();
+            expect(without.mock.calls[0][1]).toEqual(new Set([LIST_A]));
+            await act(async () => mockPanel.props.onDone());
+            const days = () =>
+              (mockLive.props?.run as { days?: unknown } | undefined)?.days;
+            expect(days()).toBe(repaired);
+            await act(async () =>
+              mockLoads[1].settle(
+                fails
+                  ? {
+                      kind: "failure",
+                      error: { kind: "Unavailable", causes: [] },
+                    }
+                  : built(5n),
+              ),
+            );
+            expect(mockLive.props?.run?.nowMs).toBe(fails ? 0n : 5n);
+            expect(days()).toBe(fails ? undefined : repaired);
+            act(() => tree.unmount());
+            jest.restoreAllMocks();
+          },
+        );
 
         it("a build that fails stores the previous choice again, says so, and live TV is as it was", async () => {
           const tree = await asked();

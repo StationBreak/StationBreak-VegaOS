@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import type { ScheduleBlock } from "../../../model/schedule";
+import type { CanonicalId } from "../../../model/types";
+import { NO_EXTRAS, type ChannelRules } from "../../../rules/types";
+import { SERVER, USER } from "../../../testing/catalogFixtures";
+import { idOf, movie, snapshot } from "../../../testing/snapshots";
+import { channelDays, type ChannelDay } from "../channelDays";
+import {
+  createLineup,
+  createLineupChannel,
+  customSource,
+} from "../lineup";
+import { repairedDay } from "../repairedDay";
+import { StarterCatalog } from "../starterCatalog";
+
+const HALF = 30n * 60n * 1000n;
+// Noon UTC, and ten minutes past a half hour of it.
+const AT = 1_792_411_200_000n + 10n * 60n * 1000n;
+
+function rules(formatVersion: number): ChannelRules {
+  return {
+    formatVersion,
+    name: null,
+    seed: 7n,
+    sources: [{ kind: "genre", name: "Comedy", extras: NO_EXTRAS }],
+    exclusions: null,
+    maxRating: null,
+    ordering: null,
+    timing: {
+      blockLength: null,
+      alignToGrid: null,
+      epochHours: null,
+      graceHours: null,
+      gridMinutes: null,
+      minRuntimeSeconds: null,
+      broadcastDay: { utcOffsetMinutes: 0, start: null, extras: NO_EXTRAS },
+      extras: NO_EXTRAS,
+    },
+    filler: null,
+    filters: null,
+    extras: NO_EXTRAS,
+  };
+}
+
+function day(formatVersion: number): ChannelDay {
+  const lineup = createLineup({
+    serverId: SERVER,
+    userId: USER,
+    catalogVersion: StarterCatalog.VERSION,
+    utcOffsetMinutes: 0,
+    finalised: true,
+    channels: [
+      createLineupChannel({
+        id: { idKind: "ChannelId", value: "custom-1" },
+        defaultNumber: 100,
+        numberOverride: null,
+        nameOverride: null,
+        state: "on",
+        source: customSource(rules(formatVersion)),
+        onSinceMs: 0n,
+      }),
+    ],
+  });
+  const items = [1, 2, 3, 4, 5, 6].map((n) =>
+    movie(idOf(n), { genres: ["Comedy"], rating: "G" }),
+  );
+  const library = snapshot({ items });
+  return channelDays(
+    lineup,
+    AT,
+    (cutoffMs) => ({ ...library, cutoffMs }),
+    { extrasFromMs: null },
+  )[0];
+}
+
+const programme = (b: ScheduleBlock): CanonicalId | null =>
+  b.content.kind === "Program" ? b.content.itemId : null;
+const on = (d: ChannelDay, at: bigint): ScheduleBlock =>
+  d.day.blocks.find((b) => at >= b.startMs && at < b.endMs)!;
+
+describe.each([1, 5])("repairedDay, rules format %i", (format) => {
+  const before = day(format);
+  const pin = on(before, AT);
+  // Everything goes but two titles, the one on air among the removed.
+  const onAir = programme(pin)!;
+  const stay = before.pool.map((i) => i.id).filter((id) => id !== onAir).slice(0, 2);
+  const gone = new Set(
+    before.pool.map((i) => i.id).filter((id) => !stay.includes(id)),
+  );
+  const after = repairedDay(before, AT, gone);
+  const from = AT - (AT % HALF);
+
+  it("keeps the removed programme on air to its end, and airs none after it", () => {
+    expect(programme(on(after, AT))).toBe(onAir);
+    expect(on(after, AT).endMs).toBeGreaterThanOrEqual(pin.endMs);
+    const later = after.day.blocks.filter((b) => b.startMs >= pin.endMs);
+    expect(later.some((b) => programme(b) !== null)).toBe(true);
+    for (const b of later) {
+      const id = programme(b);
+      if (id !== null) expect(stay).toContain(id);
+    }
+    expect(after.pool.map((i) => i.id).sort()).toEqual([...stay].sort());
+  });
+
+  it("is a slate before the half hour, and the same from there at the same place", () => {
+    expect(after.day.blocks[0]).toEqual({
+      startMs: before.day.startMs,
+      endMs: from,
+      content: { kind: "Slate" },
+    });
+    for (let at = from; at < pin.endMs; at += 60_000n) {
+      const was = on(before, at);
+      const is = on(after, at);
+      expect(programme(is)).toBe(programme(was));
+      if (is.content.kind === "Program" && was.content.kind === "Program") {
+        expect(is.content.mediaStartOffsetMs + at - is.startMs).toBe(
+          was.content.mediaStartOffsetMs + at - was.startMs,
+        );
+      }
+    }
+  });
+
+  it("covers the whole day with no gap", () => {
+    const { blocks, startMs, endMs } = after.day;
+    expect(blocks[0].startMs).toBe(startMs);
+    expect(blocks[blocks.length - 1].endMs).toBe(endMs);
+    for (let i = 1; i < blocks.length; i++) {
+      expect(blocks[i].startMs).toBe(blocks[i - 1].endMs);
+    }
+  });
+
+  it("is the same day when nothing of it is gone, or the moment is outside it", () => {
+    expect(repairedDay(before, AT, new Set([idOf(99)]))).toBe(before);
+    expect(repairedDay(before, before.day.endMs, gone)).toBe(before);
+  });
+});

@@ -89,6 +89,7 @@ import {
 } from "./lineup/deviceLineups";
 import { planChoices } from "./channels/planRead";
 import { hasDeviceStore } from "./storage/deviceStore";
+import { keepingDays, withoutLibraries } from "./data/removedLibraries";
 import { nothingBuilt } from "./data/lineupSource";
 import { plannerId } from "./data/snapshotBuilder";
 import { trace } from "./debugTrace";
@@ -707,19 +708,44 @@ const AppScreens = ({
         RESTORE_SAVE_WAIT_MS,
         false,
       );
+    // The lineup as it played before this change, when its days were repaired for a removed library.
+    let unrepaired: LineupResult | null = null;
     const revert = async () => {
       if (previous === null || !held()) return;
       // Not put back: the new choice stays stored.
-      if ((await keep(previous)) && behind.current !== null)
+      if (!(await keep(previous))) return;
+      if (behind.current !== null)
         behind.current.librariesChanged = librariesChanged;
+      if (unrepaired !== null) adopt(unrepaired);
     };
     if (!held()) return "Failed";
     // A device with no store keeps nothing: the choice then applies to this run only.
     if (!(await keep(ticked)) && hasDeviceStore()) return "Failed";
-    onStored();
     // An Update library still out was built from the libraries before this change: its result is dropped.
     newestBuild.current++;
     if (behind.current !== null) behind.current.librariesChanged = true;
+    // Only removals: today's programmes are repaired before "Saved.", as Fire's. With a library added, the build replaces them.
+    const now = screenNow.current;
+    const playing =
+      now.kind === "channels" ? (rebuilt.current ?? now.run) : null;
+    let repaired: LineupResult | null = null;
+    if (
+      playing !== null &&
+      (previous === null || [...ticked].every((id) => previous.has(id)))
+    ) {
+      const without = await withoutLibraries(
+        playing,
+        ticked,
+        BigInt(Date.now()),
+      );
+      if (!held()) return "Failed";
+      if (without !== playing) {
+        unrepaired = playing;
+        repaired = without;
+        adopt(without);
+      }
+    }
+    onStored();
     const source = serverSourceFor(session, ticked);
     try {
       const result = await buildBehind(source, held);
@@ -737,7 +763,11 @@ const AppScreens = ({
         await revert();
         return "NotListed";
       }
-      adopt(result.value);
+      adopt(
+        repaired === null
+          ? result.value
+          : keepingDays(result.value, repaired.days),
+      );
       // The library kept for the next start is written once the lineup is in use.
       setTimeout(() => {
         if (held()) source.afterShown?.(held).catch(() => undefined);
