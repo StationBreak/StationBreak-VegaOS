@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   ScrollView,
@@ -7,6 +7,7 @@ import {
   View,
 } from "react-native";
 import { scaleFor } from "../layout/designScale";
+import { EdgeFade } from "../layout/EdgeFade";
 import { sheetEdgeLine } from "../layout/fitLayout";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import { SHEET_SCRIM, type GuideColors } from "../layout/guideTheme";
@@ -16,11 +17,13 @@ import { useSafeInsets } from "../layout/ScreenFitContext";
 import type { Insets } from "../layout/screenFit";
 import { Text } from "../layout/Text";
 import { guideFigures, guideProse, guideText } from "../layout/typography";
+import { FADE_STRIP } from "../live/settingsSheet";
 import { addBackListener } from "../stan/openingGate";
 import type { MovedChannel } from "./movedNote";
 
 // The note of channels moved to their band's floor, a sheet on the right over the dimmed guide (Fire `GuideMovedNote`,
-// whose words these are). Its one stop is OK: OK and Back close it, Up and Down scroll past the first four rows.
+// whose words these are). Its one stop is OK: OK and Back close it, Up and Down scroll past the first four rows,
+// with a fade at an edge with more beyond it (Fire `scrollEdgeFade`).
 
 const TITLE_ONE = "A channel moved";
 const TITLE_MANY = "Channels moved";
@@ -52,12 +55,16 @@ export function MovedNote({ moved, onDone, keys }: MovedNoteProps) {
   );
 
   const list = useRef<ScrollView>(null);
-  const offset = useRef(0);
+  // The first row in view; the rows are one height, so it says what the window has above and below.
+  const [first, setFirst] = useState(0);
+  const last = Math.max(0, moved.length - VISIBLE_ROWS);
   const scrollBy = (rows: number) => {
-    const step = scaleFor(width)(ROW + GAP);
-    const last = Math.max(0, moved.length - VISIBLE_ROWS) * step;
-    offset.current = Math.min(last, Math.max(0, offset.current + rows * step));
-    list.current?.scrollTo({ y: offset.current, animated: true });
+    const next = Math.min(last, Math.max(0, first + rows));
+    setFirst(next);
+    list.current?.scrollTo({
+      y: next * scaleFor(width)(ROW + GAP),
+      animated: true,
+    });
   };
 
   // A turn later, so the press that closes it is not also the guide's.
@@ -106,27 +113,36 @@ export function MovedNote({ moved, onDone, keys }: MovedNoteProps) {
           {title}
         </Text>
         <Text style={styles.reason}>{MOVED_REASON}</Text>
-        <ScrollView
-          ref={list}
-          style={styles.list}
-          showsVerticalScrollIndicator={false}
-        >
-          {moved.map((c, i) => (
-            <View
-              key={`${c.to} ${c.name}`}
-              style={styles.row}
-              accessible
-              aria-label={spoken[i]}
-            >
-              <Text style={styles.name} numberOfLines={1}>
-                {c.name}
-              </Text>
-              <Text style={styles.numbers} numberOfLines={1}>
-                {`${c.from} → ${c.to}`}
-              </Text>
-            </View>
-          ))}
-        </ScrollView>
+        <View style={styles.list}>
+          <ScrollView ref={list} showsVerticalScrollIndicator={false}>
+            {moved.map((c, i) => (
+              <View
+                key={`${c.to} ${c.name}`}
+                style={styles.row}
+                accessible
+                aria-label={spoken[i]}
+              >
+                <Text style={styles.name} numberOfLines={1}>
+                  {c.name}
+                </Text>
+                <Text style={styles.numbers} numberOfLines={1}>
+                  {`${c.from} → ${c.to}`}
+                </Text>
+              </View>
+            ))}
+          </ScrollView>
+          {(["top", "bottom"] as const).map((edge) =>
+            (edge === "top" ? first > 0 : first < last) ? (
+              <EdgeFade
+                key={edge}
+                edge={edge}
+                color={colors.sheet}
+                stripHeight={scaleFor(width)(FADE_STRIP)}
+                id={`moved-fade-${edge}`}
+              />
+            ) : null,
+          )}
+        </View>
         <Text style={styles.ok} role="button" aria-selected>
           OK
         </Text>
