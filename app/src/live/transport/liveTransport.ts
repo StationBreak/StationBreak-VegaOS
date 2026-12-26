@@ -224,6 +224,13 @@ export class LiveTransport {
     this.fold(nowMs);
   }
 
+  /** A kept place's return (Fire `resumeBlock`): behind and paused at `mediaMs` from the start. */
+  startPaused(mediaMs: number, nowMs: number): void {
+    this.mode = "behind";
+    this.pausedNow = true;
+    this.at(mediaMs, nowMs);
+  }
+
   /** Whether the strip is up at all (Fire `TransportView.visible`): paused, a step pending, or the linger after `show` not run out. */
   visible(nowMs: number): boolean {
     return (

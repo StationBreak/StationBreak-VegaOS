@@ -9,7 +9,7 @@ import {
 import type { PlayMethod } from "@stationbreak/core";
 import type { PlaybackReporter } from "./playbackReporter";
 import { Visiting } from "./visiting";
-import type { AiringKey } from "./watchLedger";
+import type { AiringKey, WatchSnapshot } from "./watchLedger";
 
 /** What a server stream tells the reporter about itself (the reference's ReportFacts): its source, play session and method. */
 export interface ReportFacts {
@@ -150,6 +150,20 @@ export class LiveReporting {
   /** The seek landed at media position `toMs`: watched time runs on from there. */
   seeked(toMs: number): void {
     this.visiting.seeked(toMs);
+  }
+
+  /** The open block's watched time, to keep with a paused place; null when no visit is open on it. */
+  kept(atMostMs: number): WatchSnapshot | null {
+    const snapshot = this.reporter?.snapshot(atMostMs) ?? null;
+    return snapshot?.key.blockStartMs === this.block?.key.blockStartMs &&
+      snapshot?.key.itemId.value === this.block?.item.value
+      ? snapshot
+      : null;
+  }
+
+  /** Watched time kept with a paused place; before the block is tuned again. */
+  seed(snapshot: WatchSnapshot): void {
+    this.reporter?.seed(snapshot);
   }
 
   /** The play failed: the time until it plays again is not watched time. */

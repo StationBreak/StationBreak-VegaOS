@@ -3500,6 +3500,76 @@ describe("LiveScreen", () => {
     });
   });
 
+  describe("a paused place kept while away (Fire ADR-0021 5)", () => {
+    const shown = () => JSON.stringify(mounted?.toJSON());
+    const press = (eventType: string) => {
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
+    };
+    const wait = (ms: number) =>
+      act(async () => {
+        jest.advanceTimersByTime(ms);
+      });
+    const picture = async (
+      pending: ReturnType<typeof fakePlayback>["pending"],
+      i: number,
+    ) => {
+      await act(async () => pending[i].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      await wait(1000);
+    };
+    const away = async (ms: number) => {
+      app.send("background");
+      await wait(ms);
+      app.send("active");
+    };
+    const pausedThenAway = async (ms: number) => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await picture(pending, 0);
+      press("playpause");
+      await away(ms);
+      return { pending };
+    };
+
+    it("comes back paused at the place, and Play carries on from it", async () => {
+      const { pending } = await pausedThenAway(10 * 60_000);
+      expect(pending).toHaveLength(2);
+      expect(pending[1].id).toBe(pending[0].id);
+      // The place, a second on from the tune, not the ten minutes since.
+      expect(
+        (pending[1].offsetMs as number) - (pending[0].offsetMs as number),
+      ).toBeLessThan(5000);
+      expect(shown()).toContain("Paused, 10 minutes");
+      const pauses = controller().pause.mock.calls.length;
+      await picture(pending, 1);
+      expect(controller().pause.mock.calls.length).toBe(pauses + 1);
+      const resumes = controller().resume.mock.calls.length;
+      press("playpause");
+      expect(controller().resume.mock.calls.length).toBe(resumes + 1);
+      expect(pending).toHaveLength(2);
+    });
+
+    it("keeps it past the block's end, and drops it an hour after the first stop while never played", async () => {
+      // 50 minutes: the block (45 left) is over, the hour is not.
+      const { pending } = await pausedThenAway(50 * 60_000);
+      expect(pending).toHaveLength(2);
+      await picture(pending, 1);
+      await away(15 * 60_000);
+      expect(shown()).not.toContain("Paused");
+      expect(pending).toHaveLength(2);
+    });
+
+    it("a kept place whose stream fails stays paused, with no slate and no live tune", async () => {
+      const { pending } = await pausedThenAway(10 * 60_000);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onError("stream"));
+      expect(shown()).toContain("Paused");
+      expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+      expect(pending).toHaveLength(2);
+    });
+  });
+
   it("stops the player and releases the source on the way to the background, and on return plays the new answer, not the old one", async () => {
     const { source, pending } = fakePlayback();
     mount(source, { startChannel: 2 });
@@ -5849,6 +5919,26 @@ describe("LiveScreen", () => {
       expect(pending).toHaveLength(3);
       expect(pending[2].id).toBe(pending[1].id);
       expect(pending[2].offsetMs).toBe(pending[1].offsetMs);
+    });
+
+    it("a paused stand-in is kept while away: the same piece comes back paused (Fire `resumeStandIn`)", async () => {
+      const tuned = jest.spyOn(LiveReporting.prototype, "tuned");
+      const { pending } = open(10);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      await wait(1000);
+      press("playpause");
+      const reported = tuned.mock.calls.length;
+      app.send("background");
+      await wait(5 * 60_000);
+      app.send("active");
+      expect(pending).toHaveLength(3);
+      expect(pending[2].id).toBe(pending[1].id);
+      expect(shown()).toContain("Paused");
+      expect(tuned.mock.calls.length).toBe(reported);
+      tuned.mockRestore();
     });
 
     it("a stand-in the server has no stream for is a failure: the next pick is tried", async () => {

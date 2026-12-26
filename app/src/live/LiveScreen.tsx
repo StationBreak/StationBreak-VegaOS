@@ -22,7 +22,7 @@ import {
   type VideoPlayer,
 } from "@amazon-devices/react-native-w3cmedia";
 import { trackPickers, type TrackPickerChoice } from "@stationbreak/core";
-import { SLATE_HOLD_MS } from "./liveTimings";
+import { PAUSE_HOLD_MS, SLATE_HOLD_MS } from "./liveTimings";
 import { Guide } from "../guide/Guide";
 import { MovedNote } from "../guide/MovedNote";
 import { useMovedNote } from "../guide/movedNote";
@@ -92,6 +92,7 @@ import type { PinPadHost } from "../kids/useFamilyMode";
 import type { FamilyIntent, FamilyView } from "./settingsSheet";
 import { useLiveCrash } from "./liveRecovery";
 import { pictureLeadOf } from "./pictureLead";
+import { keptReturn, type KeptPlace } from "./keptPlace";
 import { StationCard } from "./StationCard";
 import {
   NO_CHANNELS_SPEC,
@@ -630,6 +631,11 @@ export function LiveScreen(props: LiveScreenProps) {
     timer: ReturnType<typeof setTimeout> | null;
   } | null>(null);
   const deadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The paused place kept while the app is away, and the one the screen was given back, until it is played or left.
+  const keptRef = useRef<KeptPlace<NonNullable<typeof fill.current>> | null>(
+    null,
+  );
+  const untended = useRef<KeptPlace | null>(null);
   const deadRef = useRef<() => void>(() => undefined);
   const fillStepRef = useRef<() => "end" | "ident" | "play" | "none">(
     () => "none",
@@ -1193,6 +1199,42 @@ export function LiveScreen(props: LiveScreenProps) {
   // Vega's app-state manager: feeds the background gate and is the media-controls target's component instance.
   const appState = useKeplerAppStateManager();
 
+  // Reads the paused place before the tune is dropped (Fire `LivePeriod.leave`): live or playing behind keeps nothing.
+  const keepPlace = () => {
+    const t = transport.current;
+    const air = onAirNow.current;
+    keptRef.current = null;
+    if (
+      t?.paused !== true ||
+      air?.kind !== "program" ||
+      departed.current !== null
+    ) {
+      return;
+    }
+    const now = vnow();
+    // A step still settling is where the viewer is going.
+    t.hold(now);
+    const mediaMs = t.mediaAt(now, null);
+    const standIn =
+      fill.current?.token === tuneToken.current ? fill.current : null;
+    keptRef.current = {
+      block: t.block,
+      air: standIn?.dead ?? air,
+      mediaMs,
+      keptAtMs: untended.current?.keptAtMs ?? Date.now(),
+      // Before its picture no visit is open yet: what was kept with it still counts.
+      watched: standIn
+        ? null
+        : (reporting.current?.kept(mediaMs) ??
+          untended.current?.watched ??
+          null),
+      fill: standIn,
+    };
+  };
+
+  // Tunes the kept place, paused; false to join live. Set below, where `playAir` exists.
+  const resumePlaceRef = useRef<() => boolean>(() => false);
+
   // Tunes again once the app is back; set below, where `tune` exists.
   const retuneRef = useRef<() => void>(() => undefined);
 
@@ -1204,6 +1246,7 @@ export function LiveScreen(props: LiveScreenProps) {
   if (gate.current === null) {
     gate.current = new BackgroundGate({
       dropTune: () => {
+        keepPlace();
         clearPadHold();
         dropTune();
         // Before this returns: Vega ends an app that still holds its player shortly after it leaves (#921).
@@ -1227,7 +1270,7 @@ export function LiveScreen(props: LiveScreenProps) {
       retune: () => {
         // A catch-up can end after the screen has gone.
         if (!mountedRef.current) return;
-        retuneRef.current();
+        if (!resumePlaceRef.current()) retuneRef.current();
         // The clock was not drawn while away: show the wall clock now, not at the next minute.
         tickClockRef.current();
       },
@@ -1630,7 +1673,12 @@ export function LiveScreen(props: LiveScreenProps) {
   // tune) skips the banner at the tune and leaves the picture alone when that block is already on; `atBlockStart` (the block timer
   // only) has the banner shown instead when the block's first picture plays (`NOW_BANNER_AT_BLOCK_START`).
   const playAirRef = useRef<
-    (air: OnAir, quiet: boolean, atBlockStart?: boolean) => void
+    (
+      air: OnAir,
+      quiet: boolean,
+      atBlockStart?: boolean,
+      kept?: KeptPlace<NonNullable<typeof fill.current>>,
+    ) => void
   >(() => undefined);
   // What is on `channel` at the sitting's time (not before `atLeastMs`). A drift that has nothing on, or reaches the end of the days it was
   // started in, goes back to the clock and what is on then (Fire `followFrom`).
@@ -1656,7 +1704,12 @@ export function LiveScreen(props: LiveScreenProps) {
   // The last open found no channel, and nothing has been tuned since: a new lineup is opened again.
   const noneOn = useRef(false);
   const playAir = useCallback(
-    (air: OnAir, quiet: boolean, atBlockStart = false) => {
+    (
+      air: OnAir,
+      quiet: boolean,
+      atBlockStart = false,
+      kept?: KeptPlace<NonNullable<typeof fill.current>>,
+    ) => {
       // Nothing is tuned while the app is in the background: a block timer or a flip that settles then must not start the
       // player again.
       if (gate.current?.inBackground) {
@@ -1728,6 +1781,8 @@ export function LiveScreen(props: LiveScreenProps) {
       // Any tune ends a dead hold or stand-ins in progress (a channel change, the next block).
       cancelDead();
       const token = ++tuneToken.current;
+      if (kept?.fill) fill.current = { ...kept.fill, token, timer: null };
+      untended.current = kept ?? null;
       setOnItsWay(null);
       // Every tune drops the last one's banner-at-play; a programme starting on its own sets its own, shown once its picture plays.
       bannerAtPlay.current =
@@ -1767,18 +1822,30 @@ export function LiveScreen(props: LiveScreenProps) {
       } else {
         airing.current = { channel: number, blockStartMs: air.blockStartMs };
         onAirNow.current = air;
-        transport.current = new LiveTransport({
-          startMs: air.blockStartMs,
-          endMs: air.blockEndMs,
-          itemId: air.itemId,
-          mediaStartOffsetMs: air.offsetMs - (nowTune - air.blockStartMs),
-        });
-        reporting.current?.tuned(
-          number,
-          air.blockStartMs,
-          air.itemId,
-          air.offsetMs,
+        transport.current = new LiveTransport(
+          kept?.block ?? {
+            startMs: air.blockStartMs,
+            endMs: air.blockEndMs,
+            itemId: air.itemId,
+            mediaStartOffsetMs: air.offsetMs - (nowTune - air.blockStartMs),
+          },
         );
+        const fromMs = kept?.mediaMs ?? air.offsetMs;
+        if (kept !== undefined) {
+          // Paused before its picture, and held as a broken paused picture if none comes (Fire `tunePaused`).
+          transport.current.startPaused(fromMs, nowTune);
+          pictured.current = transport.current;
+          if (kept.watched !== null) reporting.current?.seed(kept.watched);
+        }
+        // A stand-in is never reported.
+        if (!kept?.fill) {
+          reporting.current?.tuned(
+            number,
+            air.blockStartMs,
+            air.itemId,
+            fromMs,
+          );
+        }
         // The old player is let go now, while the new stream is asked for, so its teardown and the settle wait overlap the
         // describe and are not in front of the new player (Fire stops it at the ask too). Only for a channel change: a seek,
         // a restart of the same channel and the fallback keep theirs (the fallback reuses it, `dropEngine`). `stop()` is the
@@ -1790,7 +1857,7 @@ export function LiveScreen(props: LiveScreenProps) {
           if (reuseAcrossRef.current) controller.current?.dropEngine();
           else controller.current?.stop();
         }
-        startAt(air, air.offsetMs, token);
+        startAt(air, fromMs, token);
       }
 
       const wait = msUntilBlockEnd(air, nowTune);
@@ -1950,6 +2017,7 @@ export function LiveScreen(props: LiveScreenProps) {
             controller.current?.pause();
             break;
           case "resume": {
+            untended.current = null;
             reporting.current?.unpaused();
             const air = onAirNow.current;
             const t = transport.current;
@@ -2787,6 +2855,24 @@ export function LiveScreen(props: LiveScreenProps) {
     // A channel that left the lineup while away has nothing to tune: its neighbour is opened.
     if (back !== null && dayOfChannel(latest.current.days, back)) tune(back);
     else openChannel();
+  };
+
+  resumePlaceRef.current = () => {
+    const kept = keptRef.current;
+    keptRef.current = null;
+    if (kept === null || kept.air.channel !== latest.current.channel) {
+      return false;
+    }
+    const now = Date.now();
+    const back = keptReturn(refreshDays(now), kept, now, PAUSE_HOLD_MS);
+    if (back === null) return false;
+    playAirRef.current(back.air, false, false, {
+      ...kept,
+      mediaMs: back.placeMs,
+    });
+    // The strip says "Paused" from the start.
+    applyTransport([]);
+    return true;
   };
 
   leaveRef.current = (air) => {

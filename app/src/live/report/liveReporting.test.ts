@@ -63,6 +63,21 @@ describe("LiveReporting", () => {
     expect(rig.kinds()).toEqual([]);
   });
 
+  it("gives the open block's watched time to keep, and none for another block", async () => {
+    const rig = new Rig();
+    const live = new LiveReporting(rig.reporter);
+    live.start();
+    live.tuned(7, 0, ITEM, 0);
+    live.described(facts());
+    live.playing(0);
+    await rig.at(60_000);
+    const kept = live.kept(60_000);
+    expect(kept?.key.itemId.value).toBe(ITEM);
+    expect(kept?.spans).toEqual([expect.anything()]);
+    live.tuned(8, 90_000, OTHER, 0);
+    expect(live.kept(60_000)).toBeNull();
+  });
+
   it("a flip before the dwell reports nothing", async () => {
     const rig = new Rig();
     const live = new LiveReporting(rig.reporter);

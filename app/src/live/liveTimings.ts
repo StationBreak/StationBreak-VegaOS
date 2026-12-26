@@ -38,6 +38,8 @@ export function snowLeftMs(sinceMs: number | null, nowMs: number): number {
 }
 /** How long the "Technical difficulties" slate holds before a dead programme is moved on from (the Fire's slateHold, LiveTimings.kt at v1.0.0). */
 export const SLATE_HOLD_MS = 3000;
+/** How long a paused place is kept while the app is away (the Fire's pauseHoldMax). */
+export const PAUSE_HOLD_MS = 60 * 60_000;
 /** The most left in a dead block for the sitting to move on to the next show; more gets stand-ins (the Fire's standInThreshold, 30 min). */
 export const STAND_IN_THRESHOLD_MS = 30 * 60 * 1000;
 /** How many stand-ins may fail before the ident card holds to the block's end (the Fire's standInAttempts). */
