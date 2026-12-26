@@ -1,31 +1,44 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React from "react";
-import { AppState, type AppStateStatus } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 const mockReport = jest.fn();
+const mockFresh = { on: false };
+// Vega's app-state manager: the hook listens to its "change" event.
+const mockManager = {
+  events: [] as string[],
+  addAppStateListener: (event: string, callback: (s: string) => void) => {
+    mockManager.events.push(event);
+    mockManager.listener = callback;
+    return { remove: mockManager.remove };
+  },
+  listener: null as ((s: string) => void) | null,
+  remove: jest.fn(),
+};
+jest.mock(
+  "@amazon-devices/react-native-kepler",
+  // `mockFreshManager`: a new manager object for every render, as a hook that did not keep its identity would give.
+  () => ({
+    useKeplerAppStateManager: () =>
+      mockFresh.on ? { ...mockManager } : mockManager,
+  }),
+  { virtual: true },
+);
 jest.mock("@amazon-devices/kepler-performance-api", () => ({
   useReportFullyDrawn: () => mockReport,
 }));
 
 import { loadReportFullyDrawn, useFullyDrawn } from "./fullyDrawn";
 
-let listener: ((state: AppStateStatus) => void) | null = null;
-const remove = jest.fn();
+const remove = mockManager.remove;
 
 beforeEach(() => {
   mockReport.mockReset();
   remove.mockReset();
-  listener = null;
-  jest
-    .spyOn(AppState, "addEventListener")
-    .mockImplementation((_type, callback) => {
-      listener = callback as (state: AppStateStatus) => void;
-      return { remove } as unknown as ReturnType<
-        typeof AppState.addEventListener
-      >;
-    });
+  mockManager.events.length = 0;
+  mockManager.listener = null;
+  mockFresh.on = false;
 });
 
 afterEach(() => jest.restoreAllMocks());
@@ -67,22 +80,40 @@ describe("the fully drawn marker (#164, G4)", () => {
   it("reports again when the app returns from the background, and only then", () => {
     show(true);
     mockReport.mockClear();
-    act(() => listener?.("active"));
+    act(() => mockManager.listener?.("active"));
     expect(mockReport).not.toHaveBeenCalled();
-    act(() => listener?.("background"));
+    act(() => mockManager.listener?.("background"));
     expect(mockReport).not.toHaveBeenCalled();
-    act(() => listener?.("active"));
+    act(() => mockManager.listener?.("active"));
     expect(mockReport).toHaveBeenCalledTimes(1);
-    act(() => listener?.("inactive"));
-    act(() => listener?.("active"));
+    act(() => mockManager.listener?.("inactive"));
+    act(() => mockManager.listener?.("active"));
     expect(mockReport).toHaveBeenCalledTimes(2);
   });
 
   it("a return from the background before the first screen is ready reports nothing", () => {
     show(false);
-    act(() => listener?.("background"));
-    act(() => listener?.("active"));
+    act(() => mockManager.listener?.("background"));
+    act(() => mockManager.listener?.("active"));
     expect(mockReport).not.toHaveBeenCalled();
+  });
+
+  it("a manager object that changes with every render resubscribes (one in, one out) and still reports the warm start once: the away flag survives", () => {
+    mockFresh.on = true;
+    show(true);
+    mockReport.mockClear();
+    const subscribed = mockManager.events.length;
+    act(() => mockManager.listener?.("background"));
+    // Re-renders while the app is away: each gets a new manager object, so the hook subscribes again to it.
+    show(true);
+    show(true);
+    expect(mockManager.events.length).toBe(subscribed + 2);
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(mockReport).not.toHaveBeenCalled();
+    act(() => mockManager.listener?.("active"));
+    expect(mockReport).toHaveBeenCalledTimes(1);
+    act(() => mockManager.listener?.("active"));
+    expect(mockReport).toHaveBeenCalledTimes(1);
   });
 
   it("stops watching the app state when the screen goes", () => {
@@ -123,5 +154,10 @@ describe("loading the platform's hook (#120: an OS without the module)", () => {
     expect(loadReportFullyDrawn(() => ({ useReportFullyDrawn: hook }))).toBe(
       hook,
     );
+  });
+
+  it("listens to the Kepler manager's change event, not react-native's AppState", () => {
+    show(true);
+    expect(mockManager.events).toEqual(["change"]);
   });
 });

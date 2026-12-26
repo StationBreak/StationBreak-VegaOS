@@ -3,14 +3,12 @@
 import { STAN_COLORS, STAN_GROUND } from "../stan/stanStyle";
 import React from "react";
 import {
-  AppState,
   BackHandler,
   Dimensions,
   Image,
   StyleSheet,
   Text,
   View,
-  type AppStateStatus,
 } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { earliestEnd, type LineupResult } from "../data";
@@ -87,7 +85,25 @@ import type {
 // guide) and a fake playback source, so the screen's own wiring is what runs: the tune, the background gate, the
 // unmount. All data is synthetic.
 
-const mockAppStateManager = { getComponentInstance: () => ({}) };
+// Vega's app-state manager as the screen was given it: `fakeAppState` below sets its state and sends its "change" events.
+const mockFreshManager = { on: false };
+const mockAppStateManager = {
+  state: "active" as string,
+  // Every live subscription, in order: a subscription that is removed leaves it, so a test can see the OLD one is gone after a resubscribe.
+  subs: [] as { event: string; callback: (state: string) => void }[],
+  getComponentInstance: () => ({}),
+  getCurrentState: () => mockAppStateManager.state,
+  addAppStateListener: (event: string, callback: (state: string) => void) => {
+    const sub = { event, callback };
+    mockAppStateManager.subs.push(sub);
+    return {
+      remove: () => {
+        const at = mockAppStateManager.subs.indexOf(sub);
+        if (at >= 0) mockAppStateManager.subs.splice(at, 1);
+      },
+    };
+  },
+};
 // The screen's remote-key handler, as the (mocked) `useTVEventHandler` was given it last.
 let mockKeyHandler:
   ((event: { eventType: string; eventKeyAction: number }) => void) | null =
@@ -95,7 +111,9 @@ let mockKeyHandler:
 jest.mock(
   "@amazon-devices/react-native-kepler",
   () => ({
-    useKeplerAppStateManager: () => mockAppStateManager,
+    // `mockFreshManager`: a new manager object for every render, as a hook that did not keep its identity would give.
+    useKeplerAppStateManager: () =>
+      mockFreshManager.on ? { ...mockAppStateManager } : mockAppStateManager,
     useTVEventHandler: (
       handler: (event: { eventType: string; eventKeyAction: number }) => void,
     ) => {
@@ -330,24 +348,20 @@ function fakePlayback() {
   return { source: source as PlaybackSource & typeof source, pending };
 }
 
-const ORIGINAL_APP_STATE = AppState.currentState;
-
-/** The app's lifecycle: starts as `current`, and the test sends the changes. */
+/** The app's lifecycle: starts as `current`, and the test sends the changes (the manager's "change" event words). */
+type AppStateStatus = "active" | "background" | "inactive" | "unknown";
 function fakeAppState(current: AppStateStatus = "active") {
-  let listener: ((state: AppStateStatus) => void) | null = null;
-  Object.defineProperty(AppState, "currentState", {
-    value: current,
-    configurable: true,
-    writable: true,
-  });
-  jest
-    .spyOn(AppState, "addEventListener")
-    .mockImplementation((_type, callback) => {
-      listener = callback as (state: AppStateStatus) => void;
-      return { remove: jest.fn() };
-    });
+  mockAppStateManager.state = current;
+  mockAppStateManager.subs = [];
   return {
-    send: (state: AppStateStatus) => act(() => listener?.(state)),
+    send: (state: AppStateStatus) =>
+      act(() => {
+        // The manager's own state moves with the event it sends.
+        mockAppStateManager.state = state;
+        for (const sub of [...mockAppStateManager.subs]) {
+          if (sub.event === "change") sub.callback(state);
+        }
+      }),
   };
 }
 
@@ -384,6 +398,7 @@ beforeEach(() => {
   mockSheetProps = null;
   mockSheetKeys.length = 0;
   app = fakeAppState();
+  mockFreshManager.on = false;
 });
 
 afterEach(() => {
@@ -391,11 +406,6 @@ afterEach(() => {
   mounted = null;
   jest.useRealTimers();
   jest.restoreAllMocks();
-  Object.defineProperty(AppState, "currentState", {
-    value: ORIGINAL_APP_STATE,
-    configurable: true,
-    writable: true,
-  });
 });
 
 describe("LiveScreen", () => {
@@ -3348,6 +3358,43 @@ describe("LiveScreen", () => {
     await act(async () => pending[1].answer(NEXT_TARGET));
     expect(controller().start).toHaveBeenCalledTimes(1);
     expect(controller().start).toHaveBeenCalledWith(NEXT_TARGET);
+  });
+
+  it("a manager object that changes with every render makes no second release and no second retune: the gate is entered once and left once", async () => {
+    mockFreshManager.on = true;
+    const { source, pending } = fakePlayback();
+    mount(source, { startChannel: 2 });
+    expect(pending.map((p) => p.id)).toEqual(["c"]);
+    const again = () =>
+      act(() => {
+        mounted?.update(
+          <LiveScreen
+            kidsLock={null}
+            run={RUN}
+            playback={source}
+            onExit={jest.fn()}
+            startChannel={2}
+          />,
+        );
+      });
+    const live = () => mockAppStateManager.subs.map((sub) => sub.event).sort();
+    expect(live()).toEqual(["change", "focus"]);
+    app.send("background");
+    // Re-renders while away: the screen subscribes again to each new manager object (which still says background); the old
+    // subscriptions are removed, so there is one of each at any time and a "change" reaches the gate once.
+    again();
+    again();
+    expect(live()).toEqual(["change", "focus"]);
+    expect(controller().stop).toHaveBeenCalledTimes(1);
+    expect(source.release).toHaveBeenCalledTimes(1);
+    app.send("active");
+    again();
+    expect(pending.map((p) => p.id)).toEqual(["c", "c"]);
+    // A second trip away and back works the same way.
+    app.send("background");
+    expect(source.release).toHaveBeenCalledTimes(2);
+    app.send("active");
+    expect(pending.map((p) => p.id)).toEqual(["c", "c", "c"]);
   });
 
   it("tunes the channel the viewer flipped to on return, not the one it opened on", async () => {

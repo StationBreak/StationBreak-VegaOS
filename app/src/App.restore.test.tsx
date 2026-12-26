@@ -408,6 +408,12 @@ jest.mock("./debugTrace", () => ({ trace: jest.fn(), traceError: jest.fn() }));
 const mockOpening = { real: false };
 jest.mock("@amazon-devices/react-native-kepler", () => ({
   useTVEventHandler: () => undefined,
+  // Vega's app-state manager (the fully drawn marker listens to it).
+  useKeplerAppStateManager: () => ({
+    getCurrentState: () => "active",
+    addAppStateListener: () => ({ remove: () => undefined }),
+    getComponentInstance: () => ({}),
+  }),
 }));
 jest.mock("./stan/OpeningHost", () => {
   const actual = jest.requireActual("./stan/OpeningHost");
