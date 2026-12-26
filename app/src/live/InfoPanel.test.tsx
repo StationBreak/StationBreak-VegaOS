@@ -72,10 +72,25 @@ describe("InfoPanel (Fire ProgramInfoOverlay)", () => {
     const to = jest
       .spyOn(scroll.instance as ScrollView, "scrollTo")
       .mockImplementation(() => undefined);
-    sized(100, 130);
+    const faded = () =>
+      ["top", "bottom"].filter(
+        (edge) =>
+          tree.root.findAll((n) => n.props.testID === `info-fade-${edge}`)
+            .length > 0,
+      );
+    expect(faded()).toEqual([]);
+    act(() => sized(100, 130));
+    // More below only, then more above only once stepped to the end (Fire `fadeClippedEdges`).
+    expect(faded()).toEqual(["bottom"]);
+    act(() => {
+      expect(stepRef.current?.(true)).toBe(true);
+    });
+    expect(faded()).toEqual(["top"]);
     expect(stepRef.current?.(true)).toBe(true);
-    expect(stepRef.current?.(true)).toBe(true);
-    expect(stepRef.current?.(false)).toBe(true);
+    act(() => {
+      expect(stepRef.current?.(false)).toBe(true);
+    });
+    expect(faded()).toEqual(["bottom"]);
     expect(to.mock.calls.map((c) => (c[0] as { y: number }).y)).toEqual([
       30, 30, 0,
     ]);

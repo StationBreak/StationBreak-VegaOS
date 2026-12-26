@@ -15,7 +15,6 @@ import {
   helpOf,
   hintsOf,
   choiceArrow,
-  FADE_OPACITIES,
   edgeFadesFor,
   rowsHeightFor,
   windowOffsetFor,
@@ -26,6 +25,7 @@ import {
   pressSheet,
   rowsOf,
 } from "./settingsSheet";
+import { FADE_OPACITIES } from "../layout/EdgeFade";
 import { familyViewOf } from "../kids/useFamilyMode";
 
 // The Settings sheet's logic (Fire: GuideSettings.kt `SettingsRow` / `SettingsGroup`): Vega has the Library group's Libraries link and the

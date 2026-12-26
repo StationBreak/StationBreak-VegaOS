@@ -492,10 +492,6 @@ export function edgeFadesFor(
 }
 
 /**
- * The fade as stacked strips (Vega has no gradient primitive in this app): `FADE_STEPS` strips each `FADE_STRIP` design px tall (together Fire's 24 dp,
- * 48 px at the design scale), the strip at the window's edge the most opaque. Each is the sheet's own colour at this opacity.
+ * The height of each of the fade's strips (`layout/EdgeFade.tsx`) in design px: six of them are Fire's 24 dp, 48 px at the design scale.
  */
-export const FADE_OPACITIES: readonly number[] = Object.freeze([
-  0.92, 0.75, 0.57, 0.4, 0.24, 0.1,
-]);
 export const FADE_STRIP = 8;
