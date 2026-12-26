@@ -172,6 +172,23 @@ describe("Guide channel box identity", () => {
     }
   });
 
+  it("puts Next on a line that is seen only when the whole of it fits (Fire OnNowRow)", () => {
+    const tree = onChannel();
+    const box = tree.root.find(
+      (n) =>
+        (n.type as unknown) === "View" && n.props.testID === "channel-on-now",
+    );
+    const style = StyleSheet.flatten(box.props.style);
+    expect(style).toMatchObject({ flexWrap: "wrap", overflow: "hidden" });
+    // One line high, whatever wraps.
+    expect(style.height).toBe(30);
+    const next = box
+      .findAll((n) => (n.type as unknown) === "Text")
+      .filter((n) => n.children.join("").includes("Next: "));
+    expect(next).toHaveLength(1);
+    expect(StyleSheet.flatten(next[0].props.style).lineHeight).toBe(30);
+  });
+
   it("sizes the words as Fire's 11, 20 and 10 sp", () => {
     const tree = onChannel();
     expect(textStyle(tree, "CHANNEL 40").fontSize).toBe(22);
