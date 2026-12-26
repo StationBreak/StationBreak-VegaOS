@@ -19,6 +19,7 @@ import { SetupButton } from "../setup/SetupFrame";
 import type { GuideColors } from "../layout/guideTheme";
 import { useScaledStyles } from "../layout/useScaledStyles";
 import { ORDER_NAMES } from "./channelSheetText";
+import type { Question } from "./BuilderQuestion";
 import { FamilyRows, type NumbersOf } from "./FamilyRows";
 
 const NEXT_ORDER: Record<PlayOrder, PlayOrder> = {
@@ -70,8 +71,7 @@ export function PlayRows(props: {
   readonly preferred: boolean;
   readonly numbers: NumbersOf;
   /** `FamilyRows`' question, which the screen holds. */
-  readonly asking: boolean;
-  readonly onAsk: (asking: boolean) => void;
+  readonly onAsk: (question: Question) => void;
 }): React.JSX.Element {
   const { draft, onChange } = props;
   const styles = useScaledStyles(stylesFor);
@@ -104,7 +104,6 @@ export function PlayRows(props: {
         draft={draft}
         numbers={props.numbers}
         onChange={onChange}
-        asking={props.asking}
         onAsk={props.onAsk}
       />
     </>

@@ -8,8 +8,12 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { ChannelDraft, FamilyTier } from "@stationbreak/core";
 import { Text } from "../layout/Text";
 import { SetupButton } from "../setup/SetupFrame";
+import { BuilderQuestion, type Question } from "./BuilderQuestion";
 import { FamilyRows } from "./FamilyRows";
 
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  TVFocusGuideView: "TVFocusGuideView",
+}));
 jest.mock("../setup/SetupFrame", () => ({ SetupButton: () => null }));
 
 const DRAFT: ChannelDraft = {
@@ -47,16 +51,20 @@ describe("the family rows", () => {
   let held: ChannelDraft;
   function Harness(props: { readonly free: typeof FREE }) {
     const [draft, setDraft] = useState(DRAFT);
-    const [asking, setAsking] = useState(false);
+    const [question, ask] = useState<Question | null>(null);
     held = draft;
     return (
-      <FamilyRows
-        draft={draft}
-        numbers={(tier) => props.free[tier ?? "none"]}
-        onChange={(next) => setDraft((was) => ({ ...was, ...next }))}
-        asking={asking}
-        onAsk={setAsking}
-      />
+      <>
+        <FamilyRows
+          draft={draft}
+          numbers={(tier) => props.free[tier ?? "none"]}
+          onChange={(next) => setDraft((was) => ({ ...was, ...next }))}
+          onAsk={ask}
+        />
+        {question === null ? null : (
+          <BuilderQuestion question={question} onKeep={() => ask(null)} />
+        )}
+      </>
     );
   }
   const open = (free = FREE) =>

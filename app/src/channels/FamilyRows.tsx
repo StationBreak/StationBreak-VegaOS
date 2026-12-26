@@ -15,6 +15,7 @@ import { Text } from "../layout/Text";
 import { SetupButton } from "../setup/SetupFrame";
 import type { GuideColors } from "../layout/guideTheme";
 import { useScaledStyles } from "../layout/useScaledStyles";
+import type { Question } from "./BuilderQuestion";
 import { bandFullLine, TIER_NAMES } from "./familyText";
 
 const NEXT_TIER: Record<FamilyTier, FamilyTier> = {
@@ -30,11 +31,10 @@ export function FamilyRows(props: {
   readonly draft: ChannelDraft;
   readonly numbers: NumbersOf;
   readonly onChange: (next: Partial<ChannelDraft>) => void;
-  /** Whether the question before turning it off is up; Back closes it, so the screen holds it. */
-  readonly asking: boolean;
-  readonly onAsk: (asking: boolean) => void;
+  /** Puts the question before turning it off; the screen holds and draws it. */
+  readonly onAsk: (question: Question) => void;
 }): React.JSX.Element {
-  const { draft, asking, onAsk } = props;
+  const { draft, onAsk } = props;
   const styles = useScaledStyles(stylesFor);
   // Said only of the draft that was turned: any later change takes it down.
   const [full, setFull] = useState<{
@@ -49,31 +49,20 @@ export function FamilyRows(props: {
     }
     props.onChange(withTier(draft, tier, free));
   };
-  if (asking)
-    return (
-      <>
-        <Text style={styles.text}>
-          This channel will no longer be held to kids content
-        </Text>
-        <SetupButton
-          label="Keep it on"
-          preferred
-          onPress={() => onAsk(false)}
-        />
-        <SetupButton
-          label="Turn off"
-          onPress={() => {
-            onAsk(false);
-            turn(null);
-          }}
-        />
-      </>
-    );
   return (
     <>
       <SetupButton
         label={`Family channel: ${draft.tier === null ? "Off" : "On"}`}
-        onPress={() => (draft.tier === null ? turn("tots") : onAsk(true))}
+        onPress={() =>
+          draft.tier === null
+            ? turn("tots")
+            : onAsk({
+                text: "This channel will no longer be held to kids content",
+                action: "Turn off",
+                keep: "Keep it on",
+                onAction: () => turn(null),
+              })
+        }
       />
       {draft.tier === null ? (
         // There to see, dimmed and no stop of the focus (Fire `CapOff`).

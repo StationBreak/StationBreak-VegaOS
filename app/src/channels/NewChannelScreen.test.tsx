@@ -23,7 +23,11 @@ jest.mock("./SourcesScreen", () => ({
     props.children ?? null,
 }));
 jest.mock("./NarrowScreen", () => ({ NarrowScreen: () => null }));
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  TVFocusGuideView: "TVFocusGuideView",
+}));
 jest.mock("../setup/SetupFrame", () => ({
+  CoveredContext: jest.requireActual("react").createContext(false),
   SetupButton: () => null,
   SetupField: () => null,
 }));

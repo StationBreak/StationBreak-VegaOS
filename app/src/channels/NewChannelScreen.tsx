@@ -10,8 +10,9 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { hasPool, type ChannelDraft } from "@stationbreak/core";
 import { Text } from "../layout/Text";
 import { BuilderHead } from "./BuilderHead";
+import { BuilderQuestion, type Question } from "./BuilderQuestion";
 import { problemShown } from "./familyText";
-import { SetupButton, SetupField } from "../setup/SetupFrame";
+import { CoveredContext, SetupButton, SetupField } from "../setup/SetupFrame";
 import { addBackListener } from "../stan/openingGate";
 import type { GuideColors } from "../layout/guideTheme";
 import { useScreenPadding } from "../layout/ScreenFitContext";
@@ -56,8 +57,7 @@ export function NewChannelScreen(props: {
   const [draft, setDraft] = useState(props.draft);
   const [step, setStep] = useState<Step>("sources");
   const [narrowing, setNarrowing] = useState(false);
-  const [leaving, setLeaving] = useState(false);
-  const [asking, setAsking] = useState(false);
+  const [question, ask] = useState<Question | null>(null);
   // What the last save came to says nothing of the draft once it is changed (Fire clears it).
   const [stale, setStale] = useState<string | null>(null);
   const message = props.message === stale ? null : props.message;
@@ -72,16 +72,21 @@ export function NewChannelScreen(props: {
     const sub = addBackListener(() => {
       if (saving) return true;
       if (narrowing) setNarrowing(false);
-      else if (asking) setAsking(false);
-      else if (leaving) setLeaving(false);
+      else if (question !== null) ask(null);
       else if (step === "name") setStep("play");
       else if (step === "play") setStep("sources");
-      else if (dirty) setLeaving(true);
+      else if (dirty)
+        ask({
+          text: "Leave without saving?",
+          action: "Leave",
+          keep: "Keep building",
+          onAction: onBack,
+        });
       else onBack();
       return true;
     });
     return () => sub.remove();
-  }, [onBack, saving, narrowing, asking, leaving, step, dirty]);
+  }, [onBack, saving, narrowing, question, step, dirty]);
   const change = (next: Partial<ChannelDraft>) => {
     if (!saving) setStale(props.message);
     setDraft((was) => ({ ...was, ...next }));
@@ -116,19 +121,7 @@ export function NewChannelScreen(props: {
   );
 
   let body: React.JSX.Element;
-  if (leaving) {
-    body = (
-      <View style={styles.column}>
-        <Text style={styles.text}>Leave without saving?</Text>
-        <SetupButton
-          label="Keep building"
-          preferred
-          onPress={() => setLeaving(false)}
-        />
-        <SetupButton label="Leave" onPress={onBack} />
-      </View>
-    );
-  } else if (narrowing) {
+  if (narrowing) {
     body = (
       <NarrowScreen
         library={library}
@@ -173,8 +166,7 @@ export function NewChannelScreen(props: {
               onChange={change}
               preferred
               numbers={props.numbers}
-              asking={asking}
-              onAsk={setAsking}
+              onAsk={ask}
             />
             <KeptRows draft={draft} from={props.keptFrom} onChange={change} />
             {previewed}
@@ -223,7 +215,16 @@ export function NewChannelScreen(props: {
       </ScrollView>
     );
   }
-  return <View style={[styles.screen, padding]}>{body}</View>;
+  return (
+    <View style={[styles.screen, padding]}>
+      <CoveredContext.Provider value={question !== null}>
+        {body}
+      </CoveredContext.Provider>
+      {question === null ? null : (
+        <BuilderQuestion question={question} onKeep={() => ask(null)} />
+      )}
+    </View>
+  );
 }
 
 const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
