@@ -282,3 +282,36 @@ test("groupedResultIsAPrefixPerGroupWithinBudget", () => {
     }
   });
 });
+
+// The fits stop filling `reach` once the whole budget is made; the items they choose must be those of the whole table.
+test("stoppingEarlyChoosesWhatTheWholeTableWould", () => {
+  const whole = (candidates: ScheduleItem[], budget: number): number[] => {
+    const size = (i: number) => Number(candidates[i].runtimeMs / 1_000n);
+    const reach = new Array<number>(budget + 1).fill(-1);
+    reach[0] = -2;
+    candidates.forEach((_, i) => {
+      for (let s = budget; s >= size(i); s--) {
+        if (reach[s] === -1 && reach[s - size(i)] !== -1) reach[s] = i;
+      }
+    });
+    let s = budget;
+    while (reach[s] === -1) s--;
+    const chosen: number[] = [];
+    for (; s > 0; s -= size(reach[s])) chosen.unshift(reach[s]);
+    return chosen;
+  };
+  forAllCases("earlyStop", 903, 300, (gen) => {
+    const budget = gen.nextInt(1, 400);
+    const candidates = Array.from({ length: gen.nextInt(1, 40) }, (_, i) =>
+      testItem(idAt(i + 1), {
+        runtimeMs: BigInt(gen.nextInt(1, budget)) * 1_000n,
+      }),
+    );
+    const expected = whole(candidates, budget);
+    expect(bestFit(candidates, budget * 1_000, weightMs)).toEqual(expected);
+    // Every item its own group: the grouped fit is the same subset-sum.
+    expect(
+      bestGroupedFit(candidates, (it) => it.id, budget * 1_000, weightMs),
+    ).toEqual(expected);
+  });
+});
