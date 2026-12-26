@@ -201,5 +201,18 @@ describe("a builder being made ready", () => {
       mockRemote({ eventType: "down", eventKeyAction: 0 });
     });
     expect(onMoved).toHaveBeenCalledTimes(1);
+    // The sheet opening counts too, the focus staying on its row: to the first row, its actions, About (last).
+    const press = async (...events: string[]) => {
+      for (const eventType of events) {
+        await act(async () => {
+          mockRemote({ eventType, eventKeyAction: 0 });
+        });
+      }
+    };
+    await press("down", "down", "select");
+    await press(...Array<string>(9).fill("down"));
+    onMoved.mockClear();
+    await press("select");
+    expect(onMoved).toHaveBeenCalledTimes(1);
   });
 });
