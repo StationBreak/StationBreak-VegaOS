@@ -589,6 +589,10 @@ describe("SettingsSheet: Family Mode", () => {
     down(1);
     press("select");
     expect(onRow).not.toHaveBeenCalled();
+    // The user guide is the sheet's own screen: its address is not shown.
+    down(1);
+    press("select");
+    expect(text(tree)).not.toContain("stationbreak.tv/guide");
     // The look rows still work.
     expect(onFamily).not.toHaveBeenCalled();
   });
