@@ -4,7 +4,7 @@
 // move between rows, Select on an Action row does it (or asks first), Back closes. Vega has the Picture group's Appearance and Screen fit, the Playback group's channel-change style, where there is a server
 // the Library group (the Fire's [Libraries, SyncNow]; SyncNow is Update library, a rebuild of the lineup here) and the Account group's Sign
 // out; the other rows and groups come with their own changes.
-// Family Mode (Fire: Kids Mode, renamed) switches the rows that could sidestep it off (`KIDS_LOCKED_ROWS`): see `isInert`.
+// Family Mode (Fire: Kids Mode, renamed) switches the rows that could sidestep it, and the user guide, off (`KIDS_LOCKED_ROWS`): see `isInert`.
 
 import {
   backHint,
@@ -173,8 +173,14 @@ export function pressSheet(
   }
 }
 
-/** The rows Family Mode switches off while it is on (Fire `KIDS_LOCKED_ROWS`, the ones Vega has: Libraries, Update library, Sign out). */
-const LOCKED_ROWS: readonly SettingsRow[] = ["libraries", "update", "signOut"];
+/** The rows Family Mode switches off while it is on (Fire `KIDS_LOCKED_ROWS`, the ones Vega has). The user guide tells how to
+ *  recover a PIN, so a child is not one scan from it. */
+const LOCKED_ROWS: readonly SettingsRow[] = [
+  "libraries",
+  "update",
+  "signOut",
+  "userGuide",
+];
 
 /** Fire `guide_kids_locked`: the line under a row Family Mode has switched off. */
 export const LOCKED_NOTE = "Turn off Family Mode first";
