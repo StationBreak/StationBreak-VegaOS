@@ -607,9 +607,6 @@ function HelpWell({
   );
 }
 
-// One edge's fade: thin strips of the sheet's own colour at stepped opacity over the rows, strongest at the edge, so a cut-off row reads as "more
-// beyond" (Fire `scrollEdgeFade`). Decorative: it takes no touch or focus and is hidden from a screen reader.
-
 // The cap row's three words as Fire's segmented `CapRow` (Tots | Kids | Teens): the chosen one filled, none while the lock is unknown,
 // when the row is dimmed.
 function CapSegments({
