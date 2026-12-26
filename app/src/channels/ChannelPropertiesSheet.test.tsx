@@ -111,7 +111,7 @@ describe("statusLine (Fire `Status`)", () => {
   it("says why a channel is not on, or off", () => {
     expect(
       statusLine(row({ group: "shelf", shelfReason: "optIn" }), since, false),
-    ).toBe("Not switched on  ·  Only on if you switch it on");
+    ).toBe("Not switched on  ·  Stays off until you switch it on");
     expect(statusLine(row({ group: "off" }), since, false)).toBe(
       "Off  ·  you switched it off",
     );
