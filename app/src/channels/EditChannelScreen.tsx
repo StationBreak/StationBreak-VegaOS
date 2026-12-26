@@ -8,6 +8,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { canReshuffle, type ChannelDraft } from "@stationbreak/core";
 import { Text } from "../layout/Text";
+import { BuilderHead } from "./BuilderHead";
 import { problemShown } from "./familyText";
 import { SetupButton, SetupField } from "../setup/SetupFrame";
 import { addBackListener } from "../stan/openingGate";
@@ -136,7 +137,9 @@ export function EditChannelScreen(props: {
             </>
           ) : (
             <>
-              <Text style={styles.text}>Edit</Text>
+              <BuilderHead title={draft.name.trim() || props.draft.name}>
+                <Text style={styles.preview}>Edit</Text>
+              </BuilderHead>
               <SetupField
                 label="Name"
                 hint="Name"

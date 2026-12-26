@@ -9,6 +9,7 @@ import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { hasPool, type ChannelDraft } from "@stationbreak/core";
 import { Text } from "../layout/Text";
+import { BuilderHead } from "./BuilderHead";
 import { problemShown } from "./familyText";
 import { SetupButton, SetupField } from "../setup/SetupFrame";
 import { addBackListener } from "../stan/openingGate";
@@ -87,10 +88,11 @@ export function NewChannelScreen(props: {
   };
 
   const head = (
-    <>
-      <Text numberOfLines={1} style={styles.text}>
-        {props.copy ? draft.name.trim() || props.draft.name : "New channel"}
-      </Text>
+    <BuilderHead
+      title={
+        props.copy ? draft.name.trim() || props.draft.name : "New channel"
+      }
+    >
       <View style={styles.strip}>
         {STEPS.map(([key, name]) => (
           <Text key={key} style={key === step ? styles.current : styles.other}>
@@ -98,7 +100,7 @@ export function NewChannelScreen(props: {
           </Text>
         ))}
       </View>
-    </>
+    </BuilderHead>
   );
   const preview =
     previewLine === null ? null : (

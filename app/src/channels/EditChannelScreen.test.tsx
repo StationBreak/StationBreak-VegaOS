@@ -6,7 +6,7 @@ import React from "react";
 import { ScrollView } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { draftProblem, type ChannelDraft } from "@stationbreak/core";
-import { SetupButton } from "../setup/SetupFrame";
+import { SetupButton, SetupField } from "../setup/SetupFrame";
 import { EditChannelScreen } from "./EditChannelScreen";
 import { SourcesScreen } from "./SourcesScreen";
 import { NarrowScreen } from "./NarrowScreen";
@@ -100,6 +100,20 @@ describe("the edit sheet", () => {
     act(() => tree!.unmount());
     open(DRAFT, wrong);
     expect(texts().filter((t) => t === wrong)).toHaveLength(1);
+  });
+
+  it("is headed by the channel's name over Edit, and the stored one once cleared", () => {
+    const head = () =>
+      tree!.root
+        .findAll((n) => (n.type as unknown) === "Text")
+        .slice(0, 2)
+        .map((n) => n.props.children);
+    open();
+    expect(head()).toEqual([DRAFT.name, "Edit"]);
+    act(() => tree!.root.findByType(SetupField).props.onChangeText("  "));
+    expect(head()).toEqual([DRAFT.name, "Edit"]);
+    act(() => tree!.root.findByType(SetupField).props.onChangeText("Oaters"));
+    expect(head()).toEqual(["Oaters", "Edit"]);
   });
 
   it("turns the order and the caps, and saves what they say", () => {
