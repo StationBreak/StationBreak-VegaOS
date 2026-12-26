@@ -8,6 +8,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, View, useWindowDimensions } from "react-native";
 import type { ItemDetails } from "@stationbreak/core";
 import { slotOf } from "../guide/guideDetails";
+import { EdgeFade, FADE_OPACITIES } from "../layout/EdgeFade";
 import type { LoadDetails } from "../guide/useItemDetails";
 import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
 import { useSafeInsets } from "../layout/ScreenFitContext";
@@ -15,11 +16,14 @@ import { Text } from "../layout/Text";
 import { guideProse, guideText } from "../layout/typography";
 import { chromeSurface } from "./chromeSurface";
 import { oneLine } from "./oneLine";
+import { edgeFadesFor } from "./settingsSheet";
 import { bannerNumber, type TuneBannerData } from "./TuneBanner";
 
 /** The overview shows six lines, and Up and Down move it three (Fire `OVERVIEW_MAX_LINES`, `OVERVIEW_STEP_LINES`). */
 const LINES = 6;
 const STEP_LINES = 3;
+/** A clipped edge of the overview fades over this much of the box (Fire `FADE_FRACTION`). */
+const FADE_FRACTION = 0.25;
 /** The skeleton's bars, as parts of the panel's width (Fire `SKELETON_WIDTHS`). */
 const SKELETON = ["100%", "92%", "60%"] as const;
 
@@ -75,6 +79,16 @@ export function InfoPanel({
 
   const scroll = useRef<ScrollView>(null);
   const sizes = useRef({ view: 0, content: 0, at: 0 });
+  // Which edges of the overview have more behind them (Fire `fadeClippedEdges`).
+  const [fades, setFades] = useState({ top: false, bottom: false });
+  const fade = () => {
+    const { view, content, at } = sizes.current;
+    const next = edgeFadesFor(at, view, content);
+    setFades((now) =>
+      now.top === next.top && now.bottom === next.bottom ? now : next,
+    );
+  };
+  const stripHeight = (s(36) * LINES * FADE_FRACTION) / FADE_OPACITIES.length;
   stepRef.current = (forward) => {
     const { view, content, at } = sizes.current;
     const end = content - view;
@@ -83,6 +97,7 @@ export function InfoPanel({
     const to = Math.min(end, Math.max(0, at + (forward ? step : -step)));
     sizes.current.at = to;
     scroll.current?.scrollTo({ y: to, animated: false });
+    fade();
     return true;
   };
   useEffect(
@@ -153,28 +168,48 @@ export function InfoPanel({
         </Text>
       )}
       {details !== null && details.overview !== null && (
-        <ScrollView
-          ref={scroll}
-          focusable={false}
-          style={{ maxHeight: s(36) * LINES, flexGrow: 0, marginTop: s(8) }}
-          onLayout={(e) => {
-            sizes.current.view = e.nativeEvent.layout.height;
-          }}
-          onContentSizeChange={(_, height) => {
-            sizes.current.content = height;
-          }}
-        >
-          <Text
-            testID="info-overview"
-            style={{
-              ...guideProse(s(26)),
-              lineHeight: s(36),
-              color: colors.textPrimary,
+        <View style={{ marginTop: s(8) }}>
+          <ScrollView
+            ref={scroll}
+            focusable={false}
+            style={{ maxHeight: s(36) * LINES, flexGrow: 0 }}
+            onLayout={(e) => {
+              sizes.current.view = e.nativeEvent.layout.height;
+              fade();
+            }}
+            onContentSizeChange={(_, height) => {
+              sizes.current.content = height;
+              fade();
             }}
           >
-            {details.overview}
-          </Text>
-        </ScrollView>
+            <Text
+              testID="info-overview"
+              style={{
+                ...guideProse(s(26)),
+                lineHeight: s(36),
+                color: colors.textPrimary,
+              }}
+            >
+              {details.overview}
+            </Text>
+          </ScrollView>
+          {fades.top && (
+            <EdgeFade
+              edge="top"
+              color={colors.page}
+              stripHeight={stripHeight}
+              id="info-fade-top"
+            />
+          )}
+          {fades.bottom && (
+            <EdgeFade
+              edge="bottom"
+              color={colors.page}
+              stripHeight={stripHeight}
+              id="info-fade-bottom"
+            />
+          )}
+        </View>
       )}
       {asks && answer === null && (
         <View

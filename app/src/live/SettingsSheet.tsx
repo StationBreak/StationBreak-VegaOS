@@ -10,6 +10,7 @@ import { teletype } from "../stan/stanStyle";
 import { TELETYPE_TRACKING } from "../guide/MetaRow";
 import { traceFields } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
+import { EdgeFade, FADE_OPACITIES } from "../layout/EdgeFade";
 import { leftPanelStyle } from "../layout/fitLayout";
 import { useChannelChange } from "../layout/ChannelChangeContext";
 import {
@@ -40,7 +41,6 @@ import {
   familyArrow,
   familySelect,
   familyValue,
-  FADE_OPACITIES,
   FADE_STRIP,
   edgeFadesFor,
   noteClearOffset,
@@ -504,8 +504,22 @@ export function SettingsSheet({
               </View>
             ))}
           </View>
-          {fades.top && <EdgeFade edge="top" styles={styles} />}
-          {fades.bottom && <EdgeFade edge="bottom" styles={styles} />}
+          {fades.top && (
+            <EdgeFade
+              edge="top"
+              color={colors.sheet}
+              stripHeight={scaleFor(width)(FADE_STRIP)}
+              id="settings-fade-top"
+            />
+          )}
+          {fades.bottom && (
+            <EdgeFade
+              edge="bottom"
+              color={colors.sheet}
+              stripHeight={scaleFor(width)(FADE_STRIP)}
+              id="settings-fade-bottom"
+            />
+          )}
         </View>
         <View
           testID="settings-foot"
@@ -588,32 +602,6 @@ function HelpWell({
         >
           {help.text}
         </Text>
-      )}
-    </View>
-  );
-}
-
-// One edge's fade: thin strips of the sheet's own colour at stepped opacity over the rows, strongest at the edge, so a cut-off row reads as "more
-// beyond" (Fire `scrollEdgeFade`). Decorative: it takes no touch or focus and is hidden from a screen reader.
-function EdgeFade({
-  edge,
-  styles,
-}: {
-  edge: "top" | "bottom";
-  styles: ReturnType<typeof stylesFor>;
-}) {
-  return (
-    <View
-      testID={`settings-fade-${edge}`}
-      pointerEvents="none"
-      aria-hidden={true}
-      importantForAccessibility="no-hide-descendants"
-      style={edge === "top" ? styles.fadeTop : styles.fadeBottom}
-    >
-      {(edge === "top" ? FADE_OPACITIES : [...FADE_OPACITIES].reverse()).map(
-        (opacity) => (
-          <View key={opacity} style={[styles.fadeStrip, { opacity }]} />
-        ),
       )}
     </View>
   );
@@ -767,10 +755,6 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
     // The rows take what the title and the foot leave and scroll (Fire: a weighted, scrolling column), so the well and hints are always on screen.
     inner: { flex: 1 },
     rows: { flex: 1, overflow: "hidden" },
-    // The edge fades: the strips are the sheet's colour (`colors.sheet`, the panel's own), pinned to the window's top and bottom.
-    fadeTop: { position: "absolute", left: 0, right: 0, top: 0 },
-    fadeBottom: { position: "absolute", left: 0, right: 0, bottom: 0 },
-    fadeStrip: { height: s(FADE_STRIP), backgroundColor: colors.sheet },
     // The content takes its own height (not the window's) and is moved by `translateY`.
     content: { position: "absolute", left: 0, right: 0, top: 0, gap: s(4) },
     // The well and the hint row sit together at the foot of the sheet. The well reserves two lines (Fire `RESERVED_LINES`).
