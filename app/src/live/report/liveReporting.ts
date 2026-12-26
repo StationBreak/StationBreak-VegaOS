@@ -9,7 +9,7 @@ import {
 import type { PlayMethod } from "@stationbreak/core";
 import type { PlaybackReporter } from "./playbackReporter";
 import { Visiting } from "./visiting";
-import type { AiringKey } from "./watchLedger";
+import type { AiringKey, WatchSnapshot } from "./watchLedger";
 
 /** What a server stream tells the reporter about itself (the reference's ReportFacts): its source, play session and method. */
 export interface ReportFacts {
@@ -27,7 +27,6 @@ interface Block {
   tunedAt: number;
   facts: ReportFacts | null;
 }
-import type { WatchSnapshot } from "./watchLedger";
 
 /**
  * The live screen's side of playback reporting (the reference's Sitting.holdReporting, simplified to this port's live

@@ -92,7 +92,7 @@ import type { PinPadHost } from "../kids/useFamilyMode";
 import type { FamilyIntent, FamilyView } from "./settingsSheet";
 import { useLiveCrash } from "./liveRecovery";
 import { pictureLeadOf } from "./pictureLead";
-import { returnTo, type KeptPlace } from "./keptPlace";
+import { keptReturn, type KeptPlace } from "./keptPlace";
 import { StationCard } from "./StationCard";
 import {
   NO_CHANNELS_SPEC,
@@ -1215,10 +1215,11 @@ export function LiveScreen(props: LiveScreenProps) {
     // A step still settling is where the viewer is going.
     t.hold(now);
     const mediaMs = t.mediaAt(now, null);
-    const standIn = fill.current?.token === tuneToken.current;
+    const standIn =
+      fill.current?.token === tuneToken.current ? fill.current : null;
     keptRef.current = {
       block: t.block,
-      air: standIn ? fill.current!.dead : air,
+      air: standIn?.dead ?? air,
       mediaMs,
       keptAtMs: untended.current?.keptAtMs ?? Date.now(),
       // Before its picture no visit is open yet: what was kept with it still counts.
@@ -1227,7 +1228,7 @@ export function LiveScreen(props: LiveScreenProps) {
         : (reporting.current?.kept(mediaMs) ??
           untended.current?.watched ??
           null),
-      fill: standIn ? fill.current : null,
+      fill: standIn,
     };
   };
 
@@ -2863,7 +2864,7 @@ export function LiveScreen(props: LiveScreenProps) {
       return false;
     }
     const now = Date.now();
-    const back = returnTo(refreshDays(now), kept, now, PAUSE_HOLD_MS);
+    const back = keptReturn(refreshDays(now), kept, now, PAUSE_HOLD_MS);
     if (back === null) return false;
     playAirRef.current(back.air, false, false, {
       ...kept,

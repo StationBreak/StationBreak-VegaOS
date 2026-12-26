@@ -3,7 +3,11 @@
 import type { ChannelDay } from "@stationbreak/core";
 import { onAirAt, type OnAir } from "./onAir";
 import type { WatchSnapshot } from "./report/watchLedger";
-import { TransportMath, type AiringBlock } from "./transport/transportMath";
+import {
+  returnTo,
+  TransportMath,
+  type AiringBlock,
+} from "./transport/transportMath";
 
 export type ProgramAir = Extract<OnAir, { kind: "program" }>;
 
@@ -22,11 +26,10 @@ export interface KeptPlace<Fill = unknown> {
 }
 
 /**
- * What to tune and where on a return at `nowMs`, or null to join live (Fire `KeptPlace.heldAt`, `returnTo` and
- * `stillScheduled`): the hold ran out, the block has not started, the place is at its cut, or the schedule changed. A
- * place ahead of the clock is brought back to live.
+ * What to tune and where on a return at `nowMs`, or null to join live (Fire `KeptPlace.heldAt` and `stillScheduled`):
+ * the hold ran out, the schedule changed, or `returnTo` drops the place.
  */
-export function returnTo(
+export function keptReturn(
   days: readonly ChannelDay[],
   kept: KeptPlace,
   nowMs: number,
@@ -35,9 +38,11 @@ export function returnTo(
   const { block } = kept;
   const held = nowMs - kept.keptAtMs;
   if (held < 0 || held > holdMs) return null;
-  if (nowMs < block.startMs || kept.mediaMs >= TransportMath.cutMs(block)) {
-    return null;
-  }
+  const place = returnTo(
+    { channel: String(kept.air.channel), block, mediaMs: kept.mediaMs },
+    nowMs,
+  );
+  if (place === null) return null;
   const now = onAirAt(days, kept.air.channel, kept.air.blockStartMs);
   if (
     now?.kind !== "program" ||
@@ -48,15 +53,14 @@ export function returnTo(
   ) {
     return null;
   }
-  const liveMs = TransportMath.liveMs(block, nowMs);
   return {
     air: {
       ...now,
       itemId: block.itemId ?? now.itemId,
       blockStartMs: block.startMs,
       blockEndMs: block.endMs,
-      offsetMs: liveMs,
+      offsetMs: TransportMath.liveMs(block, nowMs),
     },
-    placeMs: Math.min(kept.mediaMs, liveMs),
+    placeMs: place.mediaMs,
   };
 }
