@@ -75,6 +75,13 @@ describe("decodeUtf8StrictSteps", () => {
     );
   });
 
+  it("reads long ASCII runs whole, yielding at each slice", () => {
+    const text = `${"a".repeat(3 * UTF8_STEP_BYTES)}é${"b".repeat(10_000)}`;
+    const { yields, value } = labels(encoder.encode(text));
+    expect(value).toBe(text);
+    expect(yields).toHaveLength(3);
+  });
+
   it("a short input does not yield", () => {
     expect(labels(encoder.encode("café")).yields).toEqual([]);
   });

@@ -8,6 +8,9 @@ import { runSync, type Steps } from "../engine/stepping";
  */
 export const UTF8_STEP_BYTES = 16_384;
 
+// The most ASCII bytes turned into text by one call: the call passes each byte as an argument, so it has a bound.
+const ASCII_RUN = 4_096;
+
 /**
  * `bytes` as text, or null when they are not well-formed UTF-8 (overlong forms, surrogates, code points past U+10FFFF,
  * stray or missing continuation bytes). Written out rather than `new TextDecoder("utf-8", { fatal: true })`: on a Fire
@@ -31,15 +34,31 @@ export function* decodeUtf8StrictSteps(
   let out = "";
   let i = 0;
   let next = UTF8_STEP_BYTES;
+  // The byte at `i` when a run of ASCII already read it, else -1: each byte is read once.
+  let ahead = -1;
   while (i < bytes.length) {
     if (i >= next) {
       next = i + UTF8_STEP_BYTES;
       yield "utf8";
     }
-    const c = bytes[i];
+    const c = ahead < 0 ? bytes[i] : ahead;
+    ahead = -1;
     if (c < 0x80) {
-      out += String.fromCharCode(c);
-      i += 1;
+      // A run of ASCII in one call: a string built one character at a time costs several times more on Hermes (#903).
+      const limit = Math.min(bytes.length, i + ASCII_RUN, next);
+      let end = i + 1;
+      for (; end < limit; end++) {
+        const b = bytes[end];
+        if (b >= 0x80) {
+          ahead = b;
+          break;
+        }
+      }
+      out += String.fromCharCode.apply(
+        null,
+        bytes.subarray(i, end) as unknown as number[],
+      );
+      i = end;
       continue;
     }
     let more: number;
