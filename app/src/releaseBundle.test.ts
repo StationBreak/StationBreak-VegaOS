@@ -71,6 +71,15 @@ describe("the debug probe and the release bundle", () => {
       expect(dev).toContain("probe:pbkdf-module");
       expect(dev).toContain("probe:digest-count");
       expect(PROBE_STRINGS.filter((s) => release.includes(s))).toEqual([]);
+      // The debug corner marker and the JS stall watch: in the debug bundle only.
+      // Their own functions, as a comment or a folded name in LiveScreen may still say the file's name.
+      for (const name of [
+        "function DebugMarker(",
+        "function startStallWatch(",
+      ]) {
+        expect(dev).toContain(name);
+        expect(release).not.toContain(name);
+      }
       // The guide's debug trigger for the next day (the colour key, Guide.tsx): in the debug bundle, folded away in release.
       expect(dev).toMatch(FORCED_TRACE);
       expect(release).not.toMatch(FORCED_TRACE);

@@ -11,7 +11,6 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { Text } from "../layout/Text";
 import { guideFigures, guideText } from "../layout/typography";
 import { errorClass, trace, traceFields } from "../debugTrace";
-import { DebugMarker } from "./DebugMarker";
 import { monotonicMs } from "../input/quietGate";
 import {
   useKeplerAppStateManager,
@@ -373,6 +372,11 @@ const realTimers = {
   clear: (handle: unknown): void =>
     clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
+
+// Required only under the literal __DEV__, so a release bundle holds none of the marker (releaseBundle.test.ts).
+const DebugMarker = __DEV__
+  ? (require("./DebugMarker") as typeof import("./DebugMarker")).DebugMarker
+  : null;
 
 export function LiveScreen(props: LiveScreenProps) {
   // The channel banner keeps to the safe area of the viewer's screen fit (S3b).
@@ -3792,7 +3796,7 @@ export function LiveScreen(props: LiveScreenProps) {
           controller.current?.detachCaptions(handle)
         }
       />
-      {debugBuild && (
+      {debugBuild && DebugMarker !== null && (
         <DebugMarker
           read={() => controller.current?.debugSnapshot() ?? null}
           keyAgeMs={() => (keyAt.current > 0 ? Date.now() - keyAt.current : -1)}
