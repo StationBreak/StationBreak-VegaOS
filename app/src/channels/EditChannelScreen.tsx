@@ -138,7 +138,7 @@ export function EditChannelScreen(props: {
           ) : (
             <>
               <BuilderHead title={draft.name.trim() || props.draft.name}>
-                <Text style={styles.label}>Edit</Text>
+                <Text style={styles.preview}>Edit</Text>
               </BuilderHead>
               <SetupField
                 label="Name"
@@ -223,5 +223,4 @@ const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
     column: { rowGap: dp(8) },
     text: { color: c.textPrimary, fontSize: dp(16) },
     preview: { color: c.textSecondary, fontSize: dp(14) },
-    label: { color: c.textSecondary, fontSize: dp(14) },
   });

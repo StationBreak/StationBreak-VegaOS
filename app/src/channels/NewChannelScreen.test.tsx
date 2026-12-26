@@ -100,6 +100,21 @@ describe("a new channel", () => {
     act(() => sources().props.onChange({ sources: [WESTERN] }));
   const said = () => JSON.stringify(tree.toJSON());
 
+  it("is headed by New channel, and a copy by its name, on each step", () => {
+    const title = () =>
+      tree.root.findAll((n) => (n.type as unknown) === "Text")[0].props
+        .children;
+    expect(title()).toBe("New channel");
+    pick();
+    act(() => sources().props.onDone());
+    expect(title()).toBe("New channel");
+    act(() => tree.unmount());
+    act(() => {
+      tree = create(mount(null, { ...DRAFT, name: "Oaters" }, true));
+    });
+    expect(title()).toBe("Oaters");
+  });
+
   it("does not leave the sources step without one", () => {
     expect(said()).toContain("Choose at least one source to continue.");
     act(() => sources().props.onDone());
