@@ -109,88 +109,80 @@ export function EditChannelScreen(props: {
         />
       ) : (
         <CoveredContext.Provider value={question !== null}>
-          <ScrollView
-            style={styles.scroll}
-            contentContainerStyle={styles.column}
-          >
-            <BuilderHead title={draft.name.trim() || props.draft.name}>
+          <View style={styles.sheet}>
+            <BuilderHead
+              title={draft.name.trim() || props.draft.name}
+              notices={[message, problem]}
+            >
               <Text style={styles.preview}>Edit</Text>
             </BuilderHead>
-            <SetupField
-              label="Name"
-              hint="Name"
-              value={draft.name}
-              onChangeText={(name) => change({ name })}
-            />
-            {library === undefined ? null : (
-              <>
-                <SetupButton
-                  label={`Sources: ${sourcesText(draft.sources) || "Nothing"}`}
-                  preferred={from === "sources"}
-                  logAs="sources"
-                  onPress={() => open("sources")}
-                />
-                <SetupButton
-                  label="Only include"
-                  preferred={from === "narrow"}
-                  logAs="only-include"
-                  onPress={() => open("narrow")}
-                />
-              </>
-            )}
-            <PlayRows
-              draft={draft}
-              onChange={change}
-              preferred={from === null}
-              numbers={props.numbers}
-              onAsk={ask}
-            />
-            <NumberRow
-              draft={draft}
-              numbers={props.numbers(draft.tier)}
-              onChange={change}
-            />
-            <KeptRows draft={draft} onChange={change} />
-            {previewLine === null ? null : (
-              <Text aria-live="polite" style={styles.preview}>
-                {previewLine}
-              </Text>
-            )}
-            {problem === null ? null : (
-              <Text aria-live="polite" style={styles.text}>
-                {problem}
-              </Text>
-            )}
-            {message === null ? null : (
-              <Text aria-live="polite" style={styles.text}>
-                {message}
-              </Text>
-            )}
-            <SetupButton
-              label="Save"
-              onPress={() => {
-                setStale(null);
-                props.onSave(draft);
-              }}
-            />
-            {/* A new seed for what is stored: not over changes that are not (Fire). */}
-            {!dirty && canReshuffle(draft) ? (
-              <SetupButton label="Reshuffle" onPress={props.onReshuffle} />
-            ) : null}
-            <SetupButton
-              label="Delete channel"
-              preferred={from === "delete"}
-              onPress={() => {
-                setFrom("delete");
-                ask({
-                  text: `Delete ${props.draft.name}?`,
-                  action: "Delete",
-                  keep: "Cancel",
-                  onAction: props.onDelete,
-                });
-              }}
-            />
-          </ScrollView>
+            <ScrollView contentContainerStyle={styles.column}>
+              <SetupField
+                label="Name"
+                hint="Name"
+                value={draft.name}
+                onChangeText={(name) => change({ name })}
+              />
+              {library === undefined ? null : (
+                <>
+                  <SetupButton
+                    label={`Sources: ${sourcesText(draft.sources) || "Nothing"}`}
+                    preferred={from === "sources"}
+                    logAs="sources"
+                    onPress={() => open("sources")}
+                  />
+                  <SetupButton
+                    label="Only include"
+                    preferred={from === "narrow"}
+                    logAs="only-include"
+                    onPress={() => open("narrow")}
+                  />
+                </>
+              )}
+              <PlayRows
+                draft={draft}
+                onChange={change}
+                preferred={from === null}
+                numbers={props.numbers}
+                onAsk={ask}
+              />
+              <NumberRow
+                draft={draft}
+                numbers={props.numbers(draft.tier)}
+                onChange={change}
+              />
+              <KeptRows draft={draft} onChange={change} />
+              {previewLine === null ? null : (
+                <Text aria-live="polite" style={styles.preview}>
+                  {previewLine}
+                </Text>
+              )}
+              <SetupButton
+                label="Save"
+                onPress={() => {
+                  setStale(null);
+                  props.onSave(draft);
+                }}
+              />
+              {/* A new seed for what is stored: not over changes that are not (Fire). */}
+              {!dirty && canReshuffle(draft) ? (
+                <SetupButton label="Reshuffle" onPress={props.onReshuffle} />
+              ) : null}
+              <SetupButton
+                label="Delete channel"
+                preferred={from === "delete"}
+                onPress={() => {
+                  setFrom("delete");
+                  ask({
+                    text: `Delete ${props.draft.name}?`,
+                    action: "Delete",
+                    keep: "Cancel",
+                    onAction: props.onDelete,
+                  });
+                }}
+              />
+            </ScrollView>
+          </View>
         </CoveredContext.Provider>
       )}
       {question === null ? null : (
@@ -204,7 +196,7 @@ const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
     // No ground of its own: the live picture shows through its hole (#473).
     screen: { flex: 1 },
-    scroll: { width: "50%" },
+    sheet: { flex: 1, width: "50%", rowGap: dp(8) },
     column: { rowGap: dp(8) },
     text: { color: c.textPrimary, fontSize: dp(16) },
     preview: { color: c.textSecondary, fontSize: dp(14) },
