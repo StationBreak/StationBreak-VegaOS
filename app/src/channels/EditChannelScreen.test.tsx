@@ -165,6 +165,26 @@ describe("the edit sheet", () => {
     expect(tree!.root.findByType(ScrollView).instance).not.toBe(sheet);
   });
 
+  it("lists what a copy kept, and replaces it with the screen's settings", () => {
+    const calls = open({
+      ...DRAFT,
+      order: null,
+      kept: [{ kind: "order", mode: "curated" }, { kind: "filler" }],
+    });
+    const said = () => JSON.stringify(tree!.toJSON());
+    expect(said()).toContain("Kept from the channel this was copied from");
+    expect(said()).toContain("Order: programmed");
+    press("Use the settings on this screen instead");
+    expect(said()).not.toContain("Order: programmed");
+    // What has no control stays, with no row to replace it.
+    expect(said()).toContain("Filler");
+    expect(labels()).not.toContain("Use the settings on this screen instead");
+    press("Save");
+    expect(calls.onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ order: "shuffle", seriesCap: 3, filmCap: 1 }),
+    );
+  });
+
   it("names a kept order, and goes round from ten", () => {
     open({
       ...DRAFT,

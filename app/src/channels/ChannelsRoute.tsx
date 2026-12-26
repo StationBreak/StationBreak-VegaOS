@@ -208,6 +208,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     | {
         readonly newId: string;
         readonly origin?: ChannelId;
+        readonly from?: string | null;
         readonly draft: ChannelDraft;
       }
     | null
@@ -467,6 +468,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         setEditing({
           newId: copy.newId,
           origin: copy.origin,
+          from: copy.from,
           draft: namedDraft(copy.draft, run.library),
         });
       });
@@ -690,6 +692,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
           <NewChannelScreen
             draft={editing.draft}
             copy={editing.origin !== undefined}
+            keptFrom={editing.from}
             library={run.library}
             preview={{ lineup, editing: null, origin: editing.origin }}
             numbers={(tier) => freeNumbers(lineup(), tier)}

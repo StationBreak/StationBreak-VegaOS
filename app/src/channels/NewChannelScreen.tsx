@@ -20,6 +20,7 @@ import { changed, SAVING, suggestedName } from "./channelEdit";
 import { usePreviewLine, type PreviewOf } from "./channelPreview";
 import type { ChannelLibrary } from "./channelSources";
 import type { NumbersOf } from "./FamilyRows";
+import { KeptRows } from "./KeptRows";
 import { NarrowScreen } from "./NarrowScreen";
 import { NumberRow } from "./NumberRow";
 import { PlayRows } from "./PlayRows";
@@ -36,6 +37,8 @@ export function NewChannelScreen(props: {
   readonly draft: ChannelDraft;
   /** A copy is headed by its name, not "New channel". */
   readonly copy?: boolean;
+  /** The built-in channel a copy was made from. */
+  readonly keptFrom?: string | null;
   readonly library: ChannelLibrary;
   /** What the draft is previewed against. */
   readonly preview: PreviewOf;
@@ -182,6 +185,7 @@ export function NewChannelScreen(props: {
               asking={asking}
               onAsk={setAsking}
             />
+            <KeptRows draft={draft} from={props.keptFrom} onChange={change} />
             {previewed}
             <SetupButton
               label="Next"

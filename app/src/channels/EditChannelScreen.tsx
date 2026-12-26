@@ -19,6 +19,7 @@ import { usePreviewLine, type PreviewOf } from "./channelPreview";
 import { sourcesText, type ChannelLibrary } from "./channelSources";
 import { SourcesScreen } from "./SourcesScreen";
 import type { NumbersOf } from "./FamilyRows";
+import { KeptRows } from "./KeptRows";
 import { NarrowScreen } from "./NarrowScreen";
 import { NumberRow } from "./NumberRow";
 import { PlayRows } from "./PlayRows";
@@ -171,6 +172,7 @@ export function EditChannelScreen(props: {
                 numbers={props.numbers(draft.tier)}
                 onChange={change}
               />
+              <KeptRows draft={draft} onChange={change} />
               {previewLine === null ? null : (
                 <Text aria-live="polite" style={styles.preview}>
                   {previewLine}

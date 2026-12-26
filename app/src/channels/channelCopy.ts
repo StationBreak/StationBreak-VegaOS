@@ -55,6 +55,8 @@ export async function copyRandom(
 export interface ChannelCopy {
   readonly draft: ChannelDraft;
   readonly origin: ChannelId;
+  /** The built-in channel's name, which heads its kept settings. */
+  readonly from: string | null;
   readonly newId: string;
 }
 
@@ -77,6 +79,7 @@ export function draftCopy(
   return {
     draft: { ...opened.draft, name: `${opened.builtInName} (copy)` },
     origin: opened.origin,
+    from: opened.builtInName,
     newId: random.newId,
   };
 }
