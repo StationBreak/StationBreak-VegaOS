@@ -198,6 +198,5 @@ const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
     screen: { flex: 1 },
     sheet: { flex: 1, width: "50%", rowGap: dp(8) },
     column: { rowGap: dp(8) },
-    text: { color: c.textPrimary, fontSize: dp(16) },
     preview: { color: c.textSecondary, fontSize: dp(14) },
   });

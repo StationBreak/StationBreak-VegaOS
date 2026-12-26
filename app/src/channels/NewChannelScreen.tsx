@@ -232,7 +232,6 @@ const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
     half: { width: "50%" },
     column: { width: "100%", rowGap: dp(8) },
     strip: { flexDirection: "row", columnGap: dp(16) },
-    text: { color: c.textPrimary, fontSize: dp(16) },
     current: { color: c.textPrimary, fontSize: dp(14), fontWeight: "700" },
     other: { color: c.textSecondary, fontSize: dp(14) },
   });
