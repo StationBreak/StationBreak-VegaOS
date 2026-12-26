@@ -27,6 +27,12 @@ describe("what is wrong with a draft (Fire problemText)", () => {
     expect(
       problemText("grownUpNumberInYoungBand", { tier: null, number: 70 }),
     ).toBe("Numbers 67 to 99 are for Teens channels.");
+    expect(problemText("kidsNumberOutsideBand", none)).toBe(
+      "A Tots channel needs a number from 1 to 33.",
+    );
+    expect(problemText("grownUpNumberInKidsBand", none)).toBe(
+      "Numbers 1 to 33 are for Tots channels.",
+    );
     expect(problemText("tooManyGenres", none)).toBe("Too many genres.");
   });
 
