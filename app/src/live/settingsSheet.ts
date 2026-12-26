@@ -173,8 +173,14 @@ export function pressSheet(
   }
 }
 
-/** The rows Family Mode switches off while it is on (Fire `KIDS_LOCKED_ROWS`, the ones Vega has: Libraries, Update library, Sign out). */
-const LOCKED_ROWS: readonly SettingsRow[] = ["libraries", "update", "signOut"];
+/** The rows Family Mode switches off while it is on (Fire `KIDS_LOCKED_ROWS`, the ones Vega has). The user guide tells how to
+ *  recover a PIN, so a child is not one scan from it. */
+const LOCKED_ROWS: readonly SettingsRow[] = [
+  "libraries",
+  "update",
+  "signOut",
+  "userGuide",
+];
 
 /** Fire `guide_kids_locked`: the line under a row Family Mode has switched off. */
 export const LOCKED_NOTE = "Turn off Family Mode first";

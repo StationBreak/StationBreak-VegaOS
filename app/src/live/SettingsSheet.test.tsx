@@ -578,10 +578,10 @@ describe("SettingsSheet: Family Mode", () => {
     expect(onFamily).not.toHaveBeenCalled();
   });
 
-  it("while it is on, Libraries, Update library and Sign out say Turn off Family Mode first and do nothing on OK", () => {
+  it("while it is on, Libraries, Update library, Sign out and User guide say Turn off Family Mode first and do nothing on OK", () => {
     const onFamily = jest.fn();
     const { tree, onRow } = mount({ family: fam({ enabled: true }), onFamily });
-    expect(text(tree).split("Turn off Family Mode first")).toHaveLength(4);
+    expect(text(tree).split("Turn off Family Mode first")).toHaveLength(5);
     down(5);
     press("select");
     down(1);
@@ -666,7 +666,7 @@ describe("SettingsSheet: Family Mode", () => {
       family: fam({ known: false, enabled: true, pinSet: false }),
       onFamily,
     });
-    expect(text(tree).split("Turn off Family Mode first")).toHaveLength(4);
+    expect(text(tree).split("Turn off Family Mode first")).toHaveLength(5);
     down(3);
     expect(hintLine(tree)).toContain("OK Turn off");
     press("right");
