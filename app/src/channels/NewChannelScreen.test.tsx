@@ -18,7 +18,10 @@ jest.mock("../stan/openingGate", () => ({
     return { remove: () => undefined };
   },
 }));
-jest.mock("./SourcesScreen", () => ({ SourcesScreen: () => null }));
+jest.mock("./SourcesScreen", () => ({
+  SourcesScreen: (props: { children?: React.ReactNode }) =>
+    props.children ?? null,
+}));
 jest.mock("./NarrowScreen", () => ({ NarrowScreen: () => null }));
 jest.mock("../setup/SetupFrame", () => ({
   SetupButton: () => null,
@@ -116,9 +119,12 @@ describe("a new channel", () => {
   });
 
   it("does not leave the sources step without one", () => {
-    expect(said()).toContain("Choose at least one source to continue.");
-    act(() => sources().props.onDone());
-    expect(tree.root.findAllByType(SourcesScreen)).toHaveLength(1);
+    expect(sources().props.blocked).toBe(
+      "Choose at least one source to continue.",
+    );
+    pick();
+    expect(sources().props.blocked).toBeUndefined();
+    act(() => sources().props.onChange({ sources: [] }));
     // Nothing chosen: Back leaves at once.
     back();
     expect(onBack).toHaveBeenCalledTimes(1);
