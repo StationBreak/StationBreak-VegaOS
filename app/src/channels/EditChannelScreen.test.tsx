@@ -191,6 +191,10 @@ describe("the edit sheet", () => {
     expect(covered()).toBe(true);
     press("Cancel");
     expect(covered()).toBe(false);
+    press("Family channel: Off");
+    press("Family channel: On");
+    expect(asked()).toEqual(["Turn off", "Keep it on"]);
+    expect(covered()).toBe(true);
   });
 
   it("lists what a copy kept, and replaces it with the screen's settings", () => {
