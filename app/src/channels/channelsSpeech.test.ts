@@ -48,6 +48,13 @@ describe("focusSpeech (Fire ChannelsAnnounce)", () => {
     );
   });
 
+  it("says when a row leaves", () => {
+    const at = new Date(2026, 11, 22, 18).getTime();
+    expect(said({ rows: [{ ...row, leavesAtMs: at }] })).toBe(
+      "101, Synthetic, (Custom), Leaves at 6:00 PM",
+    );
+  });
+
   it("says the list's other lines, the switch with its state", () => {
     expect(said({ focus: "household" })).toMatch(
       /^Use my collections, Built-in .* tomorrow\., On$/,
