@@ -2,6 +2,7 @@ import { AppRegistry } from "react-native";
 import React from "react";
 import { App } from "./src/App";
 import { FontsGate } from "./src/layout/FontsGate";
+import { RootRecovery } from "./src/RootRecovery";
 import { name as appName } from "./app.json";
 
 // Debug builds only (the probe under src/keystore): the crypto-file device checks, reported as fixed words. The literal `__DEV__`
@@ -22,7 +23,9 @@ if (__DEV__) {
 
 // The fonts load once, before the first screen is drawn.
 AppRegistry.registerComponent(appName, () => () => (
-  <FontsGate>
-    <App />
-  </FontsGate>
+  <RootRecovery>
+    <FontsGate>
+      <App />
+    </FontsGate>
+  </RootRecovery>
 ));
