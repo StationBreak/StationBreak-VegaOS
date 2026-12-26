@@ -6,8 +6,8 @@ import type { PickerPhase } from "../libraries/libraryPicker";
 // `server/ServerCue.kt`, `signin/SignInCue.kt`, `launch/LaunchCue.kt`, `libraries/LibrariesCue.kt`, `libraries/SignedInCue.kt`,
 // `firstsync/FirstSyncCue.kt`), with the words of its `stan_*` strings. A cue is a mood and a
 // line; null is no bubble (Stan says nothing rather than something untrue). The phase names are Fire's; the screens that do not exist
-// here yet (welcome, server, trust, first sync: #468 to #471) will pass theirs. Fire also has Dozing (asleep after a minute with no key): the host draws it, but no screen
-// asks for it yet.
+// here yet (welcome, server, trust, first sync: #468 to #471) will pass theirs. Dozing (asleep after a minute with no key) is no screen's cue: the setup frame puts it
+// on (`useDoze`).
 
 export type StanMood =
   "idle" | "busy" | "pleased" | "shrug" | "cheer" | "dozing";

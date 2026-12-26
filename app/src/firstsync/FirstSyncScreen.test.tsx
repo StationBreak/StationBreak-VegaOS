@@ -24,6 +24,9 @@ jest.mock("@amazon-devices/react-native-kepler", () => ({
   },
 }));
 
+// The setup frame's own key hook would take the place of the screen's in the mock above.
+jest.mock("../stan/useDoze", () => ({ useDoze: (cue: unknown) => cue }));
+
 const progress = (over: Partial<LoadProgress>): LoadProgress => ({
   phase: "items",
   libraries: 1,

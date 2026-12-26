@@ -26,14 +26,14 @@ import { Text } from "../layout/Text";
 import { dpFor } from "../layout/designScale";
 import { useScaledStyles } from "../layout/useScaledStyles";
 import { useSetupType } from "../layout/useSetupType";
+import { useDoze } from "../stan/useDoze";
 import { StanCorner, STAN_WIDTH } from "../stan/StanHost";
 import type { StanCue } from "../stan/stanCues";
 import { stepMarker } from "./setupText";
 
 // The frame every setup screen shares (the Fire app's `SetupScaffold`, `SetupColumn`, `StepHeadline`, `TvTextField`, `ServerButton`):
 // the page, a content column of at most 640 wide inside the viewer's safe area, starting at a fixed fraction of the screen's height so
-// the headline does not move when a result appears below it, and Stan's column kept clear on the right. Fire's dozing Stan is not here
-// (#467 draws him awake only).
+// the headline does not move when a result appears below it, and Stan's column kept clear on the right. Left alone, he dozes.
 
 // A fixed on-screen label as a trace word ("Sign in" -> "sign-in"). Only the screen's own labels pass through it.
 const slug = (label: string) =>
@@ -100,6 +100,7 @@ export const SetupScaffold = ({
   const insets = useSafeInsets();
   const { width, height } = useWindowDimensions();
   const dp = dpFor(width);
+  const stan = useDoze(cue);
   const padding = {
     paddingLeft: insets.left,
     paddingTop: height * topOffset,
@@ -124,7 +125,7 @@ export const SetupScaffold = ({
           {column}
         </View>
       )}
-      <StanCorner cue={height >= dp(MIN_HOST_HEIGHT) ? cue : null} />
+      <StanCorner cue={height >= dp(MIN_HOST_HEIGHT) ? stan : null} />
     </View>
   );
 };
