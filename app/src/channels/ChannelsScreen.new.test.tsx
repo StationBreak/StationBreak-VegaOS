@@ -84,3 +84,75 @@ it("draws New channel and hands OK on it to onNew, without closing", async () =>
   expect(onClose).not.toHaveBeenCalled();
   act(() => tree.unmount());
 });
+
+// The screen with a reset planning or not, on `focus`; `plan` turns that without losing where the viewer is.
+async function planning(focus: string) {
+  const calls = {
+    onSave: jest.fn(),
+    onReset: jest.fn(),
+    onHousehold: jest.fn(),
+    onWatch: jest.fn(),
+    onClose: jest.fn(),
+  };
+  const at = (choosing: boolean) =>
+    withTheme(
+      <ChannelsScreen
+        ctx={{
+          lineup: RUN.lineup,
+          hidden: new Map(),
+          nowMs: BigInt(Date.UTC(2026, 10, 12, 20, 0, 0)),
+          boundaryMs: RUN.boundaryMs,
+        }}
+        choices={[]}
+        focus={focus}
+        choosing={choosing}
+        {...calls}
+      />,
+      null,
+    );
+  let tree!: ReactTestRenderer;
+  await act(async () => {
+    tree = create(at(true));
+  });
+  // Down and up: a press with no release is taken for one held key.
+  const press = (eventType: string) => {
+    act(() => mockKeys[mockKeys.length - 1]({ eventType }));
+    act(() => mockKeys[mockKeys.length - 1]({ eventType, eventKeyAction: 1 }));
+  };
+  const plan = (choosing: boolean) => act(() => tree.update(at(choosing)));
+  const taken = () =>
+    [calls.onSave, calls.onWatch, calls.onReset].reduce(
+      (n, f) => n + f.mock.calls.length,
+      0,
+    );
+  return { tree, press, plan, taken };
+}
+
+it("opens a row's actions while a reset plans, and takes none of them until it is done (Fire submit while choosing)", async () => {
+  const t = await planning(RUN.lineup.channels[0].id.value);
+  const said = () => JSON.stringify(t.tree.toJSON());
+  expect(said()).not.toContain("About this channel");
+  t.press("select");
+  expect(said()).toContain("About this channel");
+  // The first action watches or switches: not taken while planning, and the panel stays.
+  t.press("select");
+  expect(said()).toContain("About this channel");
+  expect(t.taken()).toBe(0);
+  t.plan(false);
+  t.press("select");
+  expect(t.taken()).toBeGreaterThan(0);
+  act(() => t.tree.unmount());
+});
+
+it("asks to reset again while a reset plans, as Fire, and starts no second one", async () => {
+  const t = await planning("reset");
+  t.press("select");
+  // The question opens on Cancel; up to the answer that resets.
+  t.press("up");
+  t.press("select");
+  expect(t.taken()).toBe(0);
+  t.plan(false);
+  t.press("select");
+  expect(t.taken()).toBe(1);
+  act(() => t.tree.unmount());
+});
