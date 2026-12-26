@@ -289,6 +289,31 @@ describe("SourcesScreen", () => {
     expect(onDone).toHaveBeenCalled();
     expect(button("Done")).toBeUndefined();
   });
+
+  it("ends in its button, dimmed with why while it cannot be left (Fire Footer)", () => {
+    const why = "Choose at least one source to continue.";
+    act(() => {
+      tree = create(
+        <SourcesScreen
+          library={RUN.library}
+          sources={[]}
+          leaveOut={[]}
+          onChange={jest.fn()}
+          onDone={jest.fn()}
+          doneLabel="Next"
+          blocked={why}
+        >
+          <ReactNative.Text>Preview</ReactNative.Text>
+        </SourcesScreen>,
+      );
+    });
+    expect(button("Next").props).toMatchObject({ disabled: true, hint: why });
+    // After the tabs and the list, what the page is given, the button and why it waits.
+    expect(tree!.root.findAllByType(SetupButton).at(-1)).toBe(button("Next"));
+    const said = JSON.stringify(tree!.toJSON());
+    expect(said.indexOf("Preview")).toBeGreaterThan(said.indexOf("Sources"));
+    expect(said.indexOf(why)).toBeGreaterThan(said.indexOf("Preview"));
+  });
 });
 
 describe("the Sources page on a TV 960 wide", () => {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 // The builder's Sources page (Fire `SourceTabs` and `SourceList`): a tab of the library's collections, tags, genres or
-// a title search, each row ticked while it is chosen. "Leave out" turns the ticks from what the channel draws from to
+// a title search, each row ticked while it is chosen, and at the foot of the page its one way on (Fire `Footer`). "Leave out" turns the ticks from what the channel draws from to
 // what it leaves out (Fire `NarrowRowKind.LeaveOut`). Done and Back return with what is ticked.
 
 import React, { useMemo, useState } from "react";
@@ -39,6 +39,10 @@ export function SourcesScreen(props: {
   readonly onDone: () => void;
   /** "Done" unless the page is a step with one after it. */
   readonly doneLabel?: string;
+  /** Why the page cannot be left yet: its button is dimmed, with this under it. */
+  readonly blocked?: string;
+  /** What stands between the lists and the button. */
+  readonly children?: React.ReactNode;
   /** Opens Only include from this page, where it is a step of a new channel. */
   readonly onNarrow?: () => void;
 }): React.JSX.Element {
@@ -84,10 +88,6 @@ export function SourcesScreen(props: {
           {props.onNarrow === undefined ? null : (
             <SetupButton label="Only include" onPress={props.onNarrow} />
           )}
-          <SetupButton
-            label={props.doneLabel ?? "Done"}
-            onPress={props.onDone}
-          />
         </ScrollView>
         <View style={styles.entries}>
           {tab === "title" ? (
@@ -110,6 +110,16 @@ export function SourcesScreen(props: {
           />
         </View>
       </View>
+      {props.children}
+      <SetupButton
+        label={props.doneLabel ?? "Done"}
+        hint={props.blocked}
+        disabled={props.blocked !== undefined}
+        onPress={props.onDone}
+      />
+      {props.blocked === undefined ? null : (
+        <Text style={styles.why}>{props.blocked}</Text>
+      )}
     </View>
   );
 }
@@ -124,4 +134,5 @@ const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
     tabList: { rowGap: dp(4) },
     entries: { flex: 1, rowGap: dp(8) },
     text: { color: c.textPrimary, fontSize: dp(16) },
+    why: { color: c.textSecondary, fontSize: dp(14) },
   });

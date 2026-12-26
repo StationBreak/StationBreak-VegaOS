@@ -89,9 +89,7 @@ export function NewChannelScreen(props: {
 
   const head = (
     <BuilderHead
-      title={
-        props.copy ? draft.name.trim() || props.draft.name : "New channel"
-      }
+      title={props.copy ? draft.name.trim() || props.draft.name : "New channel"}
     >
       <View style={styles.strip}>
         {STEPS.map(([key, name]) => (
@@ -102,18 +100,13 @@ export function NewChannelScreen(props: {
       </View>
     </BuilderHead>
   );
-  const preview =
-    previewLine === null ? null : (
-      <Text
-        aria-live="polite"
-        style={step === "sources" ? styles.preview : styles.other}
-      >
-        {previewLine}
-      </Text>
-    );
   const previewed = (
     <>
-      {preview}
+      {previewLine === null ? null : (
+        <Text aria-live="polite" style={styles.other}>
+          {previewLine}
+        </Text>
+      )}
       {problem === null ? null : (
         <Text aria-live="polite" style={styles.other}>
           {problem}
@@ -156,17 +149,13 @@ export function NewChannelScreen(props: {
           onChange={change}
           onNarrow={() => setNarrowing(true)}
           doneLabel="Next"
-          onDone={() => {
-            if (chosen) setStep("play");
-          }}
-        />
-        {chosen ? (
-          previewed
-        ) : (
-          <Text style={styles.preview}>
-            Choose at least one source to continue.
-          </Text>
-        )}
+          blocked={
+            chosen ? undefined : "Choose at least one source to continue."
+          }
+          onDone={() => setStep("play")}
+        >
+          {chosen ? previewed : null}
+        </SourcesScreen>
       </>
     );
   } else {
@@ -248,6 +237,4 @@ const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
     text: { color: c.textPrimary, fontSize: dp(16) },
     current: { color: c.textPrimary, fontSize: dp(14), fontWeight: "700" },
     other: { color: c.textSecondary, fontSize: dp(14) },
-    // Left of the picture, also where it stands under a page of its own.
-    preview: { color: c.textSecondary, fontSize: dp(14), width: "50%" },
   });
