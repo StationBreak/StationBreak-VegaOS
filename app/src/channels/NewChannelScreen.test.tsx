@@ -23,7 +23,11 @@ jest.mock("./SourcesScreen", () => ({
     props.children ?? null,
 }));
 jest.mock("./NarrowScreen", () => ({ NarrowScreen: () => null }));
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  TVFocusGuideView: "TVFocusGuideView",
+}));
 jest.mock("../setup/SetupFrame", () => ({
+  CoveredContext: { Provider: "Covered" },
   SetupButton: () => null,
   SetupField: () => null,
 }));
@@ -219,6 +223,26 @@ describe("a new channel", () => {
     back();
     press("Leave");
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks to leave under the picture, over the step it covers, until Back (Fire)", () => {
+    const covered = () => tree.root.findByType("Covered" as never).props.value;
+    const question = () => tree.root.findAllByType("TVFocusGuideView" as never);
+    pick();
+    expect(covered()).toBe(false);
+    back();
+    expect(
+      question()[0]
+        .findAllByType(SetupButton)
+        .map((b) => b.props.label),
+    ).toEqual(["Leave", "Keep building"]);
+    expect(covered()).toBe(true);
+    // The step stays drawn under it.
+    expect(sources().props.sources).toEqual([WESTERN]);
+    back();
+    expect(question()).toHaveLength(0);
+    expect(covered()).toBe(false);
+    expect(onBack).not.toHaveBeenCalled();
   });
 
   it("closes the family question on Back, staying on the step", () => {

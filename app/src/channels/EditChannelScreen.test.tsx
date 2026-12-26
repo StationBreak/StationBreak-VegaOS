@@ -20,7 +20,11 @@ jest.mock("../stan/openingGate", () => ({
   },
 }));
 jest.mock("./SourcesScreen", () => ({ SourcesScreen: () => null }));
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  TVFocusGuideView: "TVFocusGuideView",
+}));
 jest.mock("../setup/SetupFrame", () => ({
+  CoveredContext: { Provider: "Covered" },
   SetupButton: () => null,
   SetupField: () => null,
 }));
@@ -65,6 +69,11 @@ describe("the edit sheet", () => {
         )!
         .props.onPress(),
     );
+  const asked = () =>
+    tree!.root
+      .findByType("TVFocusGuideView" as never)
+      .findAllByType(SetupButton)
+      .map((b) => b.props.label);
   const open = (
     draft = DRAFT,
     message: string | null = null,
@@ -172,11 +181,20 @@ describe("the edit sheet", () => {
     expect(labels()).toContain("Number: None free");
   });
 
-  it("asks on a page of its own, so the sheet's scroll cannot hide the question", () => {
+  it("asks over the sheet, which stays drawn and covered", () => {
     open();
     const sheet = tree!.root.findByType(ScrollView).instance;
+    const covered = () => tree!.root.findByType("Covered" as never).props.value;
+    expect(covered()).toBe(false);
     press("Delete channel");
-    expect(tree!.root.findByType(ScrollView).instance).not.toBe(sheet);
+    expect(tree!.root.findByType(ScrollView).instance).toBe(sheet);
+    expect(covered()).toBe(true);
+    press("Cancel");
+    expect(covered()).toBe(false);
+    press("Family channel: Off");
+    press("Family channel: On");
+    expect(asked()).toEqual(["Turn off", "Keep it on"]);
+    expect(covered()).toBe(true);
   });
 
   it("lists what a copy kept, and replaces it with the screen's settings", () => {
@@ -396,7 +414,7 @@ describe("the edit sheet", () => {
   it("asks before Delete; Cancel and Back keep the channel", () => {
     const calls = open();
     press("Delete channel");
-    expect(labels()).toEqual(["Cancel", "Delete"]);
+    expect(asked()).toEqual(["Delete", "Cancel"]);
     press("Cancel");
     press("Delete channel");
     act(() => void mockBack!());
@@ -414,7 +432,7 @@ describe("the edit sheet", () => {
     expect(calls.onBack).toHaveBeenCalledTimes(1);
     press(/^Play order/);
     act(() => void mockBack!());
-    expect(labels()).toEqual(["Keep editing", "Leave"]);
+    expect(asked()).toEqual(["Leave", "Keep editing"]);
     press("Leave");
     expect(calls.onBack).toHaveBeenCalledTimes(2);
     expect(calls.onSave).not.toHaveBeenCalled();
