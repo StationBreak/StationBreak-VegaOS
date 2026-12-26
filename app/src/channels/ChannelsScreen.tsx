@@ -97,7 +97,7 @@ export interface ChannelsScreenProps {
   readonly notice?: string | null;
   /** Why nothing may be changed, said under the title (Fire's read-only lineup); null or omitted when it may. */
   readonly readOnly?: string | null;
-  /** A reset is being planned (Fire `choosing`): the line says so; the focus still moves and Back is taken, not OK. */
+  /** A reset is being planned (Fire `choosing`): the line says so; a row's panel still opens, and OK changes nothing. */
   readonly choosing?: boolean;
   /** A builder asked for is still being made ready (Fire `gettingReady`): the line says so. */
   readonly gettingReady?: boolean;
@@ -648,8 +648,15 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const sheetScroll = useRef<((down: boolean) => void) | null>(null);
   const press = useCallback(
     (key: ChannelKey) => {
-      if (choosing && key === "OK") return;
       const out = channelsKey(latest.current, key, ctx);
+      // While a reset plans a row's actions open as ever, but nothing is changed, watched or left until the new plan is
+      // in (Fire `submit` while `choosing`).
+      if (
+        choosing &&
+        key === "OK" &&
+        out.effects.some((effect) => effect.kind !== "scrollSheet")
+      )
+        return;
       if (latest.current.panel === null && out.screen.panel?.kind === "actions")
         onSelectRow?.();
       if (
