@@ -73,6 +73,10 @@ it("draws New channel and hands OK on it to onNew, without closing", async () =>
     );
   });
   expect(JSON.stringify(tree.toJSON())).toContain("New channel");
+  // Fire's line under the list.
+  expect(JSON.stringify(tree.toJSON())).toContain(
+    "The more channels you switch on, the longer the guide takes to get ready.",
+  );
   // The keys move the focus, and the focus moves the list: the platform must not scroll it too.
   expect(tree.root.findByType(FlashList).props.scrollEnabled).toBe(false);
   act(() => mockKeys[mockKeys.length - 1]({ eventType: "select" }));
