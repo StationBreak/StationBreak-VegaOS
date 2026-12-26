@@ -15,6 +15,44 @@ describe("what the builder says of a refused save", () => {
       ),
     ).toBe("No free Teens number; free one up in Channels");
   });
+
+  it("words each other refusal as Fire", () => {
+    const draft = { tier: null, number: null };
+    const said = (reason: Parameters<typeof refusalLine>[0]) =>
+      refusalLine(reason, draft);
+    expect(said({ kind: "noFreeNumber" })).toBe(
+      "There is no free number for this channel.",
+    );
+    expect(said({ kind: "lastOn" })).toBe("Keep at least one channel on.");
+    expect(said({ kind: "kidsBand" })).toMatch(
+      /^Tots channels keep numbers \d+ to \d+, and other channels can't use them\.$/,
+    );
+    expect(said({ kind: "outsideTierBand", tier: "teens" })).toMatch(
+      /^Teens channels keep numbers /,
+    );
+    expect(said({ kind: "belowBand", needs: "kids" })).toMatch(
+      /^Kids channels start at channel /,
+    );
+    expect(said({ kind: "belowBand", needs: "teens" })).toMatch(
+      /^Teens channels start at channel /,
+    );
+    expect(said({ kind: "belowBand", needs: null })).toMatch(
+      /reserved for Family Mode stations/,
+    );
+    expect(said({ kind: "outOfRange" })).toBe(
+      "That number isn't one a channel can have.",
+    );
+    expect(said({ kind: "unknownChannel" })).toBe("That channel is gone.");
+    expect(said({ kind: "notCustom" })).toBe(
+      "That channel can't be changed here.",
+    );
+    expect(said({ kind: "notShuffle" })).toBe(
+      "Only a shuffle channel can be reshuffled.",
+    );
+    expect(said({ kind: "customLimit" })).toBe(
+      "Something went wrong. Nothing was changed.",
+    );
+  });
 });
 
 describe("what is wrong with a draft (Fire problemText)", () => {

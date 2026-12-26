@@ -11,7 +11,12 @@ import {
   type DraftProblem,
   type FamilyTier,
 } from "@stationbreak/core";
-import { noNumberText } from "./channelsModel";
+import {
+  failedText,
+  lastOnText,
+  needsText,
+  noNumberText,
+} from "./channelsModel";
 
 export type BuilderStep = "sources" | "play" | "name";
 
@@ -117,13 +122,50 @@ export function problemShown(
   return problem === undefined ? null : problemText(problem, draft);
 }
 
-// What the name step says of a change the builder refuses.
+/** Fire's line for a number band that is kept for one tier's channels (`builder_kids_band` and the two beside it). */
+function bandKeptLine(tier: FamilyTier): string {
+  return `${TIER_NAMES[tier]} channels keep numbers ${range(TIER_NUMBERS[tier])}, and other channels can't use them.`;
+}
+
+// What the builder says of a change it refuses (Fire `messageOf`, `plainMessage`).
 export function refusalLine(
   reason: BuildRefusal,
   draft: Pick<ChannelDraft, "tier" | "number">,
 ): string {
-  if (reason.kind === "invalid") return problemText(reason.problem, draft);
-  if (reason.kind === "kidsBandFull") return bandFullLine("tots");
-  if (reason.kind === "tierBandFull") return bandFullLine(reason.tier);
-  return "Couldn't save the channel. Try again.";
+  switch (reason.kind) {
+    case "invalid":
+      return problemText(reason.problem, draft);
+    case "kidsBandFull":
+      return bandFullLine("tots");
+    case "tierBandFull":
+      return bandFullLine(reason.tier);
+    case "noFreeNumber":
+      return noNumberText();
+    case "kidsBand":
+      return bandKeptLine("tots");
+    case "outsideTierBand":
+      return bandKeptLine(reason.tier);
+    case "belowBand":
+      // The floor is never Tots': the lowest a channel can be held to is Kids, the "family" band.
+      return needsText(
+        reason.needs === null
+          ? "general"
+          : reason.needs === "teens"
+            ? "teen"
+            : "family",
+      );
+    case "lastOn":
+      return lastOnText();
+    case "outOfRange":
+      return "That number isn't one a channel can have.";
+    case "unknownChannel":
+      return "That channel is gone.";
+    case "notCustom":
+      return "That channel can't be changed here.";
+    case "notShuffle":
+      return "Only a shuffle channel can be reshuffled.";
+    // Nothing in this port refuses for these: it has no free tier.
+    default:
+      return failedText();
+  }
 }
