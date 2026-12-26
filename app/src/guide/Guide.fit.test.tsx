@@ -17,11 +17,9 @@ import { runEngine } from "../runEngine";
 // The guide keeps its menu row, the details panel and the grid to the safe area of the viewer's screen fit (S3b), and the grid is as wide as
 // what is left between the two margins. Synthetic days.
 
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({ useTVEventHandler: () => undefined }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: () => undefined,
+}));
 
 const NOW = Date.UTC(2026, 10, 12, 20, 0, 0);
 const RUN = runEngine({

@@ -10,11 +10,9 @@ const shownWidth = ReactNative.Dimensions.get("window").width;
 
 // The guide's channel tile draws the mark of a starter channel and the initials of a custom one (Fire's GuideGrid).
 
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({ useTVEventHandler: () => undefined }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: () => undefined,
+}));
 jest.mock("../debugTrace", () => ({
   trace: jest.fn(),
   errorClass: () => "error",

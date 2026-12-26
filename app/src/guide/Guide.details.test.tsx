@@ -9,13 +9,9 @@ import { DETAILS_DWELL_MS } from "./useItemDetails";
 
 // The details panel's meta line and overview from the server, once the focus has rested (Fire `restOn`, GuidePanel.kt). Synthetic details.
 
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    useTVEventHandler: () => undefined,
-  }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: () => undefined,
+}));
 jest.mock("../debugTrace", () => ({
   trace: jest.fn(),
   errorClass: () => "error",

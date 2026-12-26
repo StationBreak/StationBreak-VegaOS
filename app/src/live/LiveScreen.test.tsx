@@ -108,20 +108,16 @@ const mockAppStateManager = {
 let mockKeyHandler:
   ((event: { eventType: string; eventKeyAction: number }) => void) | null =
   null;
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    // `mockFreshManager`: a new manager object for every render, as a hook that did not keep its identity would give.
-    useKeplerAppStateManager: () =>
-      mockFreshManager.on ? { ...mockAppStateManager } : mockAppStateManager,
-    useTVEventHandler: (
-      handler: (event: { eventType: string; eventKeyAction: number }) => void,
-    ) => {
-      mockKeyHandler = handler;
-    },
-  }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  // `mockFreshManager`: a new manager object for every render, as a hook that did not keep its identity would give.
+  useKeplerAppStateManager: () =>
+    mockFreshManager.on ? { ...mockAppStateManager } : mockAppStateManager,
+  useTVEventHandler: (
+    handler: (event: { eventType: string; eventKeyAction: number }) => void,
+  ) => {
+    mockKeyHandler = handler;
+  },
+}));
 // The debug trace prints in a test run; the screen's own behaviour is what these tests look at.
 import { trace, traceFields } from "../debugTrace";
 jest.mock("../debugTrace", () => ({

@@ -11,11 +11,9 @@ jest.mock("../debugTrace", () => ({
   trace: jest.fn(),
   errorClass: () => "error",
 }));
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({ useTVEventHandler: () => undefined }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: () => undefined,
+}));
 
 const NOW = Date.UTC(2026, 10, 12, 20, 0, 0);
 const RUN = runEngine({

@@ -13,15 +13,11 @@ import { ChannelsScreen } from "./ChannelsScreen";
 import { channelsKey, openChannels, type ChannelRow } from "./channelsModel";
 
 const mockKeys: ((event: unknown) => void)[] = [];
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    useTVEventHandler: (handler: (event: unknown) => void) => {
-      mockKeys.push(handler);
-    },
-  }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: (handler: (event: unknown) => void) => {
+    mockKeys.push(handler);
+  },
+}));
 jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
 
 // The channel properties sheet: who the channel is, its status and its actions. Synthetic data.

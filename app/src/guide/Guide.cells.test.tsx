@@ -20,15 +20,11 @@ import type { ProgramInfo } from "./guideModel";
 // The programme cells, as Fire's `GuideCellView` and `CellText` (ui/GuideCells.kt), at 1920 wide (2 px a dp). Synthetic days.
 
 let mockKeys: (e: { eventType: string; eventKeyAction: number }) => void;
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    useTVEventHandler: (h: typeof mockKeys) => {
-      mockKeys = h;
-    },
-  }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: (h: typeof mockKeys) => {
+    mockKeys = h;
+  },
+}));
 
 let mockFontScale = 1;
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({

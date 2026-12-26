@@ -46,22 +46,18 @@ const makeManager = () => ({
 const mockManager = makeManager();
 let mockFreshManager = false;
 let mockThrowListen = false;
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    useKeplerAppStateManager: () => {
-      if (mockThrowListen) {
-        return {
-          addEventListener: () => {
-            throw new Error("no instance");
-          },
-        };
-      }
-      return mockFreshManager ? makeManager() : mockManager;
-    },
-  }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useKeplerAppStateManager: () => {
+    if (mockThrowListen) {
+      return {
+        addEventListener: () => {
+          throw new Error("no instance");
+        },
+      };
+    }
+    return mockFreshManager ? makeManager() : mockManager;
+  },
+}));
 function mount(entitled: boolean, kv: KeyValuePort) {
   let seen: AudienceLevel | null = null;
   let readNow = false;
