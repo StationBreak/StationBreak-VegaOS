@@ -75,6 +75,33 @@ describe("decodeUtf8StrictSteps", () => {
     );
   });
 
+  it("reads long ASCII runs whole, yielding at each slice", () => {
+    const text = `${"a".repeat(3 * UTF8_STEP_BYTES)}é${"b".repeat(10_000)}`;
+    const { yields, value } = labels(encoder.encode(text));
+    expect(value).toBe(text);
+    expect(yields).toHaveLength(3);
+  });
+
+  it("makes one string per ASCII run of a slice, not one per byte", () => {
+    const text = `${"a".repeat(UTF8_STEP_BYTES - 1)}é${"b".repeat(UTF8_STEP_BYTES)}日c`;
+    const bytes = encoder.encode(text);
+    const made = jest.spyOn(String, "fromCharCode");
+    const value = decodeUtf8Strict(bytes);
+    // Runs of at most 4,096 bytes, cut at each slice and at each character that is not ASCII.
+    const calls = made.mock.calls.length;
+    made.mockRestore();
+    expect(value).toBe(text);
+    expect(calls).toBeLessThanOrEqual(12);
+  });
+
+  it.each([-1, 0, 1])(
+    "reads a character %p bytes from the end of a slice",
+    (off: number) => {
+      const text = `${"a".repeat(UTF8_STEP_BYTES + off)}é日b`;
+      expect(labels(encoder.encode(text)).value).toBe(text);
+    },
+  );
+
   it("a short input does not yield", () => {
     expect(labels(encoder.encode("café")).yields).toEqual([]);
   });
