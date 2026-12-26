@@ -1177,6 +1177,9 @@ export function LiveScreen(props: LiveScreenProps) {
     return true;
   };
 
+  // Vega's app-state manager: feeds the background gate and is the media-controls target's component instance.
+  const appState = useKeplerAppStateManager();
+
   // Tunes again once the app is back; set below, where `tune` exists.
   const retuneRef = useRef<() => void>(() => undefined);
 
@@ -2159,7 +2162,7 @@ export function LiveScreen(props: LiveScreenProps) {
   // Feeds the app's background and foreground changes to the gate. It runs before the screen's first tune (below), so a
   // screen that opens while the app is already in the background enters the gate first and tunes nothing.
   // The gate is made during render, so it is there by the time effects run.
-  useEffect(() => watchBackground(gate.current!), []);
+  useEffect(() => watchBackground(gate.current!, appState), [appState]);
 
   // The reporting sitting starts once, when the screen opens.
   useEffect(() => {
@@ -2900,7 +2903,6 @@ export function LiveScreen(props: LiveScreenProps) {
   );
   const onMediaCommandRef = useRef(onMediaCommand);
   onMediaCommandRef.current = onMediaCommand;
-  const appState = useKeplerAppStateManager();
   useEffect(() => {
     let handler: LiveMediaControlHandler | null = null;
     try {

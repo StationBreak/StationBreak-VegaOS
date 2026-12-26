@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React from "react";
-import { AppState } from "react-native";
 import { act, create } from "react-test-renderer";
 import type { KidsLock, KidsLockStatus } from "@stationbreak/core";
 import { useKidsIdleFallback } from "./useKidsIdleFallback";
@@ -55,14 +54,6 @@ function mount() {
     subscribe: () => stopped,
     enable,
   } as unknown as KidsLock;
-  let foreground: (s: string) => void = () => undefined;
-  const remove = jest.fn();
-  jest.spyOn(AppState, "addEventListener").mockImplementation((_t, h) => {
-    foreground = h as (s: string) => void;
-    return { remove } as unknown as ReturnType<
-      typeof AppState.addEventListener
-    >;
-  });
   const Probe = () => {
     useKidsIdleFallback(lock);
     return null;
@@ -81,10 +72,10 @@ function mount() {
   return {
     enable,
     stopped,
-    remove,
     tree,
     pass,
-    foreground: (s: string) => foreground(s),
+    // The app returns from Home: the manager's change events.
+    foreground: (state: string) => mockListeners.change?.(state),
   };
 }
 
@@ -127,7 +118,7 @@ describe("useKidsIdleFallback", () => {
     const m = mount();
     act(() => m.tree.unmount());
     expect(m.stopped).toHaveBeenCalled();
-    expect(m.remove).toHaveBeenCalled();
+    expect(mockRemoved).toHaveBeenCalled();
     m.pass(3 * HOUR);
     expect(m.enable).not.toHaveBeenCalled();
   });
@@ -183,24 +174,13 @@ describe("useKidsIdleFallback", () => {
     expect(m.enable).not.toHaveBeenCalled();
   });
 
-  it("React Native's AppState change to active rechecks too", () => {
-    const m = mount();
-    mockClock.mono += 3 * HOUR;
-    mockClock.wall += 3 * HOUR;
-    act(() => m.foreground("background"));
-    expect(m.enable).not.toHaveBeenCalled();
-    act(() => m.foreground("active"));
-    expect(m.enable).toHaveBeenCalledTimes(1);
-  });
-
   it("a listener that throws on remove does not stop the others being removed or the unmount", () => {
     const m = mount();
     mockRemoved.mockImplementationOnce(() => {
       throw new Error("gone");
     });
     expect(() => act(() => m.tree.unmount())).not.toThrow();
-    expect(
-      mockRemoved.mock.calls.length + m.remove.mock.calls.length,
-    ).toBeGreaterThanOrEqual(3);
+    // Both listeners (change and focus) were asked to go, although the first threw.
+    expect(mockRemoved).toHaveBeenCalledTimes(2);
   });
 });

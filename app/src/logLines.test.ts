@@ -23,9 +23,11 @@ const path = jest.requireActual<{
 // Every `trace(...)` argument list in the app, whitespace collapsed, with why it is safe.
 const REVIEWED: Record<string, string> = {
   '"idle:nolisten", source':
-    "a fixed word: which of three fixed app-state sources (change, focus, rn) could not be listened to",
+    "a fixed word: which of two fixed app-state sources (change, focus) could not be listened to",
+  '"hours:nolisten", event':
+    "a fixed word: which of two fixed app-state events (change, focus) could not be listened to",
   '"idle:recheck", source':
-    "a fixed word: which of three fixed app-state sources (change, focus, rn) brought the app back",
+    "a fixed word: which of two fixed app-state sources (change, focus) brought the app back",
   '"settings:lay", { row: rows.indexOf(row), inner: n(measured.inner), title: n(measured.title), foot: n(measured.foot), rows: n(rowsHeight), off: n(offset), view: n(rowsHeight), ch: n(contentHeight), gy: n(g?.y), ry: n(r?.y), rh: n(r?.h)}':
     "fixed field names; every value is a whole number of layout pixels the sheet measured (-1 when not measured) or the focused row's index",
   '"libraries:state", { loading: state.phase === "Loading" ? 1 : 0, unavailable: state.phase === "Unavailable" ? 1 : 0, rows: state.rows.length, focus: state.focus, panelw: Math.round(panel.width), panelh: Math.round(panel.height)}':
@@ -48,6 +50,8 @@ const REVIEWED: Record<string, string> = {
   '"warm:abort", "take", hit.flying': "a fixed word and a whole number",
   '"warm:abort", "limit", entry.flying': "a fixed word and a whole number",
   '"app:state", state === "active" || state === "background" || state === "inactive" ? state : "other"':
+    "a fixed word (active, background, inactive or other)",
+  '"app:focus", state === "active" || state === "background" || state === "inactive" ? state : "other"':
     "a fixed word (active, background, inactive or other)",
   '"warm:piece", piece': "a fixed word (master, media, init or segment)",
   '"warm:settled", "threw", Math.round(this.now() - sentAt)':
