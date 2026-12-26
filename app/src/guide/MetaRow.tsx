@@ -26,10 +26,10 @@ export function MetaRow({
   readonly accent: string;
   readonly color: string;
 }) {
-  const size = s(23);
+  const size = s(20);
   return (
     <View
-      style={{ flexDirection: "row", alignItems: "center", columnGap: s(18) }}
+      style={{ flexDirection: "row", alignItems: "center", columnGap: s(16) }}
     >
       {now && (
         <Text
@@ -49,7 +49,7 @@ export function MetaRow({
       {meta !== null && (
         <Text
           testID="panel-meta"
-          style={{ flexShrink: 1, fontSize: s(32), color }}
+          style={{ flexShrink: 1, fontSize: s(22), color }}
         >
           {meta}
         </Text>

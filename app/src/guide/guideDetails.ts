@@ -129,12 +129,9 @@ export interface CellDetails {
   readonly channel: string;
   readonly time: string;
   /**
-   * "Now", "Starts in N min" or "Ended"; the EMPTY string means no status text (a programme that is over, with `noEndedStatus`): `line` is
-   * the one the screen draws and has no separator then.
+   * "Now", "Starts in N min" or "Ended"; the EMPTY string means no status text (a programme that is over, with `noEndedStatus`).
    */
   readonly status: string;
-  /** The time line the panel draws: the slot, then " · " and the status when there is one. */
-  readonly line: string;
   /** Year, runtime and genres, when known (`metaLine`); a break's is what is up next. */
   readonly meta: string | null;
   /** What the server says the programme is about, once fetched (Fire's overview); null until then and for anything but a programme. */
@@ -270,7 +267,6 @@ export function detailsOf(
     : formatRange(cell.startMs, cell.endMs);
   const said = statusOf(cell, nowMs);
   const status = wording.noEndedStatus && said === ENDED ? "" : said;
-  const line = status === "" ? time : `${time} · ${status}`;
   const words = wordsOf(wording);
   const onAir = status === NOW;
   if (cell.kind === "break") {
@@ -281,7 +277,6 @@ export function detailsOf(
       channel,
       time,
       status,
-      line,
       meta: upNextLine(cell),
       overview: null,
       onAir,
@@ -294,7 +289,6 @@ export function detailsOf(
       channel,
       time,
       status,
-      line,
       meta: null,
       overview: null,
       onAir,
@@ -308,7 +302,6 @@ export function detailsOf(
       channel,
       time,
       status,
-      line,
       meta: null,
       overview: null,
       onAir,
@@ -331,7 +324,6 @@ export function detailsOf(
     channel,
     time,
     status,
-    line,
     meta,
     overview: item?.overview ?? null,
     onAir,

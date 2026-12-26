@@ -106,6 +106,7 @@ import {
 import { PanelTitle } from "./PanelTitle";
 import { PanelBody, type PanelSlot } from "./PanelBody";
 import { ProgressLine } from "./ProgressLine";
+import { TimeRow } from "./TimeRow";
 import { FocusFill } from "./FocusFill";
 import { useReducedMotion } from "../stan/useLoop";
 import { MetaRow } from "./MetaRow";
@@ -217,6 +218,9 @@ export interface GuideProps {
   /** The catalog the channel box reads a starter's personality and tags from; default `StarterCatalog`. */
   readonly catalog?: StarterCatalogView;
 }
+
+// Fire `LineGap`, 3 dp between the details panel's lines, in design pixels.
+const PANEL_LINE_GAP = 6;
 
 // The menu row's labels (the Fire's row: Channels, Settings, Exit; Sign out only with `GUIDE_SETTINGS_MENU` off).
 const MENU_LABELS: Readonly<Record<MenuItem, string>> = {
@@ -1179,6 +1183,7 @@ export function Guide(props: GuideProps) {
                     },
                     {
                       key: "title",
+                      lead: s(PANEL_LINE_GAP),
                       node: (
                         <PanelTitle
                           key={
@@ -1191,7 +1196,7 @@ export function Guide(props: GuideProps) {
                           plated={colors.markTint !== null}
                           s={s}
                           color={palette.text}
-                          fontSize={s(56)}
+                          fontSize={s(48)}
                         />
                       ),
                     },
@@ -1200,10 +1205,11 @@ export function Guide(props: GuideProps) {
                       : [
                           {
                             key: "episode" as const,
+                            lead: s(PANEL_LINE_GAP),
                             node: (
                               <Text
                                 numberOfLines={1}
-                                style={{ fontSize: s(36), color: palette.text }}
+                                style={{ fontSize: s(22), color: palette.dim }}
                               >
                                 {details.episode}
                               </Text>
@@ -1215,6 +1221,7 @@ export function Guide(props: GuideProps) {
                       : [
                           {
                             key: "meta" as const,
+                            lead: s(PANEL_LINE_GAP),
                             node: (
                               <MetaRow
                                 now={details.onAir}
@@ -1247,13 +1254,13 @@ export function Guide(props: GuideProps) {
                       ? [
                           {
                             key: "progress" as const,
-                            lead: s(8),
+                            lead: s(PANEL_LINE_GAP),
                             node: (
                               <ProgressLine
                                 startMs={focusedCell.startMs}
                                 endMs={focusedCell.endMs}
                                 nowMs={nowMs}
-                                height={s(5)}
+                                height={s(4)}
                                 track={colors.line}
                                 fill={colors.nowLine}
                               />
@@ -1263,10 +1270,16 @@ export function Guide(props: GuideProps) {
                       : []),
                     {
                       key: "time",
+                      lead: s(PANEL_LINE_GAP),
                       node: (
-                        <Text style={{ fontSize: s(36), color: palette.text }}>
-                          {details.line}
-                        </Text>
+                        <TimeRow
+                          details={details}
+                          cell={focusedCell}
+                          nowMs={nowMs}
+                          s={s}
+                          color={palette.dim}
+                          strong={palette.text}
+                        />
                       ),
                     },
                   ]}
@@ -1278,8 +1291,8 @@ export function Guide(props: GuideProps) {
                             key={details.overview}
                             text={details.overview ?? ""}
                             room={left}
-                            fontSize={s(30)}
-                            lineHeight={s(40)}
+                            fontSize={s(22)}
+                            lineHeight={s(30)}
                             color={palette.dim}
                           />
                         )

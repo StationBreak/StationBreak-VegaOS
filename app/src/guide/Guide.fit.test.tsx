@@ -136,7 +136,7 @@ describe("the guide's margins follow the screen fit", () => {
     const title = body.find(
       (n) =>
         (n.type as unknown) === "Text" &&
-        flatStyle(n.props.style).fontSize === s(56),
+        flatStyle(n.props.style).fontSize === s(48),
     );
     expect(title.props.numberOfLines).toBe(1);
     expect(inBody.length).toBeGreaterThanOrEqual(3);
