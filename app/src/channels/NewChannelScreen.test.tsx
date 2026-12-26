@@ -124,8 +124,12 @@ describe("a new channel", () => {
   });
 
   it("names the three steps as Fire", () => {
-    for (const step of ["Sources", "How it plays", "Name and number"])
-      expect(said()).toContain(`"${step}"`);
+    const at = ["Sources", "How it plays", "Name and number"].map((step) =>
+      said().indexOf(`"${step}"`),
+    );
+    expect(at[0]).toBeGreaterThan(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(at).not.toContain(-1);
   });
 
   it("does not leave the sources step without one", () => {
