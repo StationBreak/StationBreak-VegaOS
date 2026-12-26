@@ -4191,9 +4191,21 @@ describe("LiveScreen", () => {
 
     it("transport keys do nothing while a flip's number is still moving (Fire `routeTransport`)", async () => {
       const { pending } = await playing();
+      const { setMediaControlTarget } = jest.requireMock(
+        "./player/w3cPlatform",
+      ) as { setMediaControlTarget: jest.Mock };
+      const media = setMediaControlTarget.mock.calls.at(-1)?.[0].handler as {
+        handlePause: () => Promise<void>;
+      };
       press("down");
-      press("playpause");
-      press("rewind");
+      // The platform's own media controls first, so no key's echo gate is up.
+      await act(async () => {
+        await media.handlePause();
+      });
+      expect(controller().pause).not.toHaveBeenCalled();
+      for (const key of ["playpause", "pause", "rewind", "fastforward"]) {
+        press(key);
+      }
       expect(controller().pause).not.toHaveBeenCalled();
       expect(shown()).not.toContain("Paused");
       expect(shown()).not.toContain("behind");

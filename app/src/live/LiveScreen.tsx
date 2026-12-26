@@ -3460,21 +3460,12 @@ export function LiveScreen(props: LiveScreenProps) {
     const repeat = keyDown.current === event.eventType;
     keyDown.current = event.eventType;
     const positionMs = controller.current?.positionMs() ?? null;
-    if (
-      settler.current?.choosing === true &&
-      (key === "stepBack" ||
-        key === "stepAhead" ||
-        key === "playPause" ||
-        key === "play" ||
-        key === "pause")
-    ) {
-      // As a media command above: not for the channel being left.
-    } else if (
-      (key === "stepBack" || key === "stepAhead") &&
-      transport.current !== null
-    ) {
+    // As a media command: the transport keys are not for the channel a flip is leaving.
+    const picture =
+      settler.current?.choosing === true ? null : transport.current;
+    if ((key === "stepBack" || key === "stepAhead") && picture !== null) {
       applyTransport(
-        transport.current.stepKey(
+        picture.stepKey(
           key === "stepBack" ? "back" : "ahead",
           vnow(),
           positionMs,
@@ -3482,8 +3473,8 @@ export function LiveScreen(props: LiveScreenProps) {
         ),
       );
     } else if (key === "playPause" || key === "play" || key === "pause") {
-      if (!repeat && transport.current !== null) {
-        const t = transport.current;
+      if (!repeat && picture !== null) {
+        const t = picture;
         applyTransport(
           key === "play"
             ? t.play(vnow(), positionMs)
