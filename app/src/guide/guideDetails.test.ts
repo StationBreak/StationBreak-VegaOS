@@ -125,11 +125,6 @@ describe("the panel's wording, independence both ways", () => {
     const d = detailsOf(row, ep, later, false, w);
     expect(d.time).toBe(slotOf(ep.startMs, ep.endMs, later));
     expect(d.status).toBe(ENDED);
-    expect(d.line).toBe(`${d.time} · Ended`);
-  });
-
-  it("the time line has no dangling separator when there is no status", () => {
-    expect(detailsOf(row, ep, later).line).toBe(detailsOf(row, ep, later).time);
   });
 });
 

@@ -35,7 +35,7 @@ describe("MetaRow", () => {
     expect(StyleSheet.flatten(now.props.style)).toMatchObject({
       fontFamily: "SpaceMono-Bold",
       color: "#f60",
-      letterSpacing: 23 * 0.13,
+      letterSpacing: 20 * 0.13,
     });
     expect(t.find("panel-meta")[0].children).toEqual(["2004 · 50 min"]);
   });

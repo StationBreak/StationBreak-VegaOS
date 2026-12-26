@@ -37,15 +37,17 @@ export function ChannelLine({
         style={{
           flexDirection: "row",
           alignItems: "center",
+          // Fire `StationBug`: a 16 dp icon, 6 dp to its 13 sp words, 10 dp after.
           marginRight: s(20),
         }}
       >
-        <StanIcon size={s(36)} />
+        <StanIcon size={s(32)} />
         <Text
           numberOfLines={1}
           style={{
             marginLeft: s(12),
-            fontSize: s(36),
+            fontSize: s(26),
+            lineHeight: s(32),
             fontFamily: STAN_VOICE.fontFamily,
             color: colors.textPrimary,
           }}
@@ -58,7 +60,7 @@ export function ChannelLine({
         numberOfLines={1}
         style={{
           flexShrink: 1,
-          fontSize: s(36),
+          fontSize: s(22),
           color: colors.textSecondary,
         }}
       >

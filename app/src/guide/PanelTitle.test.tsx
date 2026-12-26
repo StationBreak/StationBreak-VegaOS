@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import React from "react";
+import { StyleSheet } from "react-native";
 import { act, create } from "react-test-renderer";
 import { LOGO_PLATE } from "../layout/guideTheme";
 import { PanelTitle, TITLE_BLOCK_HEIGHT } from "./PanelTitle";
@@ -72,6 +73,17 @@ function mount(logo: Logo, plated = false) {
 }
 
 describe("PanelTitle", () => {
+  test("sets the text title as Fire's: SemiBold, tracked -0.015 em", () => {
+    const title = mount(null).tree.root.find(
+      (n) =>
+        (n.type as unknown) === "Text" &&
+        n.children.join("") === "A Synthetic Show",
+    );
+    const style = StyleSheet.flatten(title.props.style);
+    expect(style.letterSpacing).toBeCloseTo(56 * -0.015);
+    expect(style.fontFamily).toContain("SemiBold");
+  });
+
   test("holds the text title in a block of fixed height, named for a screen reader", () => {
     const t = mount(null);
     expect(t.block().props.accessibilityLabel).toBe("A Synthetic Show");
@@ -111,7 +123,7 @@ describe("PanelTitle", () => {
     t.open(1000);
     const plate = t.host((n) => n.props.testID === "panel-logo")[0];
     expect(plate.props.style.backgroundColor).toBe(LOGO_PLATE);
-    // Room: 107 - 2 * 12 tall.
+    // Room: the block less 2 * 12.
     expect(t.image().props.style.height).toBe(TITLE_BLOCK_HEIGHT - 24);
     const dark = mount(picture(100, 400));
     dark.open(1000);

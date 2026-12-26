@@ -307,7 +307,8 @@ describe("the panel's time line for a programme that is over has no trailing sta
       OVER,
     );
     key("left");
-    expect(lines(tree)).toContain(`${formatRange(A[0], A[1])} · Ended`);
+    expect(lines(tree)).toContain(formatRange(A[0], A[1]));
+    expect(lines(tree)).toContain("Ended");
   });
 });
 

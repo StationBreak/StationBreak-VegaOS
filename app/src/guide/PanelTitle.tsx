@@ -17,8 +17,8 @@ import type { LogoPicture } from "./guideLogos";
 /** How long the text title and the logo cross-fade when the logo arrives for a programme already on show (Fire `LOGO_FADE_MS`). */
 export const LOGO_FADE_MS = 120;
 
-/** The block's height in design pixels: Fire's 46 dp at this panel's scale (its 24 sp title is 56 here). */
-export const TITLE_BLOCK_HEIGHT = 107;
+/** The block's height in design pixels: Fire's 46 dp. */
+export const TITLE_BLOCK_HEIGHT = 92;
 
 export function PanelTitle({
   title,
@@ -77,7 +77,13 @@ export function PanelTitle({
       >
         <Text
           numberOfLines={1}
-          style={{ fontSize, ...guideText("800"), color }}
+          style={{
+            fontSize,
+            // Fire's title: SemiBold, tracked -0.015 em.
+            letterSpacing: fontSize * -0.015,
+            ...guideText("600"),
+            color,
+          }}
         >
           {title}
         </Text>
