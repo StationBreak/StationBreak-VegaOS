@@ -165,3 +165,54 @@ describe("what a screen reader is told", () => {
     said.mockRestore();
   });
 });
+
+describe("a builder being made ready", () => {
+  it("is said under the title, and a focus move is told", async () => {
+    const onMoved = jest.fn();
+    let tree!: ReactTestRenderer;
+    await act(async () => {
+      tree = create(
+        withTheme(
+          <ChannelsScreen
+            ctx={{
+              lineup: RUN.lineup,
+              hidden: new Map(),
+              nowMs: RUN.nowMs,
+              boundaryMs: RUN.boundaryMs,
+            }}
+            choices={[]}
+            gettingReady
+            onMoved={onMoved}
+            onSave={jest.fn()}
+            onReset={jest.fn()}
+            onHousehold={jest.fn()}
+            onWatch={jest.fn()}
+            onClose={jest.fn()}
+          />,
+          null,
+        ),
+      );
+    });
+    const lines = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    expect(lines).toContain("Getting your channels ready");
+    await act(async () => {
+      mockRemote({ eventType: "down", eventKeyAction: 0 });
+    });
+    expect(onMoved).toHaveBeenCalledTimes(1);
+    // The sheet opening counts too, the focus staying on its row: to the first row, its actions, About (last).
+    const press = async (...events: string[]) => {
+      for (const eventType of events) {
+        await act(async () => {
+          mockRemote({ eventType, eventKeyAction: 0 });
+        });
+      }
+    };
+    await press("down", "down", "select");
+    await press(...Array<string>(9).fill("down"));
+    onMoved.mockClear();
+    await press("select");
+    expect(onMoved).toHaveBeenCalledTimes(1);
+  });
+});

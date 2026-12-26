@@ -50,7 +50,11 @@ import {
   rowsOf,
   type ChannelsContext,
 } from "./channelsModel";
-import { ChannelsRoute } from "./ChannelsRoute";
+import {
+  BUILDER_LINE_MS,
+  BUILDER_WAIT_MS,
+  ChannelsRoute,
+} from "./ChannelsRoute";
 import { usePictureLabelCovered } from "../guide/labelCover";
 
 jest.mock("../kids/pbkdfPort", () => ({
@@ -63,6 +67,10 @@ let mockList: {
   onCopy: (id: string) => void;
   onEdit: (id: string) => void;
   onNew: () => void;
+  onSave: (choices: unknown[], edit: unknown) => void;
+  onMoved: () => void;
+  gettingReady?: boolean;
+  notice?: string | null;
   onReset: () => void;
   onClose: () => void;
   onHousehold: (on: boolean) => void;
@@ -527,6 +535,52 @@ describe("ChannelsRoute copying", () => {
     await settle();
     expect(mockSheet).toBeNull();
   });
+
+  it.each([
+    ["New", "moving on drops it", () => mockList!.onNew(), true],
+    ["New", "a long wait gives up", () => mockList!.onNew(), false],
+    ["Copy", "moving on drops it", () => mockList!.onCopy(ID.value), true],
+    ["Copy", "a long wait gives up", () => mockList!.onCopy(ID.value), false],
+    ["Edit", "moving on drops it", () => mockList!.onEdit(ID.value), true],
+    ["Edit", "a long wait gives up", () => mockList!.onEdit(ID.value), false],
+  ])(
+    "says a waiting %s is getting ready; %s",
+    async (_kind, _end, ask, move) => {
+      let answer: (outcome: { kind: string }) => void = () => undefined;
+      await openRoute(
+        jest.fn(
+          () => new Promise<{ kind: string }>((resolve) => (answer = resolve)),
+        ),
+        jest.fn(),
+        undefined,
+        false,
+      );
+      jest.useFakeTimers();
+      await act(async () => {
+        mockList!.onSave([], {});
+        ask();
+      });
+      expect(mockList!.gettingReady).toBe(false);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(BUILDER_LINE_MS);
+      });
+      expect(mockList!.gettingReady).toBe(true);
+      await act(async () => {
+        if (move) mockList!.onMoved();
+        else await jest.advanceTimersByTimeAsync(BUILDER_WAIT_MS);
+      });
+      expect(mockList!.gettingReady).toBe(false);
+      expect(mockList!.notice).toBe(
+        move
+          ? null
+          : "Channels are still getting ready. Try again in a moment.",
+      );
+      jest.useRealTimers();
+      await act(async () => answer({ kind: "failed" }));
+      await settle();
+      expect(mockSheet).toBeNull();
+    },
+  );
 
   it("goes back to the row it was asked from, saving nothing", async () => {
     const edit = jest.fn();
