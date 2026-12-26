@@ -44,9 +44,6 @@ too. Still true: `seeked` uses the position the seek was aimed at, not where the
 
 ## Not built
 
-- **For the design partner and Boss (UI):** Select while paused plays; the banner adds "Live" while behind; D-pad Left and
-  Right scrub while paused (marked provisional in the ADR); the transport bar's look; transport keys ignored while a
-  flip's number is still moving (they act on the old channel until the flip settles).
 - **Diagnostics lines** (`SBLIVE seek`, `SBLIVE pause`): the transport actions are already traced (`transport`).
 
 ## Device checks, not run

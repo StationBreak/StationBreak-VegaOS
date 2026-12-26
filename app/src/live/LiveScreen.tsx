@@ -2987,7 +2987,8 @@ export function LiveScreen(props: LiveScreenProps) {
       }
       trace("kmc", command);
       const t = transport.current;
-      if (t === null) return;
+      // While a flip's number is still moving the picture up is the channel being left (Fire `routeTransport`).
+      if (t === null || settler.current?.choosing === true) return;
       const positionMs = controller.current?.positionMs() ?? null;
       switch (command) {
         case "toggle":
@@ -3330,6 +3331,7 @@ export function LiveScreen(props: LiveScreenProps) {
       pausedKeys.current.delete(event.eventType);
     } else if (
       transport.current?.paused === true &&
+      settler.current?.choosing !== true &&
       !overlayUp.current &&
       !guideOpenRef.current &&
       rowFocus.current === null &&
@@ -3458,12 +3460,12 @@ export function LiveScreen(props: LiveScreenProps) {
     const repeat = keyDown.current === event.eventType;
     keyDown.current = event.eventType;
     const positionMs = controller.current?.positionMs() ?? null;
-    if (
-      (key === "stepBack" || key === "stepAhead") &&
-      transport.current !== null
-    ) {
+    // As a media command: the transport keys are not for the channel a flip is leaving.
+    const picture =
+      settler.current?.choosing === true ? null : transport.current;
+    if ((key === "stepBack" || key === "stepAhead") && picture !== null) {
       applyTransport(
-        transport.current.stepKey(
+        picture.stepKey(
           key === "stepBack" ? "back" : "ahead",
           vnow(),
           positionMs,
@@ -3471,8 +3473,8 @@ export function LiveScreen(props: LiveScreenProps) {
         ),
       );
     } else if (key === "playPause" || key === "play" || key === "pause") {
-      if (!repeat && transport.current !== null) {
-        const t = transport.current;
+      if (!repeat && picture !== null) {
+        const t = picture;
         applyTransport(
           key === "play"
             ? t.play(vnow(), positionMs)
