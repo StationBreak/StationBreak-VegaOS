@@ -89,6 +89,19 @@ describe("the edit sheet", () => {
     return calls;
   };
 
+  it("says what is wrong before Save, once (Fire problemShown)", () => {
+    const texts = () =>
+      tree!.root
+        .findAll((n) => (n.type as unknown) === "Text")
+        .map((n) => [n.props.children].flat(Infinity).join(""));
+    const wrong = "Choose at least one source.";
+    open();
+    expect(texts()).toContain(wrong);
+    act(() => tree!.unmount());
+    open(DRAFT, wrong);
+    expect(texts().filter((t) => t === wrong)).toHaveLength(1);
+  });
+
   it("turns the order and the caps, and saves what they say", () => {
     const calls = open();
     expect(labels()).toEqual([

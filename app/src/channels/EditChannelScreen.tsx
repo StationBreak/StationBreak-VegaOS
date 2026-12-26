@@ -8,6 +8,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { canReshuffle, type ChannelDraft } from "@stationbreak/core";
 import { Text } from "../layout/Text";
+import { problemShown } from "./familyText";
 import { SetupButton, SetupField } from "../setup/SetupFrame";
 import { addBackListener } from "../stan/openingGate";
 import type { GuideColors } from "../layout/guideTheme";
@@ -82,6 +83,9 @@ export function EditChannelScreen(props: {
   };
   const { library } = props;
   const previewLine = usePreviewLine(draft, library, props.preview);
+  // The sheet says whatever is wrong (Fire `problemShown`).
+  const found = problemShown(draft, null);
+  const problem = found === message ? null : found;
 
   return (
     <View style={[styles.screen, padding]}>
@@ -170,6 +174,11 @@ export function EditChannelScreen(props: {
               {previewLine === null ? null : (
                 <Text aria-live="polite" style={styles.preview}>
                   {previewLine}
+                </Text>
+              )}
+              {problem === null ? null : (
+                <Text aria-live="polite" style={styles.text}>
+                  {problem}
                 </Text>
               )}
               {message === null ? null : (

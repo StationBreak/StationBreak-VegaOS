@@ -9,6 +9,7 @@ import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { hasPool, type ChannelDraft } from "@stationbreak/core";
 import { Text } from "../layout/Text";
+import { problemShown } from "./familyText";
 import { SetupButton, SetupField } from "../setup/SetupFrame";
 import { addBackListener } from "../stan/openingGate";
 import type { GuideColors } from "../layout/guideTheme";
@@ -59,6 +60,9 @@ export function NewChannelScreen(props: {
   const saving = props.message === SAVING;
   const previewLine = usePreviewLine(draft, library, props.preview, true);
   const chosen = hasPool(draft);
+  // What is wrong on this step (Fire `problemShown`); with no source yet, the line that says why Next waits is enough.
+  const found = chosen ? problemShown(draft, step) : null;
+  const problem = found === message ? null : found;
   const dirty = changed(draft, props.draft);
   useEffect(() => {
     const sub = addBackListener(() => {
@@ -93,7 +97,7 @@ export function NewChannelScreen(props: {
       </View>
     </>
   );
-  const previewed =
+  const preview =
     previewLine === null ? null : (
       <Text
         aria-live="polite"
@@ -102,6 +106,16 @@ export function NewChannelScreen(props: {
         {previewLine}
       </Text>
     );
+  const previewed = (
+    <>
+      {preview}
+      {problem === null ? null : (
+        <Text aria-live="polite" style={styles.other}>
+          {problem}
+        </Text>
+      )}
+    </>
+  );
 
   let body: React.JSX.Element;
   if (leaving) {
