@@ -22,16 +22,12 @@ jest.mock("../debugTrace", () => ({ trace: jest.fn() }));
 let mockKey:
   ((event?: { eventType: string; eventKeyAction?: number }) => void) | null =
   null;
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    useTVEventHandler: (h: typeof mockKey) => {
-      mockKey = h;
-    },
-    useKeplerAppStateManager: () => mockManager,
-  }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: (h: typeof mockKey) => {
+    mockKey = h;
+  },
+  useKeplerAppStateManager: () => mockManager,
+}));
 const mockClock = { mono: 0, wall: 1_700_000_000_000 };
 jest.mock("./kidsLockPlatform", () => ({
   jsLockClock: () => ({

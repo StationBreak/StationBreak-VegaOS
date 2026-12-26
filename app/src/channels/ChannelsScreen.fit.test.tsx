@@ -12,11 +12,9 @@ import { runEngine } from "../runEngine";
 // The Channels screen (the manage view) keeps its title, its list and its note lines to the safe area of the viewer's screen fit (S3b).
 // Synthetic data.
 
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({ useTVEventHandler: () => undefined }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: () => undefined,
+}));
 // The screen's own note line (a refused edit's words) needs a key press to appear; the opening state is given one instead.
 let mockMessage = "";
 jest.mock("./channelsModel", () => {

@@ -18,28 +18,24 @@ type Listener = { current: (e: KeyEvent) => void };
 const listeners: Listener[] = [];
 let mockStopThrows = false;
 let mockOrder: "first-registered" | "last-registered" = "first-registered";
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    useKeplerAppStateManager: () => ({
-      getComponentInstance: () => ({}),
-      getCurrentState: () => "active",
-      addAppStateListener: () => ({ remove: () => undefined }),
-    }),
-    useTVEventHandler: (handler: (e: KeyEvent) => void) => {
-      const react = jest.requireActual<typeof import("react")>("react");
-      const ref = react.useRef(handler);
-      ref.current = handler;
-      react.useEffect(() => {
-        listeners.push(ref);
-        return () => {
-          listeners.splice(listeners.indexOf(ref), 1);
-        };
-      }, []);
-    },
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useKeplerAppStateManager: () => ({
+    getComponentInstance: () => ({}),
+    getCurrentState: () => "active",
+    addAppStateListener: () => ({ remove: () => undefined }),
   }),
-  { virtual: true },
-);
+  useTVEventHandler: (handler: (e: KeyEvent) => void) => {
+    const react = jest.requireActual<typeof import("react")>("react");
+    const ref = react.useRef(handler);
+    ref.current = handler;
+    react.useEffect(() => {
+      listeners.push(ref);
+      return () => {
+        listeners.splice(listeners.indexOf(ref), 1);
+      };
+    }, []);
+  },
+}));
 jest.mock("../debugTrace", () => ({
   trace: jest.fn(),
   traceFields: jest.fn(),

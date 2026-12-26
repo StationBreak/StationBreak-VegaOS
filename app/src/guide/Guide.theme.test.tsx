@@ -10,11 +10,9 @@ import { runEngine } from "../runEngine";
 // The guide takes each colour from its ROLE in the palette (S2b). The palette is replaced by one whose every value is unique and different in
 // the two themes, so a colour on the wrong role, or one still written into a style, cannot pass. Synthetic days.
 
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({ useTVEventHandler: () => undefined }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: () => undefined,
+}));
 jest.mock("../layout/guideTheme", () => {
   const actual = jest.requireActual("../layout/guideTheme");
   const roles = [

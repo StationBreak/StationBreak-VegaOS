@@ -16,15 +16,11 @@ import { runEngine } from "../runEngine";
 // The picture label's scrim (Fire PictureLabelBar.kt) and the menu rows' weight (Fire GuideMenu.kt). Synthetic days.
 
 let mockKey: (e: unknown) => void = () => undefined;
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    useTVEventHandler: (handler: (e: unknown) => void) => {
-      mockKey = handler;
-    },
-  }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: (handler: (e: unknown) => void) => {
+    mockKey = handler;
+  },
+}));
 
 const NOW = Date.UTC(2026, 10, 12, 20, 0, 0);
 // The first row of this run's guide.

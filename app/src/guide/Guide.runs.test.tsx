@@ -11,15 +11,11 @@ import { useRowRuns } from "./useRowRuns";
 // The grid's one label over a run of short programmes (Fire `RunLabelView`), at 1920 wide.
 
 let mockKeys: (e: { eventType: string; eventKeyAction: number }) => void;
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    useTVEventHandler: (h: typeof mockKeys) => {
-      mockKeys = h;
-    },
-  }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: (h: typeof mockKeys) => {
+    mockKeys = h;
+  },
+}));
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,
   default: () => ({ width: 1920, height: 1080, scale: 1, fontScale: 1 }),

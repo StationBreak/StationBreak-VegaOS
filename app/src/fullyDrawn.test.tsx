@@ -23,7 +23,6 @@ jest.mock(
     useKeplerAppStateManager: () =>
       mockFresh.on ? { ...mockManager } : mockManager,
   }),
-  { virtual: true },
 );
 jest.mock("@amazon-devices/kepler-performance-api", () => ({
   useReportFullyDrawn: () => mockReport,

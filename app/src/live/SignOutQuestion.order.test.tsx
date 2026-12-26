@@ -9,11 +9,9 @@ import { SignOutQuestion } from "./SignOutQuestion";
 // callbacks change, and it returns false while disabled. A registry like the platform's: the last added is asked first, and
 // the first to return true ends it.
 
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({ useTVEventHandler: () => undefined }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: () => undefined,
+}));
 
 const NOW = Date.UTC(2026, 10, 12, 20, 0, 0);
 const RUN = runEngine({

@@ -12,15 +12,11 @@ import { Guide } from "./Guide";
 
 type KeyEvent = { eventType: string; eventKeyAction: number };
 let mockKeys: ((e: KeyEvent) => void) | null = null;
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    useTVEventHandler: (h: (e: KeyEvent) => void) => {
-      mockKeys = h;
-    },
-  }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: (h: (e: KeyEvent) => void) => {
+    mockKeys = h;
+  },
+}));
 jest.mock("../debugTrace", () => ({
   trace: jest.fn(),
   errorClass: () => "error",

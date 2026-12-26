@@ -9,15 +9,11 @@ import { floorToSlot } from "./guideModel";
 // The clock strip and the now line, as Fire's `ClockStrip` and `NowLine` (ui/GuideGrid.kt), at 1920 wide (2 px a dp). Synthetic days.
 
 let mockKeys: (e: { eventType: string; eventKeyAction: number }) => void;
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    useTVEventHandler: (h: typeof mockKeys) => {
-      mockKeys = h;
-    },
-  }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: (h: typeof mockKeys) => {
+    mockKeys = h;
+  },
+}));
 
 // The module itself: a spy on the `react-native` namespace does not reach the guide's import.
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
