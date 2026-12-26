@@ -34,7 +34,7 @@ import {
   nextBoundary,
   type LineupResult,
 } from "../data";
-import { LOAD_BUDGET_MS } from "../data/plan";
+import { LOAD_BUDGET_MS, warmLayouts } from "../data/plan";
 import { yieldNow } from "../data/yieldNow";
 import { isStepsCancelled } from "@stationbreak/core";
 import { FlipSettler } from "./flipSettler";
@@ -122,6 +122,7 @@ import {
   FIRST_VISIT_GUIDE,
   MAX_HELD_FLIPS,
   PREPARE_DAYS_DELAY_MS,
+  WARM_LAYOUTS_DELAY_MS,
   PRE_RESOLVE_LEAD_MS,
   LOOK_AGAIN_SLACK_MS,
   PRE_RESOLVE_SLACK_MS,
@@ -1235,6 +1236,23 @@ export function LiveScreen(props: LiveScreenProps) {
       },
     });
   }
+
+  // Days restored from disk lay themselves out on first read. Once a picture is up they are laid out ahead, one channel at
+  // a time, so the guide does not lay out every day when it opens. Not during the launch's tune, which it slows (#903).
+  useEffect(() => {
+    if (!hasPlayed) return undefined;
+    let live = true;
+    const timer = setTimeout(() => {
+      // A day already laid out costs nothing; a cancelled run leaves the rest to their first read.
+      warmLayouts(run.days, {
+        isLive: () => live && mountedRef.current && !signingOut.current,
+      }).catch(() => undefined);
+    }, WARM_LAYOUTS_DELAY_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [run, hasPlayed]);
 
   // The days after the ones held are built in the background, paused between steps (8 ms slices), PREPARE_DAYS_DELAY_MS after
   // the first picture is up (never before there is one), for the moment the first channel's day ends (the rollover needs new

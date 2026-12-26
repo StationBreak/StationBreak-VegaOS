@@ -39,7 +39,6 @@ import {
   nextBoundary,
   planAndBuildAsync,
   planFromStoredDays,
-  warmLayouts,
   type LineupPort,
 } from "./plan";
 import { LineupEdits, rolled } from "@stationbreak/core";
@@ -847,8 +846,6 @@ export class ServerLineupSource implements LineupSource {
       );
       if (result !== null) {
         trace("launch:stored", "days");
-        // Behind the screen, one channel at a time, so the guide does not lay out every day when it opens.
-        warmLayouts(result.days, pacing).catch(() => undefined);
       }
     }
     result ??= await planAndBuildAsync(
