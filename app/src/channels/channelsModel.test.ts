@@ -52,6 +52,7 @@ import {
   rangeText,
   reasonText,
   resetText,
+  rowNote,
   rowStatus,
   rowsOf,
   shelfText,
@@ -65,6 +66,7 @@ import {
   type Picker,
   stripeBandOf,
 } from "./channelsModel";
+import { formatClock } from "../guide/guideDetails";
 
 // Synthetic data only: made-up leftovers channel IDs and numbers, never anything from a real library. A starter channel
 // needs a catalog recipe for its name and its opt-in flag, so the recipes below are picked by band and flag, never by
@@ -231,6 +233,8 @@ function rowFor(input: {
     shelfReason: input.shelfReason ?? null,
     hasOverride: input.hasOverride ?? false,
     gettingReady: false,
+    startsAtMs: null,
+    leavesAtMs: null,
     markKey: null,
   };
 }
@@ -570,10 +574,12 @@ describe("the copy", () => {
       "Everything that fits is excluded",
     );
     expect(rowStatus(rowFor({ group: "on" }))).toBe("");
-    expect(rowStatus(rowFor({ group: "shelf", shelfReason: "optIn" }))).toBe(
+    const shelved = rowFor({ group: "shelf", shelfReason: "optIn" });
+    expect([rowStatus(shelved), rowNote(shelved)]).toEqual([
+      "",
       "Only on if you switch it on",
-    );
-    expect(rowStatus(rowFor({ group: "off", shelfReason: "empty" }))).toBe("");
+    ]);
+    expect(rowNote(rowFor({ group: "off", shelfReason: "empty" }))).toBe("");
   });
 
   it("names every choice", () => {
@@ -745,6 +751,46 @@ describe("a channel switched on since the screen opened", () => {
     const [row] = openChannels({ ...context(saved), planned }, []).rows;
     expect(row).toMatchObject({ group: "on", gettingReady: true });
     expect(actionsOf(row)).not.toContain("watch");
+  });
+});
+
+describe("a row that starts or leaves (Fire)", () => {
+  const at = (ms: bigint) => formatClock(Number(ms));
+  const rowOfChange = (
+    change: Partial<LineupChannel>,
+    hidden?: readonly [string, string],
+  ) => {
+    const lineup = lineupOf([
+      { ...leftoversChannel("leftovers:one", 100), ...change },
+    ]);
+    const ctx = context(lineup);
+    return openChannels(
+      hidden === undefined ? ctx : { ...ctx, hidden: new Map([hidden]) },
+      [],
+    ).rows[0];
+  };
+  const { nowMs } = context(lineupOf([]));
+  const later = nowMs + 3_600_000n;
+
+  it("says when an On row leaves, without dimming or a shelf line", () => {
+    const row = rowOfChange({ leavesAtMs: later });
+    expect([rowStatus(row), rowNote(row)]).toEqual([
+      "",
+      `Leaves at ${at(later)}`,
+    ]);
+    expect(row.shelfReason).toBeNull();
+  });
+
+  it("is on the shelf once its time to leave has passed", () => {
+    expect(rowOfChange({ leavesAtMs: nowMs }).group).toBe("shelf");
+  });
+
+  it("says when a channel waiting for the next day starts", () => {
+    const row = rowOfChange({ onSinceMs: later }, [
+      "leftovers:one",
+      "EmptyToday",
+    ]);
+    expect(rowStatus(row)).toBe(`Starts at ${at(later)}`);
   });
 });
 

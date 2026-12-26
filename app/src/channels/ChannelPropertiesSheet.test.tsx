@@ -62,6 +62,8 @@ const row = (over: Partial<ChannelRow>): ChannelRow => ({
   reason: null,
   gettingReady: false,
   shelfReason: null,
+  startsAtMs: null,
+  leavesAtMs: null,
   hasOverride: false,
   markKey: null,
   ...over,

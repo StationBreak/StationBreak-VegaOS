@@ -16,6 +16,8 @@ const row: ChannelRow = {
   hasOverride: false,
   markKey: null,
   gettingReady: false,
+  startsAtMs: null,
+  leavesAtMs: null,
 };
 
 function screen(over: Partial<ChannelsScreen> = {}): ChannelsScreen {

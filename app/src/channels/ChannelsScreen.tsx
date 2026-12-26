@@ -31,6 +31,7 @@ import {
   numberBandOf,
   type NumberBand,
   openChannels,
+  rowNote,
   rowStatus,
   stripeBandOf,
   type ChannelKey,
@@ -315,6 +316,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
   const { row, focused, s } = props;
   const markBox = useMemo(() => ({ width: s(80), height: s(44) }), [s]);
   const status = rowStatus(row);
+  const note = rowNote(row);
   // Only the number, the mark and the name are dimmed for a row with a reason: the reason stays at full strength so it can be read
   // (Fire `DIMMED_ALPHA`).
   const dim = status !== "" ? { opacity: DIMMED_ALPHA } : null;
@@ -363,10 +365,16 @@ const ChannelLine = React.memo(function ChannelLine(props: {
         <Text style={[dim, { ...typeOf("bodyLarge", s), color: palette.text }]}>
           {row.labels === "" ? row.name : `${row.name}  ${row.labels}`}
         </Text>
-        {status !== "" && (
-          <Text style={{ ...typeOf("secondary", s), color: palette.dim }}>
-            {status}
-          </Text>
+        {[status, note].map(
+          (line) =>
+            line !== "" && (
+              <Text
+                key={line}
+                style={{ ...typeOf("secondary", s), color: palette.dim }}
+              >
+                {line}
+              </Text>
+            ),
         )}
       </View>
     </View>

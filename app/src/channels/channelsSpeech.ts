@@ -7,6 +7,7 @@ import {
   optInText,
   panelChoices,
   resetText,
+  rowNote,
   rowStatus,
   swapText,
   type ChannelRow,
@@ -73,6 +74,7 @@ export function focusSpeech(
     row.name,
     row.labels,
     rowStatus(row),
+    rowNote(row),
   ]
     .filter((part) => part !== "")
     .join(", ");

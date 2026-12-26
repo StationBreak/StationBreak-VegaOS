@@ -36,8 +36,8 @@ import { markInitialsOf } from "../marks/markInitials";
 import {
   choiceText,
   panelChoices,
-  reasonText,
   shelfText,
+  whyText,
   type ChannelRow,
   type ChannelsScreen,
 } from "./channelsModel";
@@ -64,7 +64,7 @@ export function statusLine(
 ): string {
   let parts: readonly string[];
   if (row.group === "on") {
-    const why = reasonText(row.reason);
+    const why = whyText(row);
     // Any reason means it does not air, also one this port has no words for.
     let today = "in today's guide";
     if (row.reason !== null) {
