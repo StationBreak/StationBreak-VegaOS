@@ -15,17 +15,13 @@ import { runEngine } from "../runEngine";
 let mockKey:
   ((event: { eventType: string; eventKeyAction: number }) => void) | null =
   null;
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    useTVEventHandler: (
-      handler: (event: { eventType: string; eventKeyAction: number }) => void,
-    ) => {
-      mockKey = handler;
-    },
-  }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: (
+    handler: (event: { eventType: string; eventKeyAction: number }) => void,
+  ) => {
+    mockKey = handler;
+  },
+}));
 // The list is the library's: here it draws every item through the screen's own `renderItem`, so the rows themselves are looked at.
 jest.mock("@shopify/flash-list", () => {
   const { Fragment, createElement } = jest.requireActual("react");

@@ -11,15 +11,11 @@ import { withTheme } from "../layout/testing";
 import { runEngine } from "../runEngine";
 
 const mockKeys: ((event: unknown) => void)[] = [];
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    useTVEventHandler: (handler: (event: unknown) => void) => {
-      mockKeys.push(handler);
-    },
-  }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: (handler: (event: unknown) => void) => {
+    mockKeys.push(handler);
+  },
+}));
 jest.mock("@shopify/flash-list", () => {
   const { Fragment, createElement } = jest.requireActual("react");
   return {

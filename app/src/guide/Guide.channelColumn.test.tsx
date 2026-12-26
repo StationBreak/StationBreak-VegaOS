@@ -13,15 +13,11 @@ let mockHandler: (event: {
   eventType: string;
   eventKeyAction: number;
 }) => void = () => undefined;
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    useTVEventHandler: (h: typeof mockHandler) => {
-      mockHandler = h;
-    },
-  }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: (h: typeof mockHandler) => {
+    mockHandler = h;
+  },
+}));
 jest.mock("../debugTrace", () => ({
   trace: jest.fn(),
   errorClass: () => "error",

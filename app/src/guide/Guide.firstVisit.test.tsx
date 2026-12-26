@@ -9,17 +9,13 @@ import { runEngine } from "../runEngine";
 
 let mockKeys:
   ((e: { eventType: string; eventKeyAction: number }) => void) | null = null;
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    useTVEventHandler: (
-      h: (e: { eventType: string; eventKeyAction: number }) => void,
-    ) => {
-      mockKeys = h;
-    },
-  }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: (
+    h: (e: { eventType: string; eventKeyAction: number }) => void,
+  ) => {
+    mockKeys = h;
+  },
+}));
 
 const NOW = Date.UTC(2026, 10, 12, 20, 0, 0);
 const RUN = runEngine({

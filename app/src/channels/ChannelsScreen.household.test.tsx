@@ -11,15 +11,11 @@ import { runEngine } from "../runEngine";
 // The "Use my collections" row (#547): the stick showed the label and the state run together ("Use my collectionsOn") and the hint
 // run off the right edge. The label now takes the room the state leaves and the hint wraps. Synthetic data.
 
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    useTVEventHandler: (handler: (event: unknown) => void) => {
-      mockRemote = handler;
-    },
-  }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: (handler: (event: unknown) => void) => {
+    mockRemote = handler;
+  },
+}));
 let mockRemote: (event: unknown) => void = () => undefined;
 // The list is the library's: here it draws every item through the screen's own `renderItem`.
 jest.mock("@shopify/flash-list", () => {

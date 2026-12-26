@@ -5,11 +5,9 @@ import { runEngine } from "../runEngine";
 
 // The guide with no channel at all (#123): the Fire's guide_empty words, and, as on Fire, no "x-y of n channels" counter. Synthetic days.
 
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({ useTVEventHandler: () => undefined }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: () => undefined,
+}));
 
 const NOW = Date.UTC(2026, 10, 12, 20, 0, 0);
 const RUN = runEngine({

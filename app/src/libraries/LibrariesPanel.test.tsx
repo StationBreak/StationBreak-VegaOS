@@ -24,15 +24,11 @@ let mockKey: (event: {
   eventType: string;
   eventKeyAction: number;
 }) => void = () => undefined;
-jest.mock(
-  "@amazon-devices/react-native-kepler",
-  () => ({
-    useTVEventHandler: (h: typeof mockKey) => {
-      mockKey = h;
-    },
-  }),
-  { virtual: true },
-);
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  useTVEventHandler: (h: typeof mockKey) => {
+    mockKey = h;
+  },
+}));
 
 // The list is the library's: here it draws every item through the panel's own `renderItem`, so the rows themselves are looked at.
 // The list's measurements: rows 100 px apart (the 4 px gap inside each cell but the last), scrolled to `mockOffset`.
