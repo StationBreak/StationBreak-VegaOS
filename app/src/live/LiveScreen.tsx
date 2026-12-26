@@ -2608,7 +2608,22 @@ export function LiveScreen(props: LiveScreenProps) {
   retryRef.current = () => {
     const air = onAirNow.current;
     if (air === null) return false;
-    // A stand-in is not retried: it is the next pick's turn (`pieceFailed`).
+    // Playing behind live, a programme or a stand-in (Fire `BehindPlay.retry`): tuned again at its place, not at live.
+    // It is a broken picture that asks to play at once, so the retry, the cut and giving up go as for a paused one.
+    const t = transport.current;
+    if (air.kind === "program" && t?.behind === true && !t.paused) {
+      t.broke(
+        vnow(),
+        pendingSeek.current ?? controller.current?.positionMs() ?? null,
+      );
+      heldBroken.current = tuneToken.current;
+      reporting.current?.failed();
+      controller.current?.stop();
+      latest.current.playback.release?.();
+      applyTransport([{ kind: "resume" }]);
+      return true;
+    }
+    // A stand-in that fails live is not retried: it is the next pick's turn (`pieceFailed`).
     if (fill.current?.token === tuneToken.current) return false;
     const key = blockKey(air);
     if (retried.current === key) return false;
