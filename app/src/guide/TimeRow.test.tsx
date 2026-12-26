@@ -56,6 +56,28 @@ describe("TimeRow", () => {
     expect(row("break", {}).said).toEqual(["the slot", "20 min left"]);
   });
 
+  it("gives a slate on now its slot and the time left, and no cell the slot alone", () => {
+    expect(row("slate", {}).said).toEqual(["the slot", "20 min left"]);
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(
+        <TimeRow
+          details={{ time: "the slot", status: "", onAir: true } as never}
+          cell={undefined}
+          nowMs={START}
+          s={(px) => px}
+          color="#999"
+          strong="#fff"
+        />,
+      );
+    });
+    expect(
+      tree.root
+        .findAll((n) => (n.type as unknown) === "Text")
+        .map((n) => n.children.join("")),
+    ).toEqual(["the slot"]);
+  });
+
   it("gives anything not on now its slot, then how soon it starts if it is to come", () => {
     const later = { onAir: false, status: "Starts in 5 min" };
     expect(row("programme", later).said).toEqual([

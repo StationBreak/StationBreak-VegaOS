@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import React from "react";
+import { StyleSheet } from "react-native";
 import { act, create } from "react-test-renderer";
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import { ChannelLine } from "./ChannelLine";
@@ -39,6 +40,19 @@ describe("ChannelLine", () => {
     expect(mount(70).texts()[2]).toBe("TEENS · 67-99");
     expect(mount(100).texts()[2]).toBe("ADULTS · 100+");
     expect(mount(null).texts()).toHaveLength(2);
+  });
+
+  test("is at Fire's sizes: a 13 sp bug beside an 11 sp line", () => {
+    const { tree } = mount(40);
+    const size = (words: string) =>
+      StyleSheet.flatten(
+        tree.root.find(
+          (n) =>
+            (n.type as unknown) === "Text" && n.children.join("") === words,
+        ).props.style,
+      ).fontSize;
+    expect(size("StationBreak")).toBe(26);
+    expect(size("40 · Test Channel")).toBe(22);
   });
 
   test("the bug is decoration a screen reader skips", () => {

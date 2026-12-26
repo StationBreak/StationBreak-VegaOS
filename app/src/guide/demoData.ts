@@ -4,12 +4,21 @@ import {
   type CanonicalId,
   type RuleSnapshot,
 } from "@stationbreak/core";
-import { channelNumber, type Lineup } from "@stationbreak/core";
+import {
+  channelNumber,
+  type Lineup,
+} from "@stationbreak/core";
 import { LineupPlanner } from "@stationbreak/core";
-import { channelDays, type ChannelDay } from "@stationbreak/core";
+import {
+  channelDays,
+  type ChannelDay,
+} from "@stationbreak/core";
 import { RecipeResolver } from "@stationbreak/core";
 import { StarterCatalog } from "@stationbreak/core";
-import { epochNumber, epochStart } from "@stationbreak/core";
+import {
+  epochNumber,
+  epochStart,
+} from "@stationbreak/core";
 import {
   SyntheticLibrary,
   syntheticSnapshot,

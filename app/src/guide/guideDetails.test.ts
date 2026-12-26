@@ -126,8 +126,6 @@ describe("the panel's wording, independence both ways", () => {
     expect(d.time).toBe(slotOf(ep.startMs, ep.endMs, later));
     expect(d.status).toBe(ENDED);
   });
-
-  it("the time line has no dangling separator when there is no status", () => {});
 });
 
 describe("wordsOf: the one source of the slate and removed words", () => {
