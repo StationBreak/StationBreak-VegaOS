@@ -16,6 +16,7 @@ import {
   lastOnText,
   needsText,
   noNumberText,
+  takenText,
 } from "./channelsModel";
 
 export type BuilderStep = "sources" | "play" | "name";
@@ -164,7 +165,10 @@ export function refusalLine(
       return "That channel can't be changed here.";
     case "notShuffle":
       return "Only a shuffle channel can be reshuffled.";
-    // Nothing in this port refuses for these: it has no free tier.
+    case "numberTaken":
+      return takenText();
+    // customLimit and needsPro are a free tier's, which this port has not got; the builder has no words of its own
+    // for an adult copy not yet confirmed (optInNotConfirmed).
     default:
       return failedText();
   }

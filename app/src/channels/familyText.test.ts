@@ -49,9 +49,15 @@ describe("what the builder says of a refused save", () => {
     expect(said({ kind: "notShuffle" })).toBe(
       "Only a shuffle channel can be reshuffled.",
     );
-    expect(said({ kind: "customLimit" })).toBe(
-      "Something went wrong. Nothing was changed.",
-    );
+    expect(
+      said({ kind: "numberTaken", holder: { value: "c1" } as never }),
+    ).toBe("That number is taken.");
+    for (const kind of [
+      "customLimit",
+      "needsPro",
+      "optInNotConfirmed",
+    ] as const)
+      expect(said({ kind })).toBe("Something went wrong. Nothing was changed.");
   });
 });
 

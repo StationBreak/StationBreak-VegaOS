@@ -620,6 +620,10 @@ export function needsText(
   return `${tier} channels start at channel ${first}. Please use a channel in a higher tier.`;
 }
 
+export function takenText(): string {
+  return "That number is taken.";
+}
+
 /** The line for why an edit was refused. */
 function refusalText(refusal: EditRefusal): string {
   switch (refusal.kind) {
@@ -634,7 +638,7 @@ function refusalText(refusal: EditRefusal): string {
     case "belowBand":
       return needsText(refusal.needs);
     case "numberTaken":
-      return "That number is taken.";
+      return takenText();
     default:
       return failedText();
   }
