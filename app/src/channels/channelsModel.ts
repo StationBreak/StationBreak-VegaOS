@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import { channelId, isOptIn, isViewerCustom } from "@stationbreak/core";
+import { formatClock } from "../guide/guideDetails";
 import { PRO_ENTITLED, proLockedIds } from "../kids/proGate";
 import {
   channelNumber,
@@ -71,6 +72,10 @@ export interface ChannelRow {
   /** Switched on since the screen opened, so nothing is planned for it yet (Fire `gettingReady`): no Watch. */
   readonly gettingReady: boolean;
   readonly shelfReason: ShelfReason | null;
+  /** When an "on" row with nothing to air yet starts (the next day start); null otherwise. */
+  readonly startsAtMs: number | null;
+  /** When an "on" row leaves the guide; null when it stays. */
+  readonly leavesAtMs: number | null;
   readonly hasOverride: boolean;
   /** The key of the channel's mark (a starter or leftovers recipe key); null for a custom channel, which shows initials. */
   readonly markKey: string | null;
@@ -202,8 +207,13 @@ export type PanelChoice = ChannelAction | "confirm" | "cancel";
 // --- the rows ---------------------------------------------------------------------------------------------------------
 
 /** The group a channel is listed in: On, the shelf, or Off for one the viewer switched off. */
-function groupOf(channel: LineupChannel): ChannelGroup {
-  if (channel.state === "on") return "on";
+function groupOf(channel: LineupChannel, nowMs: bigint): ChannelGroup {
+  // One whose time to leave has passed is on the shelf already (Fire `shownState`).
+  if (channel.state === "on") {
+    return channel.leavesAtMs !== null && channel.leavesAtMs <= nowMs
+      ? "shelf"
+      : "on";
+  }
   if (channel.state === "userHidden") return "off";
   return "shelf";
 }
@@ -241,7 +251,14 @@ function labelsOf(channel: LineupChannel): string {
 function rowOf(channel: LineupChannel, ctx: ChannelsContext): ChannelRow {
   const id = channel.id.value;
   const number = channelNumber(channel);
-  const group = groupOf(channel);
+  const group = groupOf(channel, ctx.nowMs);
+  const reason = group === "on" ? (ctx.hidden.get(id) ?? null) : null;
+  const gettingReady =
+    group === "on" && channelOf(ctx.planned ?? ctx.lineup, id)?.state !== "on";
+  const leavesAtMs =
+    group === "on" && channel.leavesAtMs !== null
+      ? Number(channel.leavesAtMs)
+      : null;
   const defaultNumber = channel.defaultNumber;
   // The core's own name for the channel, as the guide shows it: its override, its recipe's name (a leftovers channel's
   // from the leftovers recipes, #126), or its rules' name.
@@ -256,11 +273,17 @@ function rowOf(channel: LineupChannel, ctx: ChannelsContext): ChannelRow {
     optIn: isOptIn(channel, StarterCatalog),
     starter: channel.source.kind === "starter",
     custom: channel.source.kind === "custom",
-    reason: group === "on" ? (ctx.hidden.get(id) ?? null) : null,
-    gettingReady:
-      group === "on" &&
-      channelOf(ctx.planned ?? ctx.lineup, id)?.state !== "on",
-    shelfReason: group === "off" ? null : channel.shelfReason,
+    reason,
+    gettingReady,
+    // A row that is off, or still on until it leaves, explains no shelf.
+    shelfReason:
+      group === "off" || leavesAtMs !== null ? null : channel.shelfReason,
+    // A channel switched on for the next day start is empty until then: it says when (Fire).
+    startsAtMs:
+      !gettingReady && reason === "EmptyToday" && channel.onSinceMs > ctx.nowMs
+        ? Number(channel.onSinceMs)
+        : null,
+    leavesAtMs,
     hasOverride:
       defaultNumber !== null && number !== null && number !== defaultNumber,
     markKey: markKeyOfChannel(channel),
@@ -427,13 +450,25 @@ export function shelfText(reason: string | null): string {
   }
 }
 
-/** The line under a row's name: why an On row has nothing to air, or why a shelved channel is on the shelf. */
+/** Why an On row has nothing to air: when it starts, else the reason (Fire `reasonTextOf`). */
+export function whyText(row: ChannelRow): string {
+  return row.startsAtMs === null
+    ? reasonText(row.reason)
+    : `Starts at ${formatClock(row.startsAtMs)}`;
+}
+
+/** The line under an On row's name that says why it has nothing to air (Fire `reasonOf`); "" for any other row. */
 export function rowStatus(row: ChannelRow): string {
-  if (row.group === "on") {
-    return row.gettingReady ? "Getting ready" : reasonText(row.reason);
+  if (row.group !== "on") return "";
+  return row.gettingReady ? "Getting ready" : whyText(row);
+}
+
+/** The note under a row: when an On row leaves, or why a shelved channel is on the shelf (Fire `shelfNoteOf`). */
+export function rowNote(row: ChannelRow): string {
+  if (row.leavesAtMs !== null) {
+    return `Leaves at ${formatClock(row.leavesAtMs)}`;
   }
-  if (row.group === "shelf") return shelfText(row.shelfReason);
-  return "";
+  return row.group === "shelf" ? shelfText(row.shelfReason) : "";
 }
 
 /**

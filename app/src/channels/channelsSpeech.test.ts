@@ -16,6 +16,8 @@ const row: ChannelRow = {
   hasOverride: false,
   markKey: null,
   gettingReady: false,
+  startsAtMs: null,
+  leavesAtMs: null,
 };
 
 function screen(over: Partial<ChannelsScreen> = {}): ChannelsScreen {
@@ -43,6 +45,13 @@ describe("focusSpeech (Fire ChannelsAnnounce)", () => {
     expect(said()).toBe("101, Synthetic, (Custom)");
     expect(said({ rows: [{ ...row, gettingReady: true }] })).toBe(
       "101, Synthetic, (Custom), Getting ready",
+    );
+  });
+
+  it("says when a row leaves", () => {
+    const at = new Date(2026, 11, 22, 18).getTime();
+    expect(said({ rows: [{ ...row, leavesAtMs: at }] })).toBe(
+      "101, Synthetic, (Custom), Leaves at 6:00 PM",
     );
   });
 

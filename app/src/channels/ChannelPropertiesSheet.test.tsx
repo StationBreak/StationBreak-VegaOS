@@ -62,6 +62,8 @@ const row = (over: Partial<ChannelRow>): ChannelRow => ({
   reason: null,
   gettingReady: false,
   shelfReason: null,
+  startsAtMs: null,
+  leavesAtMs: null,
   hasOverride: false,
   markKey: null,
   ...over,
@@ -69,6 +71,16 @@ const row = (over: Partial<ChannelRow>): ChannelRow => ({
 
 describe("statusLine (Fire `Status`)", () => {
   const since = new Date(2026, 11, 22, 12).getTime();
+
+  it("says when a channel waiting for the next day starts", () => {
+    expect(
+      statusLine(
+        row({ reason: "EmptyToday", startsAtMs: since }),
+        since,
+        false,
+      ),
+    ).toContain("not in today's guide: Starts at 12:00 PM");
+  });
 
   it("says since when a channel is on and whether it is in today's guide", () => {
     expect(statusLine(row({}), since, false)).toBe(
