@@ -6,8 +6,59 @@ import { RadialGradient, Stop } from "@amazon-devices/react-native-svg";
 import { act } from "react-test-renderer";
 import { GuideThemeProvider } from "../layout/GuideThemeContext";
 import { GUIDE_COLORS } from "../layout/guideTheme";
+import { StanCorner } from "../stan/StanHost";
+import type { StanCue } from "../stan/stanCues";
+import { DOZE_AFTER_MS } from "../stan/useDoze";
 import { SetupButton, SetupScaffold } from "./SetupFrame";
 import { mount } from "./testing";
+
+const mockKeys: Array<() => void> = [];
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  ...jest.requireActual("@amazon-devices/react-native-kepler"),
+  useTVEventHandler: (handler: () => void) => {
+    mockKeys.push(handler);
+  },
+}));
+
+// Fire's `DozeTimer` and `dozes`: asleep after a minute with no key, unless busy.
+describe("a setup screen's dozing Stan (Fire's DozeTimer)", () => {
+  const LINE: StanCue = { mood: "idle", line: "HELLO" };
+  const shown = (tree: ReturnType<typeof mount>) =>
+    tree.root.findByType(StanCorner).props.cue as StanCue;
+  const wait = (ms: number) =>
+    act(() => {
+      jest.advanceTimersByTime(ms);
+    });
+  const screen = (cue: StanCue) => (
+    <SetupScaffold cue={cue}>{null}</SetupScaffold>
+  );
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it("dozes with no bubble after a minute, and a key wakes him for another minute", () => {
+    const tree = mount(screen(LINE));
+    wait(DOZE_AFTER_MS - 1);
+    expect(shown(tree)).toEqual(LINE);
+    wait(1);
+    expect(shown(tree)).toEqual({ mood: "dozing", line: null });
+    act(() => mockKeys[mockKeys.length - 1]());
+    expect(shown(tree)).toEqual(LINE);
+    wait(DOZE_AFTER_MS);
+    expect(shown(tree).mood).toBe("dozing");
+    act(() => tree.unmount());
+  });
+
+  it("wakes for a new cue, and never dozes while busy", () => {
+    const tree = mount(screen(LINE));
+    wait(DOZE_AFTER_MS);
+    const busy: StanCue = { mood: "busy", line: "WORKING" };
+    act(() => tree.update(screen(busy)));
+    expect(shown(tree)).toEqual(busy);
+    wait(10 * DOZE_AFTER_MS);
+    expect(shown(tree)).toEqual(busy);
+    act(() => tree.unmount());
+  });
+});
 
 // Fire's `FocusStyle`: a focused button fills with the accent and takes ink text; at rest it has an edge.
 describe("a setup button's focus (Fire's FocusStyle)", () => {

@@ -14,3 +14,9 @@ renderer.create = (...args) => {
 afterAll(() => {
   renderer.act(() => trees.splice(0).forEach((tree) => tree.unmount()));
 });
+
+// The package has no `useTVEventHandler` outside a TV, and every setup screen calls it (Stan's doze). A file that drives keys mocks its own.
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  ...jest.requireActual("@amazon-devices/react-native-kepler"),
+  useTVEventHandler: () => undefined,
+}));

@@ -34,4 +34,4 @@ shows the real numbers.
   its library is saved by then; Vega's is not, so it holds through that too.
 - **Cheer still:** Fire keeps the cheer's last frame drawn over live TV until it has a picture (`FirstSyncCheerStill`). Not built: Vega's
   live screen has no stand-by card to cover (open for the device check).
-- **Dozing:** the screen never dozes (Stan is busy), as on Fire; Stan's dozing is not built (#467).
+- **Dozing:** the screen never dozes (Stan is busy), as on Fire; other setup screens doze after a minute (`stan/useDoze.ts`).
