@@ -123,6 +123,15 @@ describe("a new channel", () => {
     expect(title()).toBe("Oaters");
   });
 
+  it("names the three steps as Fire", () => {
+    const at = ["Sources", "How it plays", "Name and number"].map((step) =>
+      said().indexOf(`"${step}"`),
+    );
+    expect(at[0]).toBeGreaterThan(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(at).not.toContain(-1);
+  });
+
   it("does not leave the sources step without one", () => {
     expect(sources().props.blocked).toBe(
       "Choose at least one source to continue.",
