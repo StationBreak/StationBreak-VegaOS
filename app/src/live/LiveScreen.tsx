@@ -22,6 +22,7 @@ import {
   type VideoPlayer,
 } from "@amazon-devices/react-native-w3cmedia";
 import { trackPickers, type TrackPickerChoice } from "@stationbreak/core";
+import { SLATE_HOLD_MS } from "./liveTimings";
 import { Guide } from "../guide/Guide";
 import { MovedNote } from "../guide/MovedNote";
 import { useMovedNote } from "../guide/movedNote";
@@ -95,6 +96,7 @@ import { StationCard } from "./StationCard";
 import {
   NO_CHANNELS_SPEC,
   GONE_SPEC,
+  nowOnSpec,
   offAirSpec,
   STARTING_SPEC,
   TROUBLE_SPEC,
@@ -1131,6 +1133,14 @@ export function LiveScreen(props: LiveScreenProps) {
     setStatus(cardFor(identOf(air), air));
   };
 
+  // The channel on has left the lineup (switched off, shelved): its show plays out first (Fire `departure`). Any tune clears it.
+  const departed = useRef<{
+    readonly id: string;
+    readonly number: number;
+  } | null>(null);
+  // Its show is over: the "NOW ON" card for the slate's hold, then the neighbour. Set below, where `openChannel` exists.
+  const leaveRef = useRef<(air: ProgramAir) => void>(() => undefined);
+
   // Ends the tune the screen is on: nothing more is started or fed from it. The one copy of that teardown, used when the
   // app goes to the background, when a sign-out begins and when the screen goes; each adds only what is its own.
   const dropTune = useCallback(() => {
@@ -1693,6 +1703,7 @@ export function LiveScreen(props: LiveScreenProps) {
         return;
       }
       noneOn.current = false;
+      departed.current = null;
       // The server's library no longer has this programme (Fire `goneItem`): its card at once, to the block's end. No describe, no
       // "Technical difficulties", no stand-ins and no move on. The synthetic source has no library to leave.
       const gone =
@@ -1808,6 +1819,10 @@ export function LiveScreen(props: LiveScreenProps) {
           );
           // A viewer behind stays put: the transport's own tick catches up at the item's end.
           if (behind) return;
+          if (air.kind === "program" && departed.current !== null) {
+            leaveRef.current(air);
+            return;
+          }
           // Through refs: a lineup swapped in since this tune, and its lock, apply.
           const next =
             driftRef.current > 0
@@ -1984,7 +1999,10 @@ export function LiveScreen(props: LiveScreenProps) {
           }
           case "goLive":
           case "catchUp": {
-            if (fill.current?.token === tuneToken.current) {
+            if (
+              fill.current?.token === tuneToken.current ||
+              departed.current !== null
+            ) {
               const piece = onAirNow.current;
               const t = transport.current;
               if (
@@ -1993,7 +2011,8 @@ export function LiveScreen(props: LiveScreenProps) {
                 piece?.kind === "program" &&
                 t !== null
               ) {
-                // On a stand-in, live is its piece at the sitting's time, never the dead item.
+                // On a stand-in, live is its piece at the sitting's time, never the dead item. A channel that left has
+                // no schedule to look in: live is its show.
                 const toMs = TransportMath.liveMs(t.block, vnow());
                 if (
                   !t.atCut(toMs) &&
@@ -2001,6 +2020,11 @@ export function LiveScreen(props: LiveScreenProps) {
                 ) {
                   break;
                 }
+              }
+              // The show of a channel that left is over, or cannot be sought.
+              if (departed.current !== null) {
+                if (piece?.kind === "program") leaveRef.current(piece);
+                break;
               }
               // The piece is over, or nothing can be sought: the next pick (Fire `holdPiece`).
               if (fillStepRef.current() !== "end") break;
@@ -2745,8 +2769,31 @@ export function LiveScreen(props: LiveScreenProps) {
   // Back from the background: the channel that was on, or the opening one when the screen opened while away.
   retuneRef.current = () => {
     const back = latest.current.channel;
-    if (back !== null) tune(back);
+    // A channel that left the lineup while away has nothing to tune: its neighbour is opened.
+    if (back !== null && dayOfChannel(latest.current.days, back)) tune(back);
     else openChannel();
+  };
+
+  leaveRef.current = (air) => {
+    const left = departed.current;
+    departed.current = null;
+    const next =
+      left === null ? null : openChannelFor(latest.current.days, left);
+    if (next === null) {
+      openChannel();
+      return;
+    }
+    // Not `dropTune()`: a flip the viewer has in hand goes on.
+    const token = ++tuneToken.current;
+    cancelDead();
+    endAir();
+    latest.current.playback.release?.();
+    setTransportLine("");
+    setStatus(cardFor(stationCard(nowOnSpec(air.name, next)), air));
+    if (blockTimer.current !== null) clearTimeout(blockTimer.current);
+    blockTimer.current = setTimeout(() => {
+      if (tuneToken.current === token) tuneRef.current(next);
+    }, SLATE_HOLD_MS);
   };
 
   // Tune the first channel when the screen opens: once. A new `run` (a library change) changes `openChannel` too, and must not re-open.
@@ -2783,6 +2830,21 @@ export function LiveScreen(props: LiveScreenProps) {
       clearBanner();
       latest.current.channel = null;
     }
+    // The channel of the show on air has left the lineup altogether: the show plays out, then `leaveRef`. Under Family Mode's
+    // lock, or where another channel has taken its number, the change applies at once, as before.
+    const on = onAirNow.current;
+    const playsOut =
+      !stopped &&
+      !gate.current?.inBackground &&
+      !kidsLockActive(kidsLockRef.current) &&
+      on?.kind === "program" &&
+      vnow() < on.blockEndMs &&
+      dayOfChannel(latest.current.days, on.channel) === undefined &&
+      !latest.current.days.some((d) => d.channel.id.value === on.channelId);
+    departed.current = playsOut
+      ? { id: on.channelId, number: on.channel }
+      : null;
+    if (playsOut) return;
     if (
       stopped ||
       noneOn.current ||
@@ -2793,7 +2855,7 @@ export function LiveScreen(props: LiveScreenProps) {
       if (gate.current?.inBackground) latest.current.channel = null;
       else openChannel();
     }
-  }, [run, visibleOf, openChannel, proLocked, dropTune, clearBanner]);
+  }, [run, visibleOf, openChannel, proLocked, dropTune, clearBanner, vnow]);
 
   // The lock changed (turned on, its cap moved, the hours put the TV off the air): the channel on is asked again. Refused, it is stopped
   // and its source released; a lock that lets it back tunes it again (or opens a channel, when none was open).

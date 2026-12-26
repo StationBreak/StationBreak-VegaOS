@@ -438,6 +438,34 @@ describe("LiveScreen", () => {
     expect(pending.map((p) => p.id)).toEqual(["b"]);
   });
 
+  it("a channel that leaves the lineup plays its show out, then says NOW ON and tunes the neighbour, as Fire", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    const rest = DAYS.slice(1);
+    act(() => {
+      mounted?.update(
+        <LiveScreen
+          kidsLock={null}
+          run={{ ...RUN, days: rest, daysAt: () => rest }}
+          playback={source}
+          onExit={jest.fn()}
+        />,
+      );
+    });
+    // Still its show: nothing else is described.
+    expect(pending.map((p) => p.id)).toEqual(["a"]);
+    act(() => {
+      jest.advanceTimersByTime(50 * MIN);
+    });
+    expect(JSON.stringify(mounted?.toJSON())).toContain("NOW ON 2");
+    expect(pending).toHaveLength(1);
+    act(() => {
+      jest.advanceTimersByTime(10_000);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+  });
+
   it("a throw while starting the answered stream recovers through LiveRecovery: the stand-by card, then a fresh screen after 5 s", async () => {
     const { source, pending } = fakePlayback();
     act(() => {
@@ -1308,13 +1336,18 @@ describe("LiveScreen", () => {
     });
 
     // A library change swaps a new lineup in under the screen (Fire: the guide reloads in place, the sitting plays on).
-    it("a new lineup that still has the playing channel keeps playing; one without it tunes another", async () => {
+    it("a new lineup that still has the playing channel keeps playing; one without it moves on when the show ends", async () => {
       const { source } = await openWatched(null, KRUN, 41);
       const asked = source.describe.mock.calls.length;
       rerender(null, runOf([own(41, "PG"), own(50, "PG-13")]));
       expect(source.describe.mock.calls.length).toBe(asked);
       rerender(null, runOf([own(50, "PG-13"), own(70, "PG-13")]));
-      expect(source.describe.mock.calls.length).toBeGreaterThan(asked);
+      // Its show plays out first (Fire `departure`), then the card names the neighbour.
+      expect(source.describe.mock.calls.length).toBe(asked);
+      act(() => {
+        jest.advanceTimersByTime(24 * 60 * MIN - 10 * MIN);
+      });
+      expect(shown()).toContain("NOW ON 50");
     });
 
     it("a lineup with every channel refused and none to open says Not available; an empty one says No channels", async () => {
