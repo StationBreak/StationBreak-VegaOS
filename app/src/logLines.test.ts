@@ -74,6 +74,7 @@ const REVIEWED: Record<string, string> = {
   '"play:initfailed", errorClass(e)': "an error's class name",
   '"app:crash", errorClass(error)': "an error's class name",
   '"play:initialized"': "a fixed word",
+  '"play:releasednow"': "a fixed word",
   '"play:error", undefined, typeof code === "number" ? code : undefined':
     "the player's numeric error code",
   '"play:route", route':

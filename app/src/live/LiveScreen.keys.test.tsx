@@ -58,6 +58,7 @@ jest.mock("./player/w3cPlatform", () => ({
 jest.mock("./player/playerController", () => ({
   PlayerController: class {
     start = jest.fn();
+    releaseNow = jest.fn();
     stop = jest.fn(() => {
       // A real failure of the sign-out's first step (the player cannot be stopped): the question must say so and ask again.
       if (mockStopThrows) throw new Error("synthetic");

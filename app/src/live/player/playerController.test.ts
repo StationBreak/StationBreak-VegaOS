@@ -42,6 +42,10 @@ class FakePlayer implements PlayerLike {
     if (this.config.failInit) throw new Error("boom http://x");
   }
 
+  deinitializeSync(timeoutInMs: number): void {
+    this.log.push(`p${this.id}.deinitializeSync ${timeoutInMs}`);
+  }
+
   async deinitialize(): Promise<void> {
     this.log.push(`p${this.id}.deinitialize`);
     if (this.config.failDeinit) throw new Error("boom");
@@ -3356,5 +3360,78 @@ describe("the file ending (the `ended` event) is handed to the screen", () => {
     await settle();
     expect(() => t.players[0].emit("ended")).not.toThrow();
     await t.controller.stop();
+  });
+});
+
+describe("PlayerController: releaseNow, for the app going to the background (#921)", () => {
+  const playing = async () => {
+    const t = setup();
+    t.controller.attachSurface("h1");
+    t.controller.start(t.target(0));
+    await settle();
+    return t;
+  };
+  const freed = (log: string[]) =>
+    log.filter((l) => l.includes("deinitialize"));
+
+  it("pauses and frees the player before it returns, with no await, even while the engine is slow to go", async () => {
+    const t = await playing();
+    t.holdDestroy();
+    t.controller.releaseNow();
+    expect(t.log).toContain("e1.destroy");
+    expect(t.log).toContain("p1.clearSurface h1");
+    expect(freed(t.log)).toEqual(["p1.deinitializeSync 1000"]);
+    expect(t.drawn[t.drawn.length - 1]).toBeNull();
+  });
+
+  it("is safe after a stop that has not run yet: the player is freed once, at once", async () => {
+    const t = await playing();
+    void t.controller.stop();
+    t.controller.releaseNow();
+    expect(freed(t.log)).toEqual(["p1.deinitializeSync 1000"]);
+    await settle();
+    expect(freed(t.log)).toEqual(["p1.deinitializeSync 1000"]);
+  });
+
+  it("frees a player whose release is still waiting on the engine, and the release does not free it again", async () => {
+    const t = await playing();
+    const go = t.holdDestroy();
+    void t.controller.stop();
+    await settle();
+    t.controller.releaseNow();
+    expect(freed(t.log)).toEqual(["p1.deinitializeSync 1000"]);
+    go();
+    await settle();
+    expect(freed(t.log)).toEqual(["p1.deinitializeSync 1000"]);
+  });
+
+  it("frees a player again that was still initializing, and plays nothing on it", async () => {
+    const t = setup();
+    const go = t.holdInit();
+    t.controller.start(t.target(0));
+    await settle();
+    t.controller.releaseNow();
+    go();
+    await settle();
+    expect(freed(t.log)).toEqual([
+      "p1.deinitializeSync 1000",
+      "p1.deinitialize",
+    ]);
+    expect(t.log).not.toContain("p1.engine");
+  });
+
+  it("the next start makes a new player and plays", async () => {
+    const t = await playing();
+    t.controller.releaseNow();
+    t.controller.start(t.target(0));
+    await settle();
+    expect(t.players).toHaveLength(2);
+    expect(t.log).toContain("p2.engine");
+  });
+
+  it("does nothing with no player", () => {
+    const t = setup();
+    t.controller.releaseNow();
+    expect(t.log).toEqual([]);
   });
 });

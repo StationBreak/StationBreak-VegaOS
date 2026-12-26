@@ -14,6 +14,8 @@ import { ViewHandle } from "./viewHandle";
 export interface PlayerLike {
   initialize(): Promise<void>;
   deinitialize(): Promise<void>;
+  /** Frees the player before it returns (W3C media `VideoPlayer`): what going to the background needs; optional on a fake. */
+  deinitializeSync?(timeoutInMs: number): unknown;
   currentTime: number;
   readonly buffered: {
     readonly length: number;
@@ -45,6 +47,9 @@ export interface PlayerLike {
     readonly droppedVideoFrames: number;
   };
 }
+
+/** How long `releaseNow` lets the platform take (Amazon's figure for a release on the way to the background). */
+const DEINIT_SYNC_TIMEOUT_MS = 1000;
 
 /** How far below the loaded start the reported position may be and still count (a keyframe before it). */
 const START_TOLERANCE_MS = 2000;
@@ -208,6 +213,8 @@ type HlsTarget = Extract<PlaybackTarget, { kind: "hlsMse" }>;
 export class PlayerController<P extends PlayerLike> {
   private generation = 0;
 
+  /** A player `release` has detached and not yet deinitialized. */
+  private dying: P | null = null;
   private current: P | null = null;
   // Whether the current player has made its start jump. Until then its position is the new stream's 0, not the media's,
   // and the transport would read a seek's rebuild as being far behind live (#132).
@@ -355,6 +362,38 @@ export class PlayerController<P extends PlayerLike> {
       }
       await this.releaseEngine();
     });
+  }
+
+  /**
+   * Releases the player before returning, for the app going to the background: Vega ends an app that still holds its player a moment
+   * after that (#921), and `stop` frees it only after awaited work. Amazon asks for `deinitializeSync` here. The engine's teardown is
+   * started and not waited for. Safe to call at any time, repeatedly, and after `stop`.
+   */
+  releaseNow(): void {
+    this.generation++;
+    this.interrupt();
+    const current = this.current;
+    const player = current ?? this.dying;
+    if (player === null) return;
+    const engine = this.engine;
+    if (current !== null) this.detach(current);
+    this.dying = null;
+    try {
+      player.pause();
+    } catch {
+      // Already gone: nothing to do.
+    }
+    engine?.destroy().catch(() => undefined);
+    try {
+      if (player.deinitializeSync !== undefined) {
+        player.deinitializeSync(DEINIT_SYNC_TIMEOUT_MS);
+      } else {
+        player.deinitialize().catch(() => undefined);
+      }
+    } catch {
+      // The player is being dropped either way; the platform's message is not kept.
+    }
+    trace("play:releasednow");
   }
 
   /** Stops the tune and releases the player. Resolves when it is released. Safe to call at any time, repeatedly. */
@@ -736,8 +775,25 @@ export class PlayerController<P extends PlayerLike> {
   private async release(): Promise<void> {
     const player = this.current;
     if (player === null) return;
-    this.current = null;
     const engine = this.engine;
+    this.detach(player);
+    this.dying = player;
+    await this.stopEngine(player, engine);
+    // `releaseNow` took it while the engine was going.
+    if (this.dying !== player) return;
+    try {
+      await player.deinitialize();
+    } catch {
+      // The player is being dropped either way; the platform's message is not kept.
+    }
+    this.dying = null;
+    const settleMs = this.deps.releaseSettleMs ?? 0;
+    if (settleMs > 0) await this.deps.sleep(settleMs);
+  }
+
+  /** Takes `player`, the current one, out of the controller: its listeners, timers, surface and captions. */
+  private detach(player: P): void {
+    this.current = null;
     this.engine = null;
     this.clearTuneTimers();
     this.removeTuneListeners(player);
@@ -749,14 +805,6 @@ export class PlayerController<P extends PlayerLike> {
     this.surface.reset();
     this.initialised = false;
     this.placed = false;
-    await this.stopEngine(player, engine);
-    try {
-      await player.deinitialize();
-    } catch {
-      // The player is being dropped either way; the platform's message is not kept.
-    }
-    const settleMs = this.deps.releaseSettleMs ?? 0;
-    if (settleMs > 0) await this.deps.sleep(settleMs);
   }
 
   /** Makes the player, initializes it, and gives it the surface, captions and controls; null when that failed or is stale. */
@@ -778,6 +826,11 @@ export class PlayerController<P extends PlayerLike> {
       return null;
     }
     trace("play:initialized");
+    // `releaseNow` took the player while it was initializing, so it may hold its resources after all: free it again.
+    if (this.current !== player) {
+      player.deinitialize().catch(() => undefined);
+      return null;
+    }
     if (stale()) return null;
     // Watches the player itself for an error for as long as it is held, so one that comes while an engine is being torn
     // down (the source is detached then) is not missed: such a player is not kept.

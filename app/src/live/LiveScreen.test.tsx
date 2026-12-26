@@ -242,6 +242,7 @@ function chooseSignOut(): void {
 const mockControllers: {
   start: jest.Mock;
   stop: jest.Mock;
+  releaseNow: jest.Mock;
   pause: jest.Mock;
   resume: jest.Mock;
   dropPosition: jest.Mock;
@@ -263,6 +264,7 @@ jest.mock("./player/playerController", () => ({
   PlayerController: class {
     start = jest.fn();
     stop = jest.fn(() => Promise.resolve());
+    releaseNow = jest.fn();
     dropEngine = jest.fn();
     pause = jest.fn();
     resume = jest.fn();
@@ -3344,6 +3346,8 @@ describe("LiveScreen", () => {
     // The first request is still waiting when the app leaves.
     app.send("background");
     expect(controller().stop).toHaveBeenCalledTimes(1);
+    // The player is freed before the change handler returns (#921).
+    expect(controller().releaseNow).toHaveBeenCalledTimes(1);
     expect(source.release).toHaveBeenCalledTimes(1);
 
     app.send("active");
