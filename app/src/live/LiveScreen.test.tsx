@@ -417,6 +417,27 @@ describe("LiveScreen", () => {
     expect(controller().start).toHaveBeenCalledWith(TARGET);
   });
 
+  it("a programme the server's library no longer has shows Fire's card until its block ends, and nothing is described", () => {
+    const { source, pending } = fakePlayback();
+    mount(source, {
+      run: {
+        ...RUN,
+        source: "server",
+        describe: (id: string) =>
+          id === "a" ? null : { title: "Synthetic", subtitle: null },
+      } as unknown as LineupResult,
+    });
+    expect(JSON.stringify(mounted?.toJSON())).toContain(
+      "BACK WITH THE NEXT PROGRAMME",
+    );
+    expect(pending).toHaveLength(0);
+    // Past the slate that follows (minute 60 to 90): the next programme plays.
+    act(() => {
+      jest.advanceTimersByTime(80 * MIN);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["b"]);
+  });
+
   it("a throw while starting the answered stream recovers through LiveRecovery: the stand-by card, then a fresh screen after 5 s", async () => {
     const { source, pending } = fakePlayback();
     act(() => {

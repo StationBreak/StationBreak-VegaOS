@@ -94,6 +94,7 @@ import { pictureLeadOf } from "./pictureLead";
 import { StationCard } from "./StationCard";
 import {
   NO_CHANNELS_SPEC,
+  GONE_SPEC,
   offAirSpec,
   STARTING_SPEC,
   TROUBLE_SPEC,
@@ -337,6 +338,7 @@ const stationCard = (station: StationSpec): Status => ({
 });
 
 const TROUBLE = stationCard(TROUBLE_SPEC);
+const GONE = stationCard(GONE_SPEC);
 const NO_CHANNELS = stationCard(NO_CHANNELS_SPEC);
 
 interface Banner {
@@ -1691,6 +1693,12 @@ export function LiveScreen(props: LiveScreenProps) {
         return;
       }
       noneOn.current = false;
+      // The server's library no longer has this programme (Fire `goneItem`): its card at once, to the block's end. No describe, no
+      // "Technical difficulties", no stand-ins and no move on. The synthetic source has no library to leave.
+      const gone =
+        air.kind === "program" &&
+        props.run.source === "server" &&
+        latest.current.describe(air.itemId) === null;
       // Any tune ends a number being typed (this one may be its own), and the flips queued before the screen's first tune.
       clearEntry();
       // A tune ends the Select banner's buttons (Fire: a tune writes the next state in their place).
@@ -1714,7 +1722,8 @@ export function LiveScreen(props: LiveScreenProps) {
       bannerAtPlay.current =
         (props.nowBannerAtBlockStart ?? NOW_BANNER_AT_BLOCK_START) &&
         atBlockStart &&
-        air.kind === "program"
+        air.kind === "program" &&
+        !gone
           ? () => showBanner(air)
           : null;
       // A new tune: a seek that had not landed is over (#87).
@@ -1729,10 +1738,10 @@ export function LiveScreen(props: LiveScreenProps) {
       snowFrom.current = channelChange ? nowTune : null;
       // A card carries its own banner (`cardFor`), so only a programme has a tune banner.
       // Any tune with a banner is on its way, one that restarts its own channel too.
-      if (!quiet && air.kind === "program")
+      if (!quiet && air.kind === "program" && !gone)
         setOnItsWay(showBanner(air, channelChange, true));
 
-      if (air.kind === "offAir" || air.kind === "slate") {
+      if (air.kind === "offAir" || air.kind === "slate" || gone) {
         // Not `dropTune()`: that also cancels a pending flip, and a block that ends on its own must not cancel the
         // viewer's flip in progress.
         endAir();
@@ -1742,7 +1751,7 @@ export function LiveScreen(props: LiveScreenProps) {
         // A quiet tune keeps another channel's banner (a flip in hand); any other takes down what was up.
         if (quiet) clearBannerOf(air.channel);
         else clearBanner();
-        setStatus(cardFor(identOf(air), air));
+        setStatus(cardFor(gone ? GONE : identOf(air), air));
         if (air.kind === "slate") armNextUpRef.current(air);
       } else {
         airing.current = { channel: number, blockStartMs: air.blockStartMs };
@@ -1826,6 +1835,7 @@ export function LiveScreen(props: LiveScreenProps) {
       airAllowed,
       holdForLock,
       props.nowBannerAtBlockStart,
+      props.run.source,
       vnow,
       cancelDead,
     ],
