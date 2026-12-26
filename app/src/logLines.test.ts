@@ -68,6 +68,7 @@ const REVIEWED: Record<string, string> = {
     "a fixed word and the start offset in whole ms",
   '"play:reuserefused", refusal': "one of four fixed words",
   '"play:initfailed", errorClass(e)': "an error's class name",
+  '"app:crash", errorClass(error)': "an error's class name",
   '"play:initialized"': "a fixed word",
   '"play:error", undefined, typeof code === "number" ? code : undefined':
     "the player's numeric error code",
