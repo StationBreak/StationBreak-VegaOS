@@ -29,9 +29,13 @@ export function bestFit(
   // reach[s]: the index in pool of the item that first made s reachable; the sum before it is s - w(item).
   const reach = new Int32Array(budget + 1).fill(UNSET);
   reach[0] = START;
-  for (let index = 0; index < pool.length; index++) {
+  // `reach` is written once and a sum is read back only through earlier writes, so no later item changes the answer for the
+  // full budget: stop there. And no sum above the weights seen so far can be reached.
+  let total = 0;
+  for (let index = 0; index < pool.length && reach[budget] === UNSET; index++) {
     const w = seconds(weightMs(pool[index]));
-    for (let s = budget; s >= w; s--) {
+    total += w;
+    for (let s = Math.min(budget, total); s >= w; s--) {
       if (reach[s] === UNSET && reach[s - w] !== UNSET) reach[s] = index;
     }
   }
@@ -84,9 +88,12 @@ export function bestGroupedFit(
   const reach = new Int32Array(budget + 1).fill(UNSET);
   reach[0] = START;
   const snapshot = new Int32Array(budget + 1);
+  let total = 0;
   for (const members of groups.values()) {
+    if (reach[budget] !== UNSET) break;
     snapshot.set(reach);
-    for (let s = budget; s >= 1; s--) {
+    total += prefixSum[members[members.length - 1]];
+    for (let s = Math.min(budget, total); s >= 1; s--) {
       for (const index of members) {
         const w = prefixSum[index];
         if (reach[s] === UNSET && s >= w && snapshot[s - w] !== UNSET) {
