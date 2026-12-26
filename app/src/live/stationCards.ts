@@ -3,7 +3,7 @@ import type { CardScene } from "../stan/stanMotion";
 
 // The live screen's station cards, as the Fire app's `StanSpecs.kt` (v1.0.0) words them: a headline in capitals (two lines are two entries), a
 // status, a grey detail, and what a screen reader is told. Copy is the Fire's `feature/live` strings, verbatim. No React or Vega imports.
-// Not carried: the Fire's OffTheAir note and its Building card (no such live state here: the first build is the first-sync screen).
+// Not carried: the Fire's Building card (no such live state here: the first build is the first-sync screen).
 
 export interface StationSpec {
   /** The Fire's scene (Standby tunes, OffAir sleeps, NoSignal shrugs, Trouble wobbles): his pose and how he moves. */
@@ -82,6 +82,19 @@ export const GONE_SPEC: StationSpec = {
   spoken: "Off the air. Back with the next programme.",
   spokenUnderBanner: "Off the air. Back with the next programme.",
 };
+
+/** The channel on left the lineup and its show has ended (Fire `CardNote.OffTheAir`): the card before the neighbour `number`. */
+export function nowOnSpec(name: string, number: number): StationSpec {
+  const spoken = `${name} is off the air. Now on ${number}.`;
+  return {
+    scene: "offAir",
+    headline: ["GONE TO BED"],
+    status: "OFF THE AIR",
+    detail: `NOW ON ${number}`,
+    spoken,
+    spokenUnderBanner: spoken,
+  };
+}
 
 /** The programme that follows a gap: the channel's name and when the programme starts (Fire's up-next `Banner.channelName` and `slotStartMs`). */
 export interface Returns {

@@ -438,6 +438,120 @@ describe("LiveScreen", () => {
     expect(pending.map((p) => p.id)).toEqual(["b"]);
   });
 
+  it("a channel that leaves the lineup plays its show out, then says NOW ON and tunes the neighbour, as Fire", async () => {
+    const { source, pending } = fakePlayback();
+    mount(source);
+    await act(async () => pending[0].answer(TARGET));
+    const rest = DAYS.slice(1);
+    act(() => {
+      mounted?.update(
+        <LiveScreen
+          kidsLock={null}
+          run={{ ...RUN, days: rest, daysAt: () => rest }}
+          playback={source}
+          onExit={jest.fn()}
+        />,
+      );
+    });
+    // Still its show: nothing else is described.
+    expect(pending.map((p) => p.id)).toEqual(["a"]);
+    act(() => {
+      jest.advanceTimersByTime(50 * MIN);
+    });
+    expect(JSON.stringify(mounted?.toJSON())).toContain("NOW ON 2");
+    expect(pending).toHaveLength(1);
+    act(() => {
+      jest.advanceTimersByTime(10_000);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+  });
+
+  describe("a channel that left, at the edges", () => {
+    const without = (days: typeof DAYS) => {
+      act(() => {
+        mounted?.update(
+          <LiveScreen
+            kidsLock={null}
+            run={{ ...RUN, days, daysAt: () => days }}
+            playback={leftSource}
+            onExit={jest.fn()}
+          />,
+        );
+      });
+    };
+    let leftSource: PlaybackSource;
+    const watching = async () => {
+      const { source, pending } = fakePlayback();
+      leftSource = source;
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      return pending;
+    };
+    const shown = () => JSON.stringify(mounted?.toJSON());
+
+    it("after its block has ended, the neighbour is tuned at once", async () => {
+      const pending = await watching();
+      jest.setSystemTime(DAY_START + 61 * MIN);
+      without(DAYS.slice(1));
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+    });
+
+    it("in the background nothing is tuned, and the return opens the neighbour", async () => {
+      const pending = await watching();
+      app.send("background");
+      without(DAYS.slice(1));
+      expect(pending).toHaveLength(1);
+      app.send("active");
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+    });
+
+    it("that left while its show played out, the return from the background opens the neighbour", async () => {
+      const pending = await watching();
+      without(DAYS.slice(1));
+      app.send("background");
+      app.send("active");
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+    });
+
+    it("with no neighbour left says No channels when the show ends", async () => {
+      await watching();
+      without([]);
+      expect(shown()).not.toContain("No channels on the air yet");
+      act(() => {
+        jest.advanceTimersByTime(50 * MIN);
+      });
+      expect(shown()).toContain("No channels on the air yet");
+      expect(shown()).not.toContain("NOW ON");
+    });
+
+    it("a paused viewer stays behind past the block's end, and moves on when the show catches up", async () => {
+      const pending = await watching();
+      without(DAYS.slice(1));
+      act(() =>
+        mockKeyHandler?.({ eventType: "playpause", eventKeyAction: 0 }),
+      );
+      act(() =>
+        mockKeyHandler?.({ eventType: "playpause", eventKeyAction: 1 }),
+      );
+      act(() => {
+        jest.advanceTimersByTime(55 * MIN);
+      });
+      expect(shown()).not.toContain("NOW ON");
+      expect(pending).toHaveLength(1);
+      // Playing on from where it stopped, the show's end catches up: no schedule for the channel, so it moves on.
+      act(() =>
+        mockKeyHandler?.({ eventType: "playpause", eventKeyAction: 0 }),
+      );
+      act(() =>
+        mockKeyHandler?.({ eventType: "playpause", eventKeyAction: 1 }),
+      );
+      act(() => {
+        jest.advanceTimersByTime(52 * MIN);
+      });
+      expect(pending.map((p) => p.id)).toEqual(["a", "c"]);
+    });
+  });
+
   it("a throw while starting the answered stream recovers through LiveRecovery: the stand-by card, then a fresh screen after 5 s", async () => {
     const { source, pending } = fakePlayback();
     act(() => {
@@ -1308,13 +1422,40 @@ describe("LiveScreen", () => {
     });
 
     // A library change swaps a new lineup in under the screen (Fire: the guide reloads in place, the sitting plays on).
-    it("a new lineup that still has the playing channel keeps playing; one without it tunes another", async () => {
+    it("a new lineup that still has the playing channel keeps playing; one without it moves on when the show ends", async () => {
       const { source } = await openWatched(null, KRUN, 41);
       const asked = source.describe.mock.calls.length;
       rerender(null, runOf([own(41, "PG"), own(50, "PG-13")]));
       expect(source.describe.mock.calls.length).toBe(asked);
       rerender(null, runOf([own(50, "PG-13"), own(70, "PG-13")]));
+      // Its show plays out first (Fire `departure`), then the card names the neighbour.
+      expect(source.describe.mock.calls.length).toBe(asked);
+      act(() => {
+        jest.advanceTimersByTime(24 * 60 * MIN - 10 * MIN);
+      });
+      expect(shown()).toContain("NOW ON 50");
+    });
+
+    it("under Family Mode's lock a channel that leaves is left at once", async () => {
+      const { source } = await openWatched(teen, KRUN, 41);
+      const asked = source.describe.mock.calls.length;
+      rerender(teen, runOf([own(50, "PG-13"), own(70, "PG-13")]));
       expect(source.describe.mock.calls.length).toBeGreaterThan(asked);
+    });
+
+    it("a channel whose number another has taken is not played out to a NOW ON card", async () => {
+      await openWatched(null, KRUN, 41);
+      rerender(
+        null,
+        runOf([
+          dayFor(41, customSource(rules([Src.genre("drama")], {})), "other"),
+          own(50, "PG-13"),
+        ]),
+      );
+      act(() => {
+        jest.advanceTimersByTime(24 * 60 * MIN - 10 * MIN);
+      });
+      expect(shown()).not.toContain("NOW ON");
     });
 
     it("a lineup with every channel refused and none to open says Not available; an empty one says No channels", async () => {
