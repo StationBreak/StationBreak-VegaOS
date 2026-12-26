@@ -3,6 +3,7 @@ import { BackHandler } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { trace } from "./debugTrace";
 import { RootRecovery } from "./RootRecovery";
+import { LaunchUnavailable } from "./setup/LaunchScreens";
 
 jest.mock("./debugTrace", () => ({
   ...jest.requireActual<object>("./debugTrace"),
@@ -56,6 +57,23 @@ describe("RootRecovery", () => {
     expect(retry(tree).props.hasTVPreferredFocus).toBe(true);
     expect(trace).toHaveBeenCalledWith("app:crash", "typeerror");
     expect(JSON.stringify(tree.toJSON())).not.toContain("secret.example");
+  });
+
+  it("catches a launch screen that throws while drawing", () => {
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(
+        <RootRecovery>
+          <LaunchUnavailable
+            // No error to word: the screen throws as it renders.
+            error={undefined as never}
+            onRetry={() => {}}
+            onChangeServer={null}
+          />
+        </RootRecovery>,
+      );
+    });
+    expect(retry(tree).props.hasTVPreferredFocus).toBe(true);
   });
 
   it("mounts the app afresh on Try again", () => {
