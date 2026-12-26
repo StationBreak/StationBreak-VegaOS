@@ -12,10 +12,9 @@ watched-time ledger and nowhere else.
 
 ## Differences, on purpose
 
-- **A return from the background joins live; the paused place is not kept (ADR-0021, decision 5).** The reference keeps
-  a paused place for 60 minutes after the screen stops. On Vega the app releases the player and the server transcode when
-  it goes to the background (`BackgroundGate`, #165), as Amazon's media-app rules require, and a return tunes the channel
-  again live (the proposal in #164). The default stays live; Boss may revisit it.
+- **A paused place is kept while the app is away, as the reference's (ADR-0021, decision 5).** The player and the server
+  transcode are still released on the way to the background (`BackgroundGate`, #165). The place is held in memory for 60
+  minutes (`keptPlace.ts`); a return within them tunes it paused. Playing behind, or past the hour, joins live.
 - **A seek of the playing tune moves the same player, as the reference does (#486).** A paused picture stays paused. When
   there is no playing tune (it failed or ended, or is still loading), and for a track choice, the item is described again
   from the target (`startAt`). A seek in place that shows nothing within the play timeout is described again too. Whether

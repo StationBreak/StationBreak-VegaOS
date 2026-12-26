@@ -27,6 +27,7 @@ interface Block {
   tunedAt: number;
   facts: ReportFacts | null;
 }
+import type { WatchSnapshot } from "./watchLedger";
 
 /**
  * The live screen's side of playback reporting (the reference's Sitting.holdReporting, simplified to this port's live
@@ -150,6 +151,20 @@ export class LiveReporting {
   /** The seek landed at media position `toMs`: watched time runs on from there. */
   seeked(toMs: number): void {
     this.visiting.seeked(toMs);
+  }
+
+  /** The open block's watched time, to keep with a paused place; null when no visit is open on it. */
+  kept(atMostMs: number): WatchSnapshot | null {
+    const snapshot = this.reporter?.snapshot(atMostMs) ?? null;
+    return snapshot?.key.blockStartMs === this.block?.key.blockStartMs &&
+      snapshot?.key.itemId.value === this.block?.item.value
+      ? snapshot
+      : null;
+  }
+
+  /** Watched time kept with a paused place; before the block is tuned again. */
+  seed(snapshot: WatchSnapshot): void {
+    this.reporter?.seed(snapshot);
   }
 
   /** The play failed: the time until it plays again is not watched time. */
