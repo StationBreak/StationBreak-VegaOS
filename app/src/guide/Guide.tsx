@@ -218,9 +218,6 @@ export interface GuideProps {
   readonly catalog?: StarterCatalogView;
 }
 
-// Room for the whole On now / Next line on the panel, in characters; past it, "Next: ..." is dropped whole first.
-const ON_NOW_ROOM = 72;
-
 // The menu row's labels (the Fire's row: Channels, Settings, Exit; Sign out only with `GUIDE_SETTINGS_MENU` off).
 const MENU_LABELS: Readonly<Record<MenuItem, string>> = {
   about: "About",
@@ -288,11 +285,6 @@ function ChannelBox(props: {
   const tagLine = identity === null ? null : tagLineOf(identity, plays);
   const tags = identity === null ? [] : channelTagsOf(identity);
   const line = onNowNextLine(row.cells, nowMs, formatClock, words);
-  const showNext =
-    line !== null &&
-    line.next !== null &&
-    line.onNow.length + line.minutesLeft.length + line.next.length + 6 <=
-      ON_NOW_ROOM;
   const slots: PanelSlot<BoxSlot>[] = [
     {
       key: "identity",
@@ -377,22 +369,41 @@ function ChannelBox(props: {
     });
   }
   if (line !== null) {
+    // Fire `OnNowRow`: "Next: ..." shows only when the whole line fits, and only then does the title give way. One line
+    // high and wrapping, so a Next that does not fit goes whole to a line that is not seen.
+    const onNowText = {
+      fontSize: s(22),
+      lineHeight: s(30),
+      color: palette.dim,
+    };
     slots.push({
       key: "onNow",
       lead: s(12),
       node: (
-        <View style={{ flexDirection: "row" }}>
-          <Text
-            numberOfLines={1}
-            style={{ flexShrink: 1, fontSize: s(22), color: palette.dim }}
-          >
-            {line.onNow}
-          </Text>
-          <Text style={{ fontSize: s(22), color: palette.dim }}>
-            {" \u00B7 "}
-            {line.minutesLeft}
-            {showNext ? ` \u00B7 ${line.next}` : ""}
-          </Text>
+        <View
+          testID="channel-on-now"
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            height: s(30),
+            overflow: "hidden",
+          }}
+        >
+          <View style={{ flexDirection: "row", maxWidth: "100%" }}>
+            <Text numberOfLines={1} style={{ flexShrink: 1, ...onNowText }}>
+              {line.onNow}
+            </Text>
+            <Text style={onNowText}>
+              {" \u00B7 "}
+              {line.minutesLeft}
+            </Text>
+          </View>
+          {line.next !== null && (
+            <Text numberOfLines={1} style={onNowText}>
+              {" \u00B7 "}
+              {line.next}
+            </Text>
+          )}
         </View>
       ),
     });
