@@ -736,6 +736,16 @@ describe("a channel switched on since the screen opened", () => {
     expect(rowStatus(row)).toBe("Getting ready");
     expect(actionsOf(row)).not.toContain("watch");
   });
+
+  it("is also getting ready on a screen opened before the replan lands (#759)", () => {
+    const planned = lineupOf([
+      leftoversChannel("leftovers:off", 150, { state: "userHidden" }),
+    ]);
+    const saved = lineupOf([leftoversChannel("leftovers:off", 150)]);
+    const [row] = openChannels({ ...context(saved), planned }, []).rows;
+    expect(row).toMatchObject({ group: "on", gettingReady: true });
+    expect(actionsOf(row)).not.toContain("watch");
+  });
 });
 
 describe("channelsKey in the list", () => {

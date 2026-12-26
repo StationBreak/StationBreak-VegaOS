@@ -24,7 +24,7 @@ let mockScreen: {
   days?: () => unknown;
   describe?: unknown;
   focus?: string | null;
-  ctx?: { lineup: unknown };
+  ctx?: { lineup: unknown; planned?: unknown };
 } | null = null;
 jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
 jest.mock("./ChannelsScreen", () => ({
@@ -266,6 +266,18 @@ describe("ChannelsRoute opening read", () => {
 });
 
 describe("ChannelsRoute from the guide", () => {
+  it("judges what is getting ready against the lineup that is playing (#759)", async () => {
+    open({
+      read: () => Promise.resolve([]),
+      write: () => Promise.resolve(true),
+      forget: () => Promise.resolve(true),
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(screen()?.ctx?.planned).toBe(RUN.lineup);
+  });
+
   it("hands the asked channel on to the screen", async () => {
     open(
       {

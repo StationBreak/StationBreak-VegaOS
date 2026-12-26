@@ -176,6 +176,8 @@ export interface ChannelsContext {
   readonly nowMs: bigint;
   /** The next broadcast day's start, which the edits that change the on-set need. */
   readonly boundaryMs: bigint;
+  /** The lineup today's days are planned from, when it can be older than `lineup` (a replan has not landed). */
+  readonly planned?: Lineup;
   /** True where a copy can be saved (a stored lineup). */
   readonly canCopy?: boolean;
 }
@@ -255,7 +257,9 @@ function rowOf(channel: LineupChannel, ctx: ChannelsContext): ChannelRow {
     starter: channel.source.kind === "starter",
     custom: channel.source.kind === "custom",
     reason: group === "on" ? (ctx.hidden.get(id) ?? null) : null,
-    gettingReady: group === "on" && channelOf(ctx.lineup, id)?.state !== "on",
+    gettingReady:
+      group === "on" &&
+      channelOf(ctx.planned ?? ctx.lineup, id)?.state !== "on",
     shelfReason: group === "off" ? null : channel.shelfReason,
     hasOverride:
       defaultNumber !== null && number !== null && number !== defaultNumber,
