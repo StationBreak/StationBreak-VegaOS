@@ -4189,6 +4189,21 @@ describe("LiveScreen", () => {
       return { source, pending };
     };
 
+    it("transport keys do nothing while a flip's number is still moving (Fire `routeTransport`)", async () => {
+      const { pending } = await playing();
+      press("down");
+      press("playpause");
+      press("rewind");
+      expect(controller().pause).not.toHaveBeenCalled();
+      expect(shown()).not.toContain("Paused");
+      expect(shown()).not.toContain("behind");
+      await act(async () => {
+        jest.advanceTimersByTime(5000);
+      });
+      // Only the flip's tune was asked for, no seek.
+      expect(pending).toHaveLength(2);
+    });
+
     it("a seek turns the strip's arc, which goes with the words when their time is up (Fire `visible`)", async () => {
       const { pending } = await playing();
       expect(shown()).not.toContain("Seeking");

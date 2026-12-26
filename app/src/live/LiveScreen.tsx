@@ -2987,7 +2987,8 @@ export function LiveScreen(props: LiveScreenProps) {
       }
       trace("kmc", command);
       const t = transport.current;
-      if (t === null) return;
+      // While a flip's number is still moving the picture up is the channel being left (Fire `routeTransport`).
+      if (t === null || settler.current?.choosing === true) return;
       const positionMs = controller.current?.positionMs() ?? null;
       switch (command) {
         case "toggle":
@@ -3330,6 +3331,7 @@ export function LiveScreen(props: LiveScreenProps) {
       pausedKeys.current.delete(event.eventType);
     } else if (
       transport.current?.paused === true &&
+      settler.current?.choosing !== true &&
       !overlayUp.current &&
       !guideOpenRef.current &&
       rowFocus.current === null &&
@@ -3459,6 +3461,15 @@ export function LiveScreen(props: LiveScreenProps) {
     keyDown.current = event.eventType;
     const positionMs = controller.current?.positionMs() ?? null;
     if (
+      settler.current?.choosing === true &&
+      (key === "stepBack" ||
+        key === "stepAhead" ||
+        key === "playPause" ||
+        key === "play" ||
+        key === "pause")
+    ) {
+      // As a media command above: not for the channel being left.
+    } else if (
       (key === "stepBack" || key === "stepAhead") &&
       transport.current !== null
     ) {
