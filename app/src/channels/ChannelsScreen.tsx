@@ -121,6 +121,9 @@ const RING = 6;
 /** The stripe of a row's band: 3 dp wide, 4 dp in from the row's edge (Fire `STRIPE_WIDTH`, `STRIPE_INSET`). */
 const STRIPE_WIDTH = 6;
 const STRIPE_INSET = 8;
+const HEADS_UP =
+  "The more channels you switch on, the longer the guide takes to get ready.";
+
 /** About the height of a row, before scaling (Fire: a 24 sp line in 4 dp of padding); sizes the list's draw distance. */
 const ITEM_HEIGHT = 64;
 /** Fire's `PanelGap`, 16 dp: between the list and the picture's column, and between the picture and the panel. */
@@ -901,6 +904,20 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
           ItemSeparatorComponent={gapOf(s(4))}
           contentContainerStyle={{ paddingLeft: insets.left }}
         />
+        {/* Fire's `HeadsUp`, under the list so it never scrolls away. Fire shows it to whoever can switch channels on
+            (Pro there); here that is every viewer until Pro is ported (#765). */}
+        <Text
+          style={{
+            ...typeOf("secondary", s),
+            ...guideText("400"),
+            color: palette.dim,
+            paddingLeft: insets.left + s(24),
+            paddingRight: s(24),
+            paddingVertical: s(8),
+          }}
+        >
+          {HEADS_UP}
+        </Text>
       </View>
       {overlays}
     </View>
