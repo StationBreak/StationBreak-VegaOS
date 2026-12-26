@@ -545,13 +545,13 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   // A save or a delete of the channel being edited: the list comes back once it is stored.
   const storeEdit = useCallback(
-    (plan: BuildPlan, tier: ChannelDraft["tier"]) => {
+    (plan: BuildPlan, draft: ChannelDraft) => {
       if (editing === null || saving.current) return;
       if (plan.kind === "refused") {
-        setCopyProblem(refusalLine(plan.reason));
+        setCopyProblem(refusalLine(plan.reason, draft));
         return;
       }
-      store(plan.edit, tier, () => {
+      store(plan.edit, draft.tier, () => {
         saving.current = false;
         setEditing(null);
       });
@@ -577,13 +577,13 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   // Save and watch.
   const storeNew = useCallback(
-    (plan: BuildPlan, tier: ChannelDraft["tier"]) => {
+    (plan: BuildPlan, draft: ChannelDraft) => {
       if (editing === null || saving.current) return;
       if (plan.kind === "refused") {
-        setCopyProblem(refusalLine(plan.reason));
+        setCopyProblem(refusalLine(plan.reason, draft));
         return;
       }
-      store(plan.edit, tier, () => {
+      store(plan.edit, draft.tier, () => {
         watchId.current = plan.id.value;
         onClose();
       });
@@ -609,7 +609,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
           seed,
         );
         if (plan.kind === "refused") {
-          failed(refusalLine(plan.reason));
+          failed(refusalLine(plan.reason, editing.draft));
           return;
         }
         store(plan.edit, editing.draft.tier, () => {
@@ -678,11 +678,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
             numbers={(tier) => freeNumbers(lineup(), tier, editing.id)}
             message={copyProblem}
             onSave={(draft) =>
-              storeEdit(savePlan(lineup(), editing.id, draft), draft.tier)
+              storeEdit(savePlan(lineup(), editing.id, draft), draft)
             }
             onReshuffle={onReshuffle}
             onDelete={() =>
-              storeEdit(deletePlan(lineup(), editing.id), editing.draft.tier)
+              storeEdit(deletePlan(lineup(), editing.id), editing.draft)
             }
             onBack={onLeaveCopy}
           />
@@ -697,7 +697,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
             onSave={(draft) =>
               storeNew(
                 createPlan(lineup(), draft, editing.newId, editing.origin),
-                draft.tier,
+                draft,
               )
             }
             onBack={onLeaveCopy}

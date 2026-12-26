@@ -58,7 +58,11 @@ describe("a new channel", () => {
     snapshot: { items: [], series: new Map() },
     collectionNames: { ids: [], get: () => null },
   };
-  const mount = (message: string | null = null, draft = DRAFT, copy = false) => (
+  const mount = (
+    message: string | null = null,
+    draft = DRAFT,
+    copy = false,
+  ) => (
     <NewChannelScreen
       draft={draft}
       copy={copy}
@@ -102,6 +106,34 @@ describe("a new channel", () => {
     // Nothing chosen: Back leaves at once.
     back();
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("says what is wrong on the step that can fix it, once (Fire problemShown)", () => {
+    const wrong = "The years run backwards.";
+    const filters = { ...DRAFT.filters, yearFrom: 2000, yearTo: 1990 };
+    const times = () => said().split(wrong).length - 1;
+    act(() => tree.unmount());
+    act(() => {
+      tree = create(mount(null, { ...DRAFT, filters }));
+    });
+    // With no source yet, only why Next waits.
+    expect(times()).toBe(0);
+    pick();
+    expect(times()).toBe(1);
+    act(() => sources().props.onDone());
+    expect(times()).toBe(0);
+  });
+
+  it("does not repeat on the name step what the save already said", () => {
+    const wrong = "Give the channel a name.";
+    const times = () => said().split(wrong).length - 1;
+    pick();
+    act(() => sources().props.onDone());
+    press("Next");
+    act(() => tree.root.findByType(SetupField).props.onChangeText(""));
+    expect(times()).toBe(1);
+    act(() => tree.update(mount(wrong)));
+    expect(times()).toBe(1);
   });
 
   it("goes through how it plays to the name, filled from the first source, and saves", () => {
