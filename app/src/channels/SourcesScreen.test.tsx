@@ -283,6 +283,19 @@ describe("SourcesScreen", () => {
         />,
       );
     });
+    // After the tabs and Leave out, at the head of the list (Fire `linesOf`).
+    const labels = tree!.root
+      .findAllByType(SetupButton)
+      .map((b) => b.props.label);
+    expect(labels.indexOf("Only include")).toBe(
+      labels.indexOf("Leave out: Off") + 1,
+    );
+    expect(
+      tree!.root
+        .findByType(ScrollView)
+        .findAllByType(SetupButton)
+        .map((b) => b.props.label),
+    ).not.toContain("Only include");
     act(() => button("Only include").props.onPress());
     act(() => button("Next").props.onPress());
     expect(onNarrow).toHaveBeenCalled();

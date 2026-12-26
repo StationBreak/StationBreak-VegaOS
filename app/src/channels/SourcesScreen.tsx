@@ -85,11 +85,12 @@ export function SourcesScreen(props: {
             label={`Leave out: ${leaving ? "On" : "Off"}`}
             onPress={() => setLeaving((was) => !was)}
           />
+        </ScrollView>
+        <View style={styles.entries}>
+          {/* At the head of the list, whichever tab is open (Fire `SourceLine.Narrow`). */}
           {props.onNarrow === undefined ? null : (
             <SetupButton label="Only include" onPress={props.onNarrow} />
           )}
-        </ScrollView>
-        <View style={styles.entries}>
           {tab === "title" ? (
             <SetupField
               label="Search"
