@@ -4378,6 +4378,26 @@ describe("LiveScreen", () => {
         expect(pending).toHaveLength(1);
       });
 
+      it("a picture playing behind that fails is tuned again at its place, once", async () => {
+        const { pending } = await playing();
+        press("playpause");
+        await wait(30_000);
+        press("playpause");
+        await wait(10_000);
+        act(() => controller().deps.onError("stream"));
+        expect(pending).toHaveLength(2);
+        // 30 s behind: where it had played to, not where the clock has got to.
+        expect(pending[1].offsetMs).toBe(
+          (pending[0].offsetMs as number) + 10_000,
+        );
+        expect(shown()).not.toContain("TECHNICAL DIFFICULTIES");
+        await act(async () => pending[1].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        act(() => controller().deps.onError("stream"));
+        expect(pending).toHaveLength(2);
+        expect(shown()).toContain("TECHNICAL DIFFICULTIES");
+      });
+
       it("a step still pending when the player fails is folded into the place", async () => {
         const { pending } = await playing();
         press("playpause");
@@ -5787,6 +5807,32 @@ describe("LiveScreen", () => {
       );
       await wait(20 * MIN);
       expect(pending.map((p) => p.id)).toEqual(["a", "b", "fresh"]);
+    });
+
+    it("a stand-in playing behind that fails is tuned again, the same piece (Fire `BehindPlay.retry`)", async () => {
+      const { pending } = open(10);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      press("playpause");
+      await wait(30_000);
+      press("playpause");
+      act(() => controller().deps.onError("stream"));
+      expect(pending).toHaveLength(3);
+      expect(pending[2].id).toBe(pending[1].id);
+      expect(pending[2].offsetMs).toBe(pending[1].offsetMs);
+    });
+
+    it("a stand-in the server has no stream for is a failure: the next pick is tried", async () => {
+      const { pending } = open(10);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      await act(async () =>
+        pending[1].answer({ kind: "none", reason: "noStream" }),
+      );
+      expect(pending).toHaveLength(3);
+      expect(pending[2].id).not.toBe(pending[1].id);
     });
 
     it("a failed stand-in goes into the exclude set; two failures hold the ident until the block ends", async () => {

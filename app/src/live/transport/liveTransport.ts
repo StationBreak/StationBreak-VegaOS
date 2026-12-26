@@ -218,6 +218,12 @@ export class LiveTransport {
     this.fold(nowMs);
   }
 
+  /** The player of a picture playing behind failed: its place is kept, a step still pending folded in. */
+  broke(nowMs: number, playerMs: number | null): void {
+    this.at(this.mediaAt(nowMs, playerMs), nowMs);
+    this.fold(nowMs);
+  }
+
   /** Whether the strip is up at all (Fire `TransportView.visible`): paused, a step pending, or the linger after `show` not run out. */
   visible(nowMs: number): boolean {
     return (
