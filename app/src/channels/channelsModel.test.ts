@@ -537,7 +537,7 @@ describe("the copy", () => {
       "No rated kids' titles fit this channel",
     );
     expect(reasonText("ChildrensRatingsOnly")).toBe(
-      "Kids' titles air on the kids channels",
+      "Kids' titles air on the Tots channels",
     );
     expect(reasonText("AllExcluded")).toBe("Everything that fits is excluded");
     expect(reasonText("AllBlockedByCeiling")).toBe(
@@ -555,12 +555,12 @@ describe("the copy", () => {
       "Nothing in your libraries fits this channel yet",
     );
     expect(shelfText("tooThin")).toBe(
-      "Too little fits here once every show has its best home",
+      "Not enough left once other channels take their shows",
     );
     expect(shelfText("belowCap")).toBe(
-      "Fits, but stronger channels filled the lineup",
+      "Fits, but your lineup is full. Switch it on to add it.",
     );
-    expect(shelfText("optIn")).toBe("Only on if you switch it on");
+    expect(shelfText("optIn")).toBe("Stays off until you switch it on");
     // The Fire's line (channels_shelf_no_number): a starter with no free number has no room to air.
     expect(shelfText("noNumber")).toBe(
       "There is no free channel number for this channel",
@@ -577,7 +577,7 @@ describe("the copy", () => {
     const shelved = rowFor({ group: "shelf", shelfReason: "optIn" });
     expect([rowStatus(shelved), rowNote(shelved)]).toEqual([
       "",
-      "Only on if you switch it on",
+      "Stays off until you switch it on",
     ]);
     expect(rowNote(rowFor({ group: "off", shelfReason: "empty" }))).toBe("");
   });

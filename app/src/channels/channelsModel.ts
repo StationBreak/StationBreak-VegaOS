@@ -414,7 +414,7 @@ export function reasonText(reason: string | null): string {
     case "NothingMadeForKids":
       return "No rated kids' titles fit this channel";
     case "ChildrensRatingsOnly":
-      return "Kids' titles air on the kids channels";
+      return "Kids' titles air on the Tots channels";
     case "AllExcluded":
       return "Everything that fits is excluded";
     case "AllBlockedByCeiling":
@@ -438,13 +438,13 @@ export function shelfText(reason: string | null): string {
     case "empty":
       return "Nothing in your libraries fits this channel yet";
     case "tooThin":
-      return "Too little fits here once every show has its best home";
+      return "Not enough left once other channels take their shows";
     case "belowCap":
-      return "Fits, but stronger channels filled the lineup";
+      return "Fits, but your lineup is full. Switch it on to add it.";
     case "noNumber":
       return "There is no free channel number for this channel";
     case "optIn":
-      return "Only on if you switch it on";
+      return "Stays off until you switch it on";
     default:
       return "";
   }
