@@ -693,7 +693,7 @@ export async function planAndBuildAsync(
  * The plan of a launch from the days kept on disk (Fire's `LineupService` loads the stored lineup and `BuiltInScheduleSource` takes
  * its days from `PersistedDays`): the stored lineup rolled to now (`args.stored`, no planner), and the days `fromDisk` gives for it.
  * Null when there is no stored lineup or `fromDisk` has no days for it (the caller then plans, as `planAndBuildAsync`). The rows of
- * the channel list name what is on air when first read, so no day is laid out here; `warmLayouts` does it behind the screen.
+ * the channel list name what is on air when first read, so no day is laid out here; `warmLayouts` does it, once a picture is up (LiveScreen).
  */
 export async function planFromStoredDays(
   snapshot: RuleSnapshot,

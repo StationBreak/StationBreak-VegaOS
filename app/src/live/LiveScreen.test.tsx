@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { earliestEnd, type LineupResult } from "../data";
+import * as plan from "../data/plan";
 import { formatClock, formatRange, slotOf } from "../guide/guideDetails";
 import { DAY_START, FULL, MIN, dayOf, type Spec } from "./liveFixtures";
 import { LastChannelStore, lastChannelKeeper } from "./lastChannel";
@@ -71,6 +72,7 @@ import {
   BANNER_MS,
   LAST_CHANNEL_READ_MS,
   PREPARE_DAYS_DELAY_MS,
+  WARM_LAYOUTS_DELAY_MS,
   MIN_SNOW_MS,
   SETTLE_MS,
   SLATE_HOLD_MS,
@@ -6545,6 +6547,31 @@ describe("LiveScreen", () => {
       mount(source);
       await act(async () => pending[0].answer(TARGET));
       expect(pending.map((p) => p.id)).toEqual(["a"]);
+    });
+  });
+
+  describe("restored days are laid out behind the picture (#903)", () => {
+    it("waits for the first picture and WARM_LAYOUTS_DELAY_MS more, and does it once", async () => {
+      const warm = jest.spyOn(plan, "warmLayouts").mockResolvedValue();
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => {
+        jest.advanceTimersByTime(10 * WARM_LAYOUTS_DELAY_MS);
+      });
+      expect(warm).not.toHaveBeenCalled();
+      act(() => controller().deps.onPlaying());
+      act(() => {
+        jest.advanceTimersByTime(WARM_LAYOUTS_DELAY_MS - 1);
+      });
+      expect(warm).not.toHaveBeenCalled();
+      act(() => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(warm).toHaveBeenCalledTimes(1);
+      expect(warm.mock.calls[0][0]).toBe(RUN.days);
+      expect(warm.mock.calls[0][1]?.isLive?.()).toBe(true);
+      warm.mockRestore();
     });
   });
 

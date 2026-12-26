@@ -149,7 +149,7 @@ describe("which pause a run takes", () => {
     expect(c.foreground).toBe(0);
   });
 
-  it("a launch from stored days restores with the foreground yield; warmLayouts behind it idles", async () => {
+  it("a launch from stored days restores with the foreground yield and lays nothing out; warmLayouts idles", async () => {
     const files = new FakeFiles();
     const first = await world(files, ALL_LIBRARIES);
     expect((await first.load()).kind).toBe("ok");
@@ -164,8 +164,8 @@ describe("which pause a run takes", () => {
       kind: "chosen",
       ids: new Set(snap.libraries),
     });
-    // `warmLayouts` is held back here so what the launch awaits is counted alone.
-    const warm = jest.spyOn(plan, "warmLayouts").mockResolvedValue();
+    // The screen lays the days out once a picture is up (LiveScreen), not the load.
+    const warm = jest.spyOn(plan, "warmLayouts");
     reset();
     const stored = await again.src.loadStored({
       nowMs: NOW_MS,
@@ -177,7 +177,7 @@ describe("which pause a run takes", () => {
     const awaited = counts();
     expect(awaited.foreground).toBeGreaterThan(0);
     expect(awaited.background).toBe(0);
-    expect(warm).toHaveBeenCalledTimes(1);
+    expect(warm).not.toHaveBeenCalled();
     warm.mockRestore();
     // `warmLayouts` is not awaited by the screen: it idles.
     reset();

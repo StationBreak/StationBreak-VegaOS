@@ -113,3 +113,5 @@ export const FIRST_VISIT_GUIDE = true;
  * constants (a revert, not runtime switches).
  */
 export const MAX_HELD_FLIPS = 20;
+/** How long after the first picture the restored days are laid out behind it (not before: it slows the tune, #903). */
+export const WARM_LAYOUTS_DELAY_MS = 2_000;
