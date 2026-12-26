@@ -267,8 +267,8 @@ describe("the Family Mode rows", () => {
     });
   });
 
-  it("switch off Libraries, Update library and Sign out while it is on (and unread), with Fire's note; the look rows stay", () => {
-    for (const r of ["libraries", "update", "signOut"] as const) {
+  it("switch off Libraries, Update library, Sign out and User guide while it is on (and unread), with Fire's note; the look rows stay", () => {
+    for (const r of ["libraries", "update", "signOut", "userGuide"] as const) {
       expect(isInert(r, view())).toBe(false);
       expect(isInert(r, undefined)).toBe(false);
       expect(isInert(r, view({ enabled: true }))).toBe(true);
@@ -297,6 +297,10 @@ describe("the Family Mode rows", () => {
     expect(helpOf("changePin", view())?.text).toBe(
       "Change the PIN that guards Family Mode. You need the old one.",
     );
+    expect(helpOf("userGuide", view({ enabled: true }))).toEqual({
+      text: LOCKED_NOTE,
+      locked: true,
+    });
     expect(helpOf("familyMode", view({ known: false }))).toBeNull();
     expect(helpOf("familyCap", view({ known: false }))).toBeNull();
     expect(helpOf("familyMode", undefined)).toBeNull();

@@ -4,7 +4,7 @@
 // move between rows, Select on an Action row does it (or asks first), Back closes. Vega has the Picture group's Appearance and Screen fit, the Playback group's channel-change style, where there is a server
 // the Library group (the Fire's [Libraries, SyncNow]; SyncNow is Update library, a rebuild of the lineup here) and the Account group's Sign
 // out; the other rows and groups come with their own changes.
-// Family Mode (Fire: Kids Mode, renamed) switches the rows that could sidestep it off (`KIDS_LOCKED_ROWS`): see `isInert`.
+// Family Mode (Fire: Kids Mode, renamed) switches the rows that could sidestep it, and the user guide, off (`KIDS_LOCKED_ROWS`): see `isInert`.
 
 import {
   backHint,
