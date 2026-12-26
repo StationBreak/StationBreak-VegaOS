@@ -1194,6 +1194,8 @@ export function LiveScreen(props: LiveScreenProps) {
       dropTune: () => {
         clearPadHold();
         dropTune();
+        // Before this returns: Vega ends an app that still holds its player shortly after it leaves (#921).
+        controller.current?.releaseNow();
       },
       releaseSource: () => latest.current.playback.release?.(),
       // Asleep past the day built ahead (#872): that day is built paced before anything tunes, not on the spot by the tune.
