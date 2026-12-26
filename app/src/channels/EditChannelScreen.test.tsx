@@ -106,6 +106,13 @@ describe("the edit sheet", () => {
     const wrong = "Choose at least one source.";
     open();
     expect(texts()).toContain(wrong);
+    // Under the heading, not down the sheet that scrolls (Fire `Notices`).
+    expect(
+      tree!.root
+        .findByType(ScrollView)
+        .findAll((n) => n.props.children === wrong),
+    ).toHaveLength(0);
+    expect(texts().indexOf(wrong)).toBe(2);
     act(() => tree!.unmount());
     open(DRAFT, wrong);
     expect(texts().filter((t) => t === wrong)).toHaveLength(1);

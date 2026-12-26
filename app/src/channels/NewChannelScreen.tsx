@@ -93,32 +93,32 @@ export function NewChannelScreen(props: {
   };
 
   const head = (
-    <BuilderHead
-      title={props.copy ? draft.name.trim() || props.draft.name : "New channel"}
-    >
-      <View style={styles.strip}>
-        {STEPS.map(([key, name]) => (
-          <Text key={key} style={key === step ? styles.current : styles.other}>
-            {name}
-          </Text>
-        ))}
-      </View>
-    </BuilderHead>
+    <View style={styles.half}>
+      <BuilderHead
+        title={
+          props.copy ? draft.name.trim() || props.draft.name : "New channel"
+        }
+        notices={[message, problem]}
+      >
+        <View style={styles.strip}>
+          {STEPS.map(([key, name]) => (
+            <Text
+              key={key}
+              style={key === step ? styles.current : styles.other}
+            >
+              {name}
+            </Text>
+          ))}
+        </View>
+      </BuilderHead>
+    </View>
   );
-  const previewed = (
-    <>
-      {previewLine === null ? null : (
-        <Text aria-live="polite" style={styles.other}>
-          {previewLine}
-        </Text>
-      )}
-      {problem === null ? null : (
-        <Text aria-live="polite" style={styles.other}>
-          {problem}
-        </Text>
-      )}
-    </>
-  );
+  const previewed =
+    previewLine === null ? null : (
+      <Text aria-live="polite" style={styles.other}>
+        {previewLine}
+      </Text>
+    );
 
   let body: React.JSX.Element;
   if (narrowing) {
@@ -153,66 +153,63 @@ export function NewChannelScreen(props: {
     );
   } else {
     body = (
-      <ScrollView
-        key={step}
-        style={styles.half}
-        contentContainerStyle={styles.column}
-      >
+      <>
         {head}
-        {step === "play" ? (
-          <>
-            <PlayRows
-              draft={draft}
-              onChange={change}
-              preferred
-              numbers={props.numbers}
-              onAsk={ask}
-            />
-            <KeptRows draft={draft} from={props.keptFrom} onChange={change} />
-            {previewed}
-            <SetupButton
-              label="Next"
-              onPress={() => {
-                // The name it would be given is there to see and change (Fire `suggested`).
-                if (draft.name.trim() === "")
-                  change({ name: suggestedName(draft) });
-                setStep("name");
-              }}
-            />
-          </>
-        ) : (
-          <>
-            <SetupField
-              label="Name"
-              hint="Name"
-              value={draft.name}
-              onChangeText={(name) => change({ name })}
-            />
-            <NumberRow
-              draft={draft}
-              numbers={props.numbers(draft.tier)}
-              onChange={change}
-            />
-            {previewed}
-            {message === null ? null : (
-              <Text aria-live="polite" style={styles.text}>
-                {message}
+        <ScrollView
+          key={step}
+          style={styles.half}
+          contentContainerStyle={styles.column}
+        >
+          {step === "play" ? (
+            <>
+              <PlayRows
+                draft={draft}
+                onChange={change}
+                preferred
+                numbers={props.numbers}
+                onAsk={ask}
+              />
+              <KeptRows draft={draft} from={props.keptFrom} onChange={change} />
+              {previewed}
+              <SetupButton
+                label="Next"
+                onPress={() => {
+                  // The name it would be given is there to see and change (Fire `suggested`).
+                  if (draft.name.trim() === "")
+                    change({ name: suggestedName(draft) });
+                  setStep("name");
+                }}
+              />
+            </>
+          ) : (
+            <>
+              <SetupField
+                label="Name"
+                hint="Name"
+                value={draft.name}
+                onChangeText={(name) => change({ name })}
+              />
+              <NumberRow
+                draft={draft}
+                numbers={props.numbers(draft.tier)}
+                onChange={change}
+              />
+              {previewed}
+              <SetupButton
+                label="Save and watch"
+                preferred
+                onPress={() => {
+                  setStale(null);
+                  props.onSave(draft);
+                }}
+              />
+              <Text numberOfLines={2} style={styles.other}>
+                {copySummary(draft, library)}
               </Text>
-            )}
-            <SetupButton
-              label="Save and watch"
-              preferred
-              onPress={() => {
-                setStale(null);
-                props.onSave(draft);
-              }}
-            />
-            <Text numberOfLines={2} style={styles.other}>
-              {copySummary(draft, library)}
-            </Text>
-          </>
-        )}
-      </ScrollView>
+            </>
+          )}
+        </ScrollView>
+      </>
     );
   }
   return (
@@ -235,7 +232,6 @@ const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
     half: { width: "50%" },
     column: { width: "100%", rowGap: dp(8) },
     strip: { flexDirection: "row", columnGap: dp(16) },
-    text: { color: c.textPrimary, fontSize: dp(16) },
     current: { color: c.textPrimary, fontSize: dp(14), fontWeight: "700" },
     other: { color: c.textSecondary, fontSize: dp(14) },
   });

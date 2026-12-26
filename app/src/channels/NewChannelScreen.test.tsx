@@ -3,6 +3,7 @@
 // The three steps of a new channel: sources, how it plays, name.
 
 import React from "react";
+import { ScrollView } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { ChannelDraft } from "@stationbreak/core";
 import { SetupButton, SetupField } from "../setup/SetupFrame";
@@ -243,6 +244,28 @@ describe("a new channel", () => {
     expect(question()).toHaveLength(0);
     expect(covered()).toBe(false);
     expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it("says a save's answer and the problem under the heading, outside what scrolls (Fire Notices)", () => {
+    const refused = "Couldn't save the channel. Try again.";
+    const wrong = "The years run backwards.";
+    const filters = { ...DRAFT.filters, yearFrom: 2000, yearTo: 1990 };
+    act(() => tree.unmount());
+    act(() => {
+      tree = create(mount(refused, { ...DRAFT, filters }));
+    });
+    const found = (root: typeof tree.root, words: string) =>
+      root.findAll(
+        (n) => (n.type as unknown) === "Text" && n.props.children === words,
+      ).length;
+    // On the first step too, what the save said.
+    expect(found(tree.root, refused)).toBe(1);
+    pick();
+    expect(found(tree.root, wrong)).toBe(1);
+    act(() => sources().props.onDone());
+    act(() => tree.update(mount("Saving…", { ...DRAFT, filters })));
+    expect(found(tree.root, "Saving…")).toBe(1);
+    expect(found(tree.root.findByType(ScrollView), "Saving…")).toBe(0);
   });
 
   it("closes the family question on Back, staying on the step", () => {
