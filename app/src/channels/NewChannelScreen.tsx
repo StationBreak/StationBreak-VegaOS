@@ -31,7 +31,7 @@ import { SourcesScreen } from "./SourcesScreen";
 const STEPS = [
   ["sources", "Sources"],
   ["play", "How it plays"],
-  ["name", "Name"],
+  ["name", "Name and number"],
 ] as const;
 type Step = (typeof STEPS)[number][0];
 

@@ -123,6 +123,11 @@ describe("a new channel", () => {
     expect(title()).toBe("Oaters");
   });
 
+  it("names the three steps as Fire", () => {
+    for (const step of ["Sources", "How it plays", "Name and number"])
+      expect(said()).toContain(`"${step}"`);
+  });
+
   it("does not leave the sources step without one", () => {
     expect(sources().props.blocked).toBe(
       "Choose at least one source to continue.",
