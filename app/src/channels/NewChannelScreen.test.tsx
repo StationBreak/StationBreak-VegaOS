@@ -66,6 +66,7 @@ describe("a new channel", () => {
     <NewChannelScreen
       draft={draft}
       copy={copy}
+      keptFrom={copy ? "Synthetic built-in" : undefined}
       library={LIBRARY as never}
       preview={{ lineup: () => ({}) as never, editing: null }}
       numbers={() => [600, 601]}
@@ -134,6 +135,22 @@ describe("a new channel", () => {
     expect(times()).toBe(1);
     act(() => tree.update(mount(wrong)));
     expect(times()).toBe(1);
+  });
+
+  it("heads a copy's kept settings with the built-in channel's name", () => {
+    act(() => tree.unmount());
+    act(() => {
+      tree = create(
+        mount(
+          null,
+          { ...DRAFT, sources: [WESTERN], kept: [{ kind: "filler" }] },
+          true,
+        ),
+      );
+    });
+    act(() => sources().props.onDone());
+    expect(said()).toContain("Kept from Synthetic built-in");
+    expect(said()).toContain("Filler");
   });
 
   it("goes through how it plays to the name, filled from the first source, and saves", () => {
