@@ -7204,6 +7204,7 @@ describe("LiveScreen", () => {
       const { source, pending } = fakePlayback();
       mount(source);
       await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
       act(() => {
         jest.advanceTimersByTime(5000);
       });
@@ -7212,6 +7213,54 @@ describe("LiveScreen", () => {
       expect(JSON.stringify(mounted?.toJSON())).toBe(quiet);
       press("select");
       expect(JSON.stringify(mounted?.toJSON())).not.toBe(quiet);
+    });
+  });
+
+  describe("OK and Info wait for the picture (Fire `Overlays.shownWatching`), and a held Menu acts once", () => {
+    const key = (eventType: string, eventKeyAction: 0 | 1) =>
+      act(() => mockKeyHandler?.({ eventType, eventKeyAction }));
+    const tap = (eventType: string) => {
+      key(eventType, 0);
+      key(eventType, 1);
+    };
+    const shown = () => JSON.stringify(mounted?.toJSON());
+
+    it.each(["select", "info"])(
+      "%s does nothing before the picture plays",
+      async (eventType) => {
+        const { source, pending } = fakePlayback();
+        mount(source);
+        await act(async () => pending[0].answer(TARGET));
+        const standingBy = shown();
+        tap(eventType);
+        expect(shown()).toBe(standingBy);
+      },
+    );
+
+    it("OK does nothing while a flip is still choosing", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      tap("up");
+      const choosing = shown();
+      tap("select");
+      expect(shown()).toBe(choosing);
+    });
+
+    it("a repeat of a held Menu does not go back again", async () => {
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      tap("up");
+      act(() => {
+        jest.advanceTimersByTime(SETTLE_MS + 1);
+      });
+      await act(async () => pending[1].answer(TARGET));
+      key("menu", 0);
+      await act(async () => pending[2].answer(TARGET));
+      key("menu", 0);
+      expect(pending).toHaveLength(3);
     });
   });
 

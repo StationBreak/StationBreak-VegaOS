@@ -3636,7 +3636,7 @@ export function LiveScreen(props: LiveScreenProps) {
             armBanner(ACTIONS_MS);
           }
         }
-      } else if (key === "recall" && tuned !== null) {
+      } else if (key === "recall" && tuned !== null && !repeat) {
         const wanted = recallTarget(history.current, refreshDays(now));
         // Debug builds only: whether Menu had a channel to go back to (the app's own number).
         if (!keyQuiet.current)
@@ -3662,15 +3662,12 @@ export function LiveScreen(props: LiveScreenProps) {
         (key === "banner" || key === "actions") &&
         tuned !== null &&
         infoRef.current === null &&
-        // Select does nothing on a station card: its banner is up already (Fire `Overlays.showBanner`: only over a picture).
-        !(status.kind === "card" && status.station !== undefined)
+        // Only over a picture, and not while a flip is choosing (Fire `Overlays.shownWatching`): a card has its own banner up.
+        status.kind === "playing" &&
+        settler.current?.choosing !== true
       ) {
         // The Info key with a banner up opens the details (Fire `showInfo`); with none it does what Select does.
-        if (
-          key === "banner" &&
-          bannerRef.current !== null &&
-          status.kind === "playing"
-        ) {
+        if (key === "banner" && bannerRef.current !== null) {
           if (!repeat) openInfo(now);
           return;
         }
