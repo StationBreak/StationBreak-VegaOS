@@ -1,7 +1,7 @@
 // The pure part of the last-channel record (see lastChannel.ts for the store): the saved channel, its key, its text, and
 // where the live screen opens on it. No storage, React or Vega imports.
 import type { ChannelDay } from "@stationbreak/core";
-import { channelNumber } from "@stationbreak/core";
+import { channelNumber, ratingRank } from "@stationbreak/core";
 import { plannerKey } from "../storage/plannerKey";
 import { flipEntries } from "./onAir";
 
@@ -39,11 +39,33 @@ export function decodeSaved(text: string | null): SavedChannel | null {
   return { id, number };
 }
 
+const PG_TIER = ratingRank("PG") as number;
+
+/** Fire `firstOpenGroup`: 0 for a PG ceiling, 1 for one below PG, 2 for a higher one or none. */
+function openGroup(rank: number | null): number {
+  if (rank === PG_TIER) return 0;
+  return rank !== null && rank < PG_TIER ? 1 : 2;
+}
+
+/**
+ * Where nobody has chosen yet (Fire's `choose`, #375): anyone may be in the room, so the lowest PG channel, else the
+ * lowest held below PG, else the lowest. Null when no channel can be flipped to.
+ */
+function firstOpen(days: readonly ChannelDay[]): number | null {
+  const rank = new Map(days.map((d) => [d.channel.id.value, d.ceilingRank]));
+  // The sort is stable, so each group stays in number order.
+  const [best] = [...flipEntries(days)].sort(
+    (a, b) =>
+      openGroup(rank.get(a.id) ?? null) - openGroup(rank.get(b.id) ?? null),
+  );
+  return best?.number ?? null;
+}
+
 /**
  * The channel number the screen opens on (the reference's `LiveChannel.choose` and `neighbourOfGone`): the saved channel
  * while the lineup has it (found by id, whatever its number is now); else, when it has left, the next higher number than
  * the one the lineup still lists for it (a channel switched off or hidden), else the number saved with it, else the next
- * lower; else the first channel. Null when no channel can be flipped to.
+ * lower; else `firstOpen`. Null when no channel can be flipped to.
  */
 export function openChannelFor(
   days: readonly ChannelDay[],
@@ -51,17 +73,16 @@ export function openChannelFor(
 ): number | null {
   const flippable = flipEntries(days);
   if (flippable.length === 0) return null;
-  const first = flippable[0].number;
-  if (saved === null) return first;
+  if (saved === null) return firstOpen(days);
   const kept = flippable.find((e) => e.id === saved.id);
   if (kept !== undefined) return kept.number;
   const listed = days.find((d) => d.channel.id.value === saved.id);
   const was =
     (listed === undefined ? null : channelNumber(listed.channel)) ??
     saved.number;
-  if (was === null) return first;
+  if (was === null) return firstOpen(days);
   const next = flippable.find((e) => e.number > was);
   if (next !== undefined) return next.number;
   const before = [...flippable].reverse().find((e) => e.number < was);
-  return before === undefined ? first : before.number;
+  return before === undefined ? firstOpen(days) : before.number;
 }
