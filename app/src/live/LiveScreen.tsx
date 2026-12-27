@@ -761,8 +761,8 @@ export function LiveScreen(props: LiveScreenProps) {
   const keyDown = useRef<string | null>(null);
   // When the Guide key was last pressed (null after its release): a press soon after is the key repeating.
   const guideKeyAt = useRef<number | null>(null);
-  // When OK was last seen down (null after its release): its repeats act on nothing over the guide.
-  const selectAt = useRef<number | null>(null);
+  // When each key that acts once per press was last seen down (dropped at its release): OK, and the PIN pad's digits and Delete.
+  const onceDown = useRef(new Map<string, number>());
   // Debug builds read it: what the current hold of a flip key was (counts only).
   const hold = useRef({ downs: 0, steps: 0, otherReleases: 0 });
   // The platform's media controls (remote transport keys, voice) come to the transport too; the gate drops their echo of
@@ -3177,16 +3177,22 @@ export function LiveScreen(props: LiveScreenProps) {
       // The sign-out question, else the Settings sheet, takes the presses while it is up (the guide is disabled under them, and handleKey
       // leaves the guide's keys alone). THIS is the one listener for them, and one door is chosen per event: which listener the platform calls
       // first can never send one press to both. A door that opened during this same event (its opening press) takes nothing until a later turn.
-      // OK acts once per press, as Fire `remoteKeyToAct`: a held one does not cycle a row or answer the question it opened. A release
-      // that never comes ends the hold after the repeat window.
+      // OK acts once per press, as Fire `remoteKeyToAct`: a held one does not cycle a row or answer the question it opened. On the PIN pad
+      // so does every key but the D-pad's, a held digit or Delete among them (Fire `KidsPin`, `repeatCount == 0`). A release that never
+      // comes ends the hold after the repeat window.
       let held = false;
-      if (event.eventType === "select") {
-        const at = event.eventKeyAction === 1 ? null : monotonicMs();
-        held =
-          at !== null &&
-          selectAt.current !== null &&
-          at - selectAt.current <= DIGIT_REPEAT_WINDOW_MS;
-        selectAt.current = at;
+      if (
+        event.eventType === "select" ||
+        (padUp && !/^(up|down|left|right)$/.test(event.eventType))
+      ) {
+        if (event.eventKeyAction === 1) {
+          onceDown.current.delete(event.eventType);
+        } else {
+          const at = monotonicMs();
+          const last = onceDown.current.get(event.eventType);
+          held = last !== undefined && at - last <= DIGIT_REPEAT_WINDOW_MS;
+          onceDown.current.set(event.eventType, at);
+        }
       }
       try {
         if (event.eventKeyAction !== 1 && !held) {
