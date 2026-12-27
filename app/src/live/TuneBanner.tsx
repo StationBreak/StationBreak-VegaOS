@@ -49,6 +49,8 @@ export interface TuneBannerData {
   readonly episode: string | null;
   /** "8:00 – 8:30 PM · 22 min left"; null for a slate or off air. */
   readonly meta: string | null;
+  /** The line while the buttons are up, where it differs: no "N min in" (Fire `CableBanner`, `banner.actions`). */
+  readonly rowMeta?: string;
   /** The programme's slot, for the progress line; null for a slate or off air. */
   readonly startMs: number | null;
   readonly endMs: number | null;
@@ -144,6 +146,7 @@ export function TuneBanner(props: {
   const said = channelOnly
     ? { ...banner, title: null, startMs: null, endMs: null }
     : banner;
+  const meta = row === null ? banner.meta : (banner.rowMeta ?? banner.meta);
   // Read once for what is on, so the minute's tick does not announce the banner again.
   const upNext = banner.label === "upNext";
   const spoken = useMemo(
@@ -305,8 +308,8 @@ export function TuneBanner(props: {
                     {banner.episode}
                   </Text>
                 )}
-                {banner.meta !== null && <Separator />}
-                {banner.meta !== null && (
+                {meta !== null && <Separator />}
+                {meta !== null && (
                   <Text
                     numberOfLines={1}
                     style={[
@@ -314,7 +317,7 @@ export function TuneBanner(props: {
                       { ...oneLine(s(22)), color: colors.textSecondary },
                     ]}
                   >
-                    {banner.meta}
+                    {meta}
                   </Text>
                 )}
               </View>
