@@ -218,6 +218,10 @@ describe("the sign-in step", () => {
       });
       // Fire keeps the button as it is and says it below the form.
       expect(buttons(tree)).toContain("Sign in");
+      // The password is gone already, and another press asks nothing more (Fire `onSignIn`).
+      expect(valueOf(tree, "Password")).toBe("");
+      act(() => press(tree, "Sign in"));
+      expect(onSignIn).toHaveBeenCalledTimes(1);
       expect(drawn(tree)).toContain("Signing in…");
       expect(drawn(tree)).toContain("ONE SEC…");
       await act(async () => answer({ ok: true }));
