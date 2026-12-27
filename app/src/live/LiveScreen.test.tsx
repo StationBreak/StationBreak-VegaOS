@@ -10094,6 +10094,10 @@ describe("LiveScreen", () => {
       expect(toMs).toBeGreaterThanOrEqual(
         (behind.offsetMs ?? 0) + Date.now() - askedAt + 10_000,
       );
+      // The row stays, Live gone and Info focused, until its time (Fire).
+      expect(buttons()).toEqual([{ word: "Info", focused: true }]);
+      await wait(ACTIONS_MS);
+      expect(buttons()).toEqual([]);
     });
 
     it("Select on Live once another block is on tunes it: nothing is sought (#735)", async () => {
