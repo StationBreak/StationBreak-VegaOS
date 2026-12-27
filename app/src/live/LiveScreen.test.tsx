@@ -1769,6 +1769,8 @@ describe("LiveScreen", () => {
           mockGuideProps?.onMenu("channels");
         });
         expect(onChannels).toHaveBeenCalledTimes(1);
+        // The list opens on the channel that is on.
+        expect(onChannels).toHaveBeenCalledWith(undefined, 41);
         act(() => {
           mockGuideProps?.onMenu("signOut");
         });

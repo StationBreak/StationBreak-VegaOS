@@ -56,12 +56,18 @@ export function numberOfChannel(run: LineupResult, id: string): number | null {
   return channel === undefined ? null : channelNumber(channel);
 }
 
+/** The ID of the channel at `number` in `run`'s lineup, or null when none is. */
+export function channelAt(run: LineupResult, number: number): string | null {
+  const channel = run.lineup.channels.find((c) => channelNumber(c) === number);
+  return channel === undefined ? null : channel.id.value;
+}
+
 /** The number that the channel at `number` in `from` has in `to`, or null when it is gone. */
 export function renumbered(
   from: LineupResult,
   to: LineupResult,
   number: number,
 ): number | null {
-  const channel = from.lineup.channels.find((c) => channelNumber(c) === number);
-  return channel === undefined ? null : numberOfChannel(to, channel.id.value);
+  const id = channelAt(from, number);
+  return id === null ? null : numberOfChannel(to, id);
 }
