@@ -3924,6 +3924,9 @@ describe("LiveScreen", () => {
     expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
     expect(mounted?.root.findAllByType(StaticNoise)).toHaveLength(0);
     expect(mounted?.root.findAllByType(StationCard)).toHaveLength(0);
+    // A cut that fails still says so.
+    await act(async () => pending[1].reject());
+    expect(mounted?.root.findAllByType(StationCard)).toHaveLength(1);
   });
 
   describe("the tune says the block it plays, in seconds (blocks are not minute-aligned; the guide shows minutes)", () => {
