@@ -2365,7 +2365,7 @@ export function LiveScreen(props: LiveScreenProps) {
       wanted !== null && flipOrder(latest.current.days).includes(wanted);
     const keeper = lastChannelRef.current;
     if (chosen || keeper === null) {
-      open(chosen ? wanted : firstChannel(latest.current.days));
+      open(chosen ? wanted : openChannelFor(latest.current.days, null));
       return;
     }
     // The viewer chose no channel: the last one watched, else its neighbour, else the first (Fire's choose). A store that

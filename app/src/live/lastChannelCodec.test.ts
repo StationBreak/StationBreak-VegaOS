@@ -1,3 +1,4 @@
+import { ratingRank } from "@stationbreak/core";
 import { dayOf, FULL } from "./liveFixtures";
 import {
   decodeSaved,
@@ -56,6 +57,17 @@ describe("where the screen opens (Fire's choose: the saved channel, else its nei
 
   it("is the first channel when nothing was saved", () => {
     expect(openChannelFor(days, null)).toBe(2);
+  });
+
+  it("with nothing saved, is the lowest PG channel, else the lowest below PG, else the lowest (Fire #375)", () => {
+    const rated = (number: number, rating: string | null) => ({
+      ...dayOf(number, FULL),
+      ceilingRank: rating === null ? null : ratingRank(rating),
+    });
+    const [tots, teen, pg] = [rated(2, "G"), rated(3, "PG-13"), rated(5, "PG")];
+    expect(openChannelFor([tots, teen, pg, rated(9, "PG")], null)).toBe(5);
+    expect(openChannelFor([teen, rated(5, "G")], null)).toBe(5);
+    expect(openChannelFor([teen, rated(5, null)], null)).toBe(3);
   });
 
   it("is the saved channel while it is in the lineup", () => {
