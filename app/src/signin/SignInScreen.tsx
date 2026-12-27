@@ -294,6 +294,9 @@ export const SignInScreen = ({
     setBusy(true);
     setProblem(null);
     trace("signin:start");
+    // The password leaves the field before the request starts (Fire `onSignIn`), on every outcome: it is a JS string, which cannot be
+    // zeroed, so it is not kept longer than needed.
+    setPassword("");
     let outcome: SignInOutcome | null = null;
     try {
       outcome = await onSignIn({
@@ -320,9 +323,6 @@ export const SignInScreen = ({
           ? "ok"
           : outcome.kind.toLowerCase(),
     );
-    // The password is dropped on every outcome: it is a JS string in component state, which cannot be zeroed, so it is not kept longer
-    // than needed.
-    setPassword("");
     setBusy(false);
     if (outcome !== null && outcome.ok) {
       setSignedIn(true);
@@ -500,7 +500,6 @@ export const SignInScreen = ({
                 onPress={() => {
                   submit().catch(() => undefined);
                 }}
-                disabled={busy}
                 emphasis
                 testID="signin-submit"
               />
@@ -511,7 +510,6 @@ export const SignInScreen = ({
                 label={SIGNIN_TEXT.quickConnect}
                 hint="Shows a code to approve from a device that is signed in"
                 onPress={startQuickConnect}
-                disabled={busy}
                 preferred={focusOn === "quickConnect"}
                 testID="signin-quick-connect"
               />
