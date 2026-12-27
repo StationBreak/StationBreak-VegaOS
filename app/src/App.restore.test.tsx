@@ -5,6 +5,7 @@
 // nothing was restored; nothing set after an unmount or by a superseded restore; Back on the failed screen signs out.
 // The screens, the load and the service are stood in for; the holder is the real one. Synthetic data only.
 
+import { dayOf, FULL } from "./live/liveFixtures";
 import React from "react";
 import { BackHandler, StyleSheet, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
@@ -761,6 +762,7 @@ describe("App launch", () => {
           kind: "ok",
           value: {
             counts: { selectionEmpty: false, listedLibraries: 2 },
+            days: [dayOf(1, FULL)],
             channels: [],
             source: "server",
             nowMs: 0n,
@@ -784,6 +786,7 @@ describe("App launch", () => {
           kind: "ok",
           value: {
             counts: { selectionEmpty: false, listedLibraries: 2 },
+            days: [dayOf(1, FULL)],
             channels: [],
             source: "server",
             nowMs: 0n,
@@ -1668,6 +1671,7 @@ describe("App launch", () => {
             kind: "ok",
             value: {
               counts: { selectionEmpty: false, listedLibraries: 2 },
+              days: [dayOf(1, FULL)],
               channels: [],
               source: "server",
               nowMs: 0n,
@@ -1698,6 +1702,7 @@ describe("App launch", () => {
               kind: "ok",
               value: {
                 counts: { selectionEmpty: false, listedLibraries: 2 },
+                days: [dayOf(1, FULL)],
                 channels: [],
                 source: "server",
                 nowMs: 0n,
@@ -1776,6 +1781,7 @@ describe("App launch", () => {
               kind: "ok",
               value: {
                 counts: { selectionEmpty: false, listedLibraries: 2 },
+                days: [dayOf(1, FULL)],
                 channels: [],
                 source: "server",
                 nowMs: 0n,
@@ -1962,6 +1968,7 @@ describe("App launch", () => {
           mockChannels.props?.onDone?.(
             {
               counts: { selectionEmpty: false, listedLibraries: 2 },
+              days: [dayOf(1, FULL)],
               channels: [],
               source: "server",
               nowMs: 5n,
@@ -2140,6 +2147,7 @@ describe("App launch", () => {
           kind: "ok",
           value: {
             counts: { selectionEmpty: false, listedLibraries: 2, ...extra },
+            days: [dayOf(1, FULL)],
             channels: [],
             source: "server",
             nowMs,
@@ -2502,6 +2510,7 @@ describe("App launch", () => {
           kind: "ok",
           value: {
             counts: { selectionEmpty: false, listedLibraries: 2 },
+            days: [dayOf(1, FULL)],
             channels: [{ number: 7 }],
             source: "server",
             nowMs,
@@ -2937,6 +2946,7 @@ describe("App launch", () => {
           kind: "ok",
           value: {
             counts: { selectionEmpty: false, listedLibraries: 0 },
+            days: [dayOf(1, FULL)],
             channels: [],
             source: "server",
             nowMs: 0n,
@@ -2993,12 +3003,14 @@ describe("App launch", () => {
   describe("a launch with a stored lineup and library (#463)", () => {
     const STORED_RUN = {
       counts: { selectionEmpty: false, listedLibraries: 1 },
+      days: [dayOf(1, FULL)],
       channels: [{ number: 1, name: "Stored", nowPlaying: null }],
       source: "server",
       nowMs: 1n,
     };
     const FRESH_RUN = {
       counts: { selectionEmpty: false, listedLibraries: 1 },
+      days: [dayOf(1, FULL)],
       channels: [{ number: 1, name: "Fresh", nowPlaying: null }],
       source: "server",
       nowMs: 2n,
@@ -3818,6 +3830,22 @@ describe("App launch", () => {
           mockFirstSync.props.onCheered?.(1500);
         });
         expect(mockLive.props?.run).toBe(FRESH_RUN);
+        act(() => tree.unmount());
+      });
+
+      it("with no channel on the air, goes to live TV with no cheer (Fire's FirstSyncViewModel)", async () => {
+        held();
+        mockStored.answer = null;
+        mockFirstSync.hold = true;
+        const tree = await mount(<App />);
+        await settle();
+        await startLoads();
+        const empty = { ...FRESH_RUN, days: [] };
+        await act(async () => {
+          mockLoads[0].settle({ kind: "ok", value: empty });
+        });
+        expect(texts(tree)).not.toContain("cheer");
+        expect(mockLive.props?.run).toBe(empty);
         act(() => tree.unmount());
       });
 

@@ -98,6 +98,7 @@ import {
   withoutLibraries,
 } from "./data/removedLibraries";
 import { nothingBuilt } from "./data/lineupSource";
+import { firstChannel } from "./live/onAir";
 import { plannerId } from "./data/snapshotBuilder";
 import { trace } from "./debugTrace";
 import { useFullyDrawn } from "./fullyDrawn";
@@ -1025,8 +1026,9 @@ const AppScreens = ({
           run: result.value,
           view: "live",
         };
-        // Fire's first sync ends with Stan's cheer, then live TV.
-        setScreen(firstSync ? { kind: "cheer", then: shown } : shown);
+        // Fire's first sync ends with Stan's cheer, then live TV; with no channel on the air there is nothing to cheer.
+        const cheers = firstSync && firstChannel(result.value.days) !== null;
+        setScreen(cheers ? { kind: "cheer", then: shown } : shown);
         // After the guide has had a chance to paint.
         setTimeout(() => {
           if (current()) reportRuns(result.value).catch(() => undefined);
