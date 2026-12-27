@@ -48,7 +48,8 @@ export interface ServerScreenProps {
   readonly initialAddress: string | null;
   /** "Step 1 of 3" above the headline: only in a flow started at Welcome. */
   readonly showStep: boolean;
-  readonly onContinue: (server: ConnectedServer) => void;
+  /** `found`: this screen's Connected phase, for the caller to open it on again. */
+  readonly onContinue: (server: ConnectedServer, found: ServerPhase) => void;
   /** A result that is already known (launch routing found the stored server needs its yes again): starts in that phase. */
   readonly initialPhase?: ServerPhase;
 }
@@ -68,7 +69,9 @@ export const ServerScreen = ({
     initialPhase ?? { kind: "Idle" },
   );
   // Which control takes the focus when it is mounted, and how many times it has been asked to take it again.
-  const [target, setTarget] = useState<FocusTarget>("field");
+  const [target, setTarget] = useState<FocusTarget>(
+    initialPhase?.kind === "Connected" ? null : "field",
+  );
   const [epoch, setEpoch] = useState(0);
   // A Test that was cancelled, or an edit that came after it, makes its answer stale: dropped.
   const testId = useRef(0);
@@ -199,13 +202,16 @@ export const ServerScreen = ({
                 found={phase.found}
                 acknowledged={phase.acknowledged}
                 onContinue={() =>
-                  onContinue({
-                    address: input.trim(),
-                    name: displayName(phase.found.name),
-                    cleartext: phase.acknowledged
-                      ? phase.found.cleartext
-                      : undefined,
-                  })
+                  onContinue(
+                    {
+                      address: input.trim(),
+                      name: displayName(phase.found.name),
+                      cleartext: phase.acknowledged
+                        ? phase.found.cleartext
+                        : undefined,
+                    },
+                    phase,
+                  )
                 }
               />
             )}

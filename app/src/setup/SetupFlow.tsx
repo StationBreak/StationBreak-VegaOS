@@ -52,6 +52,8 @@ type Step =
       readonly kind: "signin";
       readonly firstRun: boolean;
       readonly server: ConnectedServer;
+      /** The server step's answer, when sign-in was reached through it: going back shows it again. */
+      readonly found?: ServerPhase;
     };
 
 function firstStep(props: SetupFlowProps): Step {
@@ -149,8 +151,13 @@ export const SetupFlow = (props: SetupFlowProps) => {
           initialAddress={step.address}
           initialPhase={step.phase}
           showStep={step.firstRun}
-          onContinue={(server) =>
-            setStep({ kind: "signin", firstRun: step.firstRun, server })
+          onContinue={(server, found) =>
+            setStep({
+              kind: "signin",
+              firstRun: step.firstRun,
+              server,
+              found,
+            })
           }
         />
       );
@@ -173,6 +180,8 @@ export const SetupFlow = (props: SetupFlowProps) => {
               kind: "server",
               firstRun: step.firstRun,
               address: step.server.address,
+              // Fire pops back to the server screen as it was left: "Found <name>" and Continue.
+              phase: step.found,
             });
           }}
         />

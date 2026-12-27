@@ -2,6 +2,7 @@
 
 // The server step against Fire's `ServerScreen`: its copy, its focus order and the Stan cue of each phase. Synthetic values only.
 
+import type { ServerPhase } from "./serverPhase";
 import React from "react";
 import { StyleSheet } from "react-native";
 import { act, type ReactTestRenderer } from "react-test-renderer";
@@ -45,7 +46,7 @@ function setup(
     showStep?: boolean;
   } = {},
 ) {
-  const onContinue = jest.fn<void, [ConnectedServer]>();
+  const onContinue = jest.fn<void, [ConnectedServer, ServerPhase]>();
   const probe = jest.fn(options.probe ?? (() => Promise.resolve(FOUND)));
   const tree = mount(
     <ServerScreen
@@ -141,11 +142,14 @@ describe("the server step", () => {
     expect(buttons(tree)).toEqual(["Test", "Continue"]);
     expect(preferred(tree)).toEqual(["Continue"]);
     press(tree, "Continue");
-    expect(onContinue).toHaveBeenCalledWith({
-      address: "media.example",
-      name: "Synthetic",
-      cleartext: undefined,
-    });
+    expect(onContinue).toHaveBeenCalledWith(
+      {
+        address: "media.example",
+        name: "Synthetic",
+        cleartext: undefined,
+      },
+      expect.objectContaining({ kind: "Connected" }),
+    );
     act(() => tree.unmount());
   });
 
@@ -266,11 +270,14 @@ describe("the server step", () => {
       expect(drawn(tree)).toContain("Not encrypted (http)");
       expect(preferred(tree)).toEqual(["Continue"]);
       press(tree, "Continue");
-      expect(onContinue).toHaveBeenCalledWith({
-        address: "http://media.example:8096",
-        name: "Synthetic",
-        cleartext: CLEARTEXT,
-      });
+      expect(onContinue).toHaveBeenCalledWith(
+        {
+          address: "http://media.example:8096",
+          name: "Synthetic",
+          cleartext: CLEARTEXT,
+        },
+        expect.objectContaining({ kind: "Connected" }),
+      );
       act(() => tree.unmount());
     });
   });
