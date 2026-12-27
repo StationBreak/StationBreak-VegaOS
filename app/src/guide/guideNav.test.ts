@@ -660,11 +660,44 @@ describe("rebuiltState (a rebuilt model keeps the viewer where they are)", () =>
     expect(rebuiltState(model, moved, grown, ctxNow, ctxNow.nowMs)).toBe(moved);
   });
 
-  it("opens afresh when the rows differ", () => {
-    const fewer = buildGuideModel(inputOf([dayOf(1, ROW1), dayOf(2, ROW2)]));
-    const result = rebuiltState(model, moved, fewer, ctxNow, ctxNow.nowMs);
-    expect(result).not.toBe(moved);
-    expect(result).toEqual(initialState(fewer, ctxNow));
+  const lineup = (...days: ReturnType<typeof dayOf>[]) =>
+    buildGuideModel(inputOf(days));
+  const channelAt = (s: GuideNavState, m: typeof model) =>
+    m.rows[s.focus!.row].channelId;
+  const inMenu = { ...moved, menu: 1, menuByBack: true };
+
+  it("keeps the focus on its channel, and the menu, when a channel above goes", () => {
+    const fewer = lineup(dayOf(2, ROW2), dayOf(3, ROW3), dayOf(4, ROW4));
+    const result = rebuiltState(model, inMenu, fewer, ctxNow, ctxNow.nowMs);
+    expect(result.focus?.row).toBe(inMenu.focus!.row - 1);
+    expect(channelAt(result, fewer)).toBe(channelAt(inMenu, model));
+    expect([result.menu, result.menuByBack]).toEqual([1, true]);
+  });
+
+  it("scrolls the rows to keep the focused channel in view, on the channel column", () => {
+    const state = { ...moved, onChannel: true };
+    const more = lineup(
+      dayOf(5, ROW1),
+      dayOf(6, ROW1),
+      dayOf(1, ROW1),
+      dayOf(2, ROW2),
+      dayOf(3, ROW3),
+      dayOf(4, ROW4),
+    );
+    const result = rebuiltState(model, state, more, ctxNow, ctxNow.nowMs);
+    expect(channelAt(result, more)).toBe(channelAt(state, model));
+    expect(result.onChannel).toBe(true);
+    expect(result.firstRow).toBe(result.focus!.row - ctxNow.visibleRows + 1);
+  });
+
+  it("opens where the guide would when the focused channel goes, the menu kept", () => {
+    const fewer = lineup(dayOf(1, ROW1), dayOf(3, ROW3));
+    const result = rebuiltState(model, inMenu, fewer, ctxNow, ctxNow.nowMs);
+    expect(result).toEqual({
+      ...initialState(fewer, ctxNow),
+      menu: 1,
+      menuByBack: true,
+    });
   });
 
   const at = (minutes: number) => T0 + minutes * MIN;

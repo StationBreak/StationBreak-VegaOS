@@ -479,7 +479,9 @@ function opened(
  * The state on a rebuilt model (the clock moved, or the next day arrived), as Fire's `commit`: focus stays on its
  * programme, or on the cell that now holds its time when that one has gone; one on a programme that was on at
  * `previousNowMs` and has ended goes to what is on now in its row. The range follows the window's start unless the
- * viewer has scrolled away from it. The same object when nothing moves. Rows that differ open the guide afresh.
+ * viewer has scrolled away from it. The same object when nothing moves. Rows are matched by channel, so a lineup
+ * change under the open guide keeps the focus on its channel, the channel column and the menu; a focused channel
+ * that has gone, or has nothing to show, puts the focus where the guide would open.
  */
 export function rebuiltState(
   old: GuideModel,
@@ -491,12 +493,19 @@ export function rebuiltState(
   const sameRows =
     old.rows.length === next.rows.length &&
     old.rows.every((row, i) => row.channelId === next.rows[i].channelId);
-  if (!sameRows) return initialState(next, ctx);
   const focus = state.focus;
-  if (focus === null) return state;
-  const was = old.rows[focus.row]?.cells[focus.cellIndex];
-  const cells = next.rows[focus.row].cells;
-  if (was === undefined || cells.length === 0) return initialState(next, ctx);
+  if (focus === null && sameRows) return state;
+  const channelId = focus === null ? undefined : old.rows[focus.row]?.channelId;
+  const row = next.rows.findIndex((r) => r.channelId === channelId);
+  const was =
+    focus === null ? undefined : old.rows[focus.row]?.cells[focus.cellIndex];
+  const cells = next.rows[row]?.cells ?? [];
+  if (focus === null || was === undefined || cells.length === 0)
+    return {
+      ...initialState(next, ctx),
+      menu: state.menu,
+      menuByBack: state.menuByBack,
+    };
   let cellIndex = cells.findIndex((c) => c.startMs === was.startMs);
   let anchorMs = focus.anchorMs;
   if (cellIndex < 0) {
@@ -512,9 +521,9 @@ export function rebuiltState(
   }
   const moved = cells[cellIndex].startMs !== was.startMs;
   const target =
-    !moved && cellIndex === focus.cellIndex
+    !moved && row === focus.row && cellIndex === focus.cellIndex
       ? focus
-      : { row: focus.row, cellIndex, anchorMs };
+      : { row, cellIndex, anchorMs };
   const scrolled = state.viewportStartMs !== old.startMs;
   const viewportStartMs = viewportStartFor(
     next,
@@ -523,11 +532,22 @@ export function rebuiltState(
     null,
     ctx.viewportSpanMs,
   );
-  if (target === focus && viewportStartMs === state.viewportStartMs)
+  const firstRow = firstRowFor(
+    row,
+    state.firstRow,
+    ctx.visibleRows,
+    next.rows.length,
+  );
+  if (
+    target === focus &&
+    viewportStartMs === state.viewportStartMs &&
+    firstRow === state.firstRow
+  )
     return state;
   return {
     ...state,
     focus: target,
+    firstRow,
     viewportStartMs,
     infoOpen: state.infoOpen && !moved,
   };
