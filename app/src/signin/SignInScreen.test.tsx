@@ -207,7 +207,7 @@ describe("the sign-in step", () => {
         () => new Promise<SignInOutcome>((resolve) => (answer = resolve)),
       );
       const tree = mount(element({ onSignIn }));
-      typeInto(tree, "Username", "tester");
+      typeInto(tree, "Username", " tester ");
       typeInto(tree, "Password", "synthetic-pw");
       act(() => press(tree, "Sign in"));
       expect(onSignIn).toHaveBeenCalledWith({
