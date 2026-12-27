@@ -138,6 +138,11 @@ describe("the setup flow", () => {
     expect(drawn(tree)).toContain("Connect to your Jellyfin server");
     expect(drawn(tree)).toContain("Step 1 of 3");
     expect(valueOf(tree, "Server address")).toBe("media.example");
+    // As Fire's screen popped back to: the answer is still there, with Continue focused.
+    expect(drawn(tree)).toContain("Found Synthetic");
+    expect(preferred(tree)).toEqual(["Continue"]);
+    press(tree, "Continue");
+    expect(drawn(tree)).toContain("Sign in to Synthetic");
     act(() => tree.unmount());
     back.restore();
   });
