@@ -145,7 +145,7 @@ export function InfoPanel({
       >
         {banner.title ?? ""}
       </Text>
-      {banner.episode !== null && (
+      {banner.episode !== null && !banner.filmYear && (
         <Text
           numberOfLines={1}
           style={{

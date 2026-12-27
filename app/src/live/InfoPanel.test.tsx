@@ -10,6 +10,7 @@ const BANNER = {
   name: "Movies",
   title: "A Film",
   episode: "1995",
+  filmYear: true,
   startMs: new Date(2026, 0, 1, 20, 0).getTime(),
   endMs: new Date(2026, 0, 1, 20, 30).getTime(),
 } as TuneBannerData;
@@ -21,14 +22,17 @@ const DETAILS = {
   runtime: 7_080_000n,
 } as unknown as ItemDetails;
 
-async function mount(load?: () => Promise<ItemDetails | null>) {
+async function mount(
+  load?: () => Promise<ItemDetails | null>,
+  banner: TuneBannerData = BANNER,
+) {
   const stepRef: React.MutableRefObject<OverviewStep | null> = {
     current: null,
   };
   let tree!: ReactTestRenderer;
   await act(async () => {
     tree = create(
-      <InfoPanel banner={BANNER} itemId="a" load={load} stepRef={stepRef} />,
+      <InfoPanel banner={banner} itemId="a" load={load} stepRef={stepRef} />,
     );
   });
   return { tree, stepRef, shown: () => JSON.stringify(tree.toJSON()) };
@@ -49,6 +53,21 @@ describe("InfoPanel (Fire ProgramInfoOverlay)", () => {
     expect(shown()).toContain("1995 · Drama, Crime · 118 min");
     expect(shown()).toContain("What happens.");
     expect(shown()).not.toContain("Loading details");
+  });
+
+  it("says a film's year once, on the details line (Fire: an episode line for episodes only)", async () => {
+    const { shown } = await mount(() => Promise.resolve(DETAILS));
+    expect(shown()).toContain("1995 · Drama");
+    expect(shown()).not.toContain('"1995"');
+    // Before the details, and with none, there is no year: Fire's `year` is the details' alone.
+    const none = await mount(() => Promise.resolve(null));
+    expect(none.shown()).not.toContain("1995");
+    const episode = await mount(undefined, {
+      ...BANNER,
+      episode: "S1 E2 · Pilot",
+      filmYear: undefined,
+    });
+    expect(episode.shown()).toContain("S1 E2 · Pilot");
   });
 
   it.each([

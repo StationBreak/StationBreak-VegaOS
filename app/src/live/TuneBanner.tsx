@@ -47,6 +47,8 @@ export interface TuneBannerData {
   readonly markKey: string | null;
   readonly title: string | null;
   readonly episode: string | null;
+  /** `episode` is a film's year: the Info panel leaves it to its details line (Fire `InfoPanel`: `episodeLine` only). */
+  readonly filmYear?: true;
   /** "8:00 – 8:30 PM · 22 min left"; null for a slate or off air. */
   readonly meta: string | null;
   /** The line while the buttons are up, where it differs: no "N min in" (Fire `CableBanner`, `banner.actions`). */
