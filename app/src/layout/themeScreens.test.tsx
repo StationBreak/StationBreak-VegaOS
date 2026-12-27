@@ -216,15 +216,15 @@ describe("each screen takes each colour from its role in the palette", () => {
         borderColor: c.keyCapStroke,
       });
       expect(textStyle(tree, "Choose").color).toBe(c.textSecondary);
-      // The focus starts on "Stay signed in": a ring in the accent over the page colour; the other answer has none.
+      // The focus starts on "Stay signed in": a ring in the accent and no fill (Fire `panelFocus`); the other answer has none.
       const answers = tree.root.findAll(
         (n) => (n.type as unknown) === "Text" && n.props.role === "button",
       );
       expect(flatStyle(answers[0].props.style)).toMatchObject({
         color: c.textPrimary,
         borderColor: c.focusFill,
-        backgroundColor: c.page,
       });
+      expect(flatStyle(answers[0].props.style).backgroundColor).toBeUndefined();
       expect(flatStyle(answers[1].props.style).borderColor).toBe("transparent");
       act(() => tree.unmount());
     }
