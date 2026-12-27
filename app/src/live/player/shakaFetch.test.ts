@@ -912,6 +912,20 @@ describe("short segment names (#485)", () => {
     expect(fetched[fetched.length - 1]).toBe(other);
   });
 
+  it("leaves an address with a # or a dot folder as written", async () => {
+    const text = [
+      "#EXTM3U",
+      "#EXTINF:3,",
+      "0.ts#part",
+      "#EXTINF:3,",
+      "a/./b.ts",
+      "#EXTINF:3,",
+      "a/../c.ts",
+      "#EXT-X-ENDLIST",
+    ].join("\n");
+    expect((await load(text)).text).toBe(text);
+  });
+
   it("refuses a segment whose full address is too long", async () => {
     const long = `#EXTM3U\n#EXTINF:3,\n0.ts?${"x".repeat(MAX_REQUEST_URI)}\n#EXT-X-ENDLIST`;
     const { plugin, fetched } = await load(long);
