@@ -156,3 +156,41 @@ it("asks to reset again while a reset plans, as Fire, and starts no second one",
   expect(t.taken()).toBe(1);
   act(() => t.tree.unmount());
 });
+
+it("drops Getting ready once the replan lands under the open screen", async () => {
+  const first = RUN.lineup.channels.find((c) => c.state === "on")!;
+  const planned = {
+    ...RUN.lineup,
+    channels: RUN.lineup.channels.map((c) =>
+      c === first ? { ...c, state: "userHidden" as const } : c,
+    ),
+  };
+  const ctx = {
+    lineup: RUN.lineup,
+    hidden: new Map(),
+    nowMs: BigInt(Date.UTC(2026, 10, 12, 20, 0, 0)),
+    boundaryMs: RUN.boundaryMs,
+  };
+  const screen = (context: typeof ctx & { planned: typeof RUN.lineup }) =>
+    withTheme(
+      <ChannelsScreen
+        ctx={context}
+        choices={[]}
+        onSave={jest.fn()}
+        onReset={jest.fn()}
+        onHousehold={jest.fn()}
+        onWatch={jest.fn()}
+        onClose={jest.fn()}
+      />,
+      null,
+    );
+  let tree!: ReactTestRenderer;
+  await act(async () => {
+    tree = create(screen({ ...ctx, planned }));
+  });
+  expect(JSON.stringify(tree.toJSON())).toContain("Getting ready");
+  await act(async () => {
+    tree.update(screen({ ...ctx, planned: RUN.lineup }));
+  });
+  expect(JSON.stringify(tree.toJSON())).not.toContain("Getting ready");
+});
