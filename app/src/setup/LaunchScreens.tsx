@@ -58,7 +58,6 @@ export const LaunchUnavailable = ({
         {onChangeServer !== null && (
           <SetupButton
             label={LAUNCH_TEXT.changeServer}
-            hint="Goes to sign-in with the server address filled in"
             onPress={onChangeServer}
             testID="launch-change-server"
           />
