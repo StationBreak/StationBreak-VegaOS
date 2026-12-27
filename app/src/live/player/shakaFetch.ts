@@ -134,13 +134,9 @@ const EXTINF = /^#EXTINF:([^,=]+)(?:,|$)/;
  *   most one under MIN_SEGMENT_DURATION_MS;
  * - on demand only: a media playlist (one with segments) has EXT-X-ENDLIST, and no playlist is of type EVENT,
  *   so Shaka never refreshes it.
+ * Answers the playlist's lines, so that they are not decoded again, or null when it is refused.
  */
-export function playlistWithinLimits(data: ArrayBuffer): boolean {
-  return checkedLines(data) !== null;
-}
-
-/** [playlistWithinLimits], handing back the lines it split so that they are not decoded again. Null when refused. */
-function checkedLines(data: ArrayBuffer): string[] | null {
+export function checkedLines(data: ArrayBuffer): string[] | null {
   // The fetch caps a playlist too; this holds whatever the fetch did.
   if (data.byteLength > MAX_PLAYLIST_BYTES) return null;
   const bytes = new Uint8Array(data);
@@ -221,7 +217,7 @@ function checkedLines(data: ArrayBuffer): string[] | null {
   return segments === 0 || ended ? all : null;
 }
 
-/** The start of the short name a segment is given. The number after it is unique for the plugin's life. */
+/** The start of the short name a segment is given: then its playlist's number and its place in it. */
 const SHORT_SEGMENT = "sbseg-";
 
 /** A path that means the same as "the playlist's folder, then this": relative, with no scheme and no "." folders. */
@@ -238,6 +234,7 @@ const EXTENSION = /\.[A-Za-z0-9]{1,5}$/;
 function shortenSegments(
   lines: readonly string[],
   playlistUri: string,
+  playlist: number,
   names: Map<string, string>,
 ): ArrayBuffer | null {
   const path = playlistUri.split(/[?#]/, 1)[0];
@@ -245,6 +242,7 @@ function shortenSegments(
   const short = lines.slice();
   let changed = false;
   let isSegment = false;
+  let segment = 0;
   for (let i = 0; i < short.length; i++) {
     const line = short[i];
     if (line.startsWith("#")) {
@@ -256,7 +254,7 @@ function shortenSegments(
       const relative = query === -1 ? line : line.slice(0, query);
       if (isSegment && PLAIN_PATH.test(relative) && !line.includes("#")) {
         const extension = EXTENSION.exec(relative)?.[0] ?? "";
-        const name = `${SHORT_SEGMENT}${names.size}${extension}`;
+        const name = `${SHORT_SEGMENT}${playlist}-${segment++}${extension}`;
         names.set(folder + name, folder + line);
         short[i] = name;
         changed = true;
@@ -377,8 +375,9 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
     );
 
   // Short segment addresses back to the ones the server wrote (see shortenSegments). Each tune makes its own plugin,
-  // so this goes with the tune.
+  // so this goes with the tune. A playlist loaded again keeps its number and so writes over its own entries.
   const names = new Map<string, string>();
+  const playlists = new Map<string, number>();
 
   return (uri, request, requestType) => {
     if (allowed === null || httpOrigin(uri) !== allowed) return refuse();
@@ -458,7 +457,9 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
         // Debug builds only (#485): what the app's own check costs, for a stick run to compare with `play:shakaload`.
         if (__DEV__) trace("play:prescan", undefined, Date.now() - began);
         if (lines === null) throw deps.error({ kind: "refused" });
-        data = shortenSegments(lines, uri, names) ?? data;
+        const playlist = playlists.get(uri) ?? playlists.size;
+        playlists.set(uri, playlist);
+        data = shortenSegments(lines, uri, playlist, names) ?? data;
         // Shaka parses the playlist as soon as it is handed over: a turn in between keeps the check above and that parse
         // from holding the JS thread as one stretch, so keys and timers get in (#485).
         await yieldNow();

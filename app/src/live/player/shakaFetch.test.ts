@@ -22,7 +22,7 @@ import {
   SEGMENT_REQUEST,
   httpOrigin,
   makeShakaFetch,
-  playlistWithinLimits,
+  checkedLines,
 } from "./shakaFetch";
 
 /** The playlist Shaka is loading; requests may only go to its origin. */
@@ -160,6 +160,9 @@ function harness(
     bodyReads: () => bodyReads,
   };
 }
+
+const playlistWithinLimits = (data: ArrayBuffer): boolean =>
+  checkedLines(data) !== null;
 
 describe("httpOrigin", () => {
   it("reads the origin of an absolute http(s) url, lower-cased", () => {
@@ -880,8 +883,10 @@ describe("short segment names (#485)", () => {
 
   it("hands Shaka short names and fetches what the server wrote", async () => {
     const { plugin, fetched, text } = await load(playlist);
-    expect(text).toBe(playlist.replace(`hls1/main/0.ts${query}`, "sbseg-0.ts"));
-    const short = "https://a.example:8096/videos/1/sbseg-0.ts";
+    expect(text).toBe(
+      playlist.replace(`hls1/main/0.ts${query}`, "sbseg-0-0.ts"),
+    );
+    const short = "https://a.example:8096/videos/1/sbseg-0-0.ts";
     const answer = await plugin(short, { uris: [short] }, SEGMENT_REQUEST)
       .promise;
     expect(answer.uri).toBe(short);
@@ -890,7 +895,7 @@ describe("short segment names (#485)", () => {
     );
   });
 
-  it("numbers on across loads, reads CRLF, and leaves other addresses", async () => {
+  it("keeps its names across loads, reads CRLF, and leaves other addresses", async () => {
     const { plugin, fetched, text } = await load(
       playlist.replace(/\n/g, "\r\n"),
     );
@@ -899,10 +904,10 @@ describe("short segment names (#485)", () => {
     const again = await plugin(MEDIA, { uris: [MEDIA] }, MANIFEST_REQUEST)
       .promise;
     expect(new TextDecoder().decode(new Uint8Array(again.data))).toContain(
-      "sbseg-1.ts",
+      "sbseg-0-0.ts",
     );
     // A file of the same name in another folder is the server's own.
-    const other = "https://a.example:8096/elsewhere/sbseg-0.ts";
+    const other = "https://a.example:8096/elsewhere/sbseg-0-0.ts";
     await plugin(other, { uris: [other] }, SEGMENT_REQUEST).promise;
     expect(fetched[fetched.length - 1]).toBe(other);
   });
@@ -910,7 +915,7 @@ describe("short segment names (#485)", () => {
   it("refuses a segment whose full address is too long", async () => {
     const long = `#EXTM3U\n#EXTINF:3,\n0.ts?${"x".repeat(MAX_REQUEST_URI)}\n#EXT-X-ENDLIST`;
     const { plugin, fetched } = await load(long);
-    const short = "https://a.example:8096/videos/1/sbseg-0.ts";
+    const short = "https://a.example:8096/videos/1/sbseg-0-0.ts";
     await expect(
       plugin(short, { uris: [short] }, SEGMENT_REQUEST).promise,
     ).rejects.toThrow("refused");
