@@ -2,6 +2,7 @@
 
 import React from "react";
 import { act } from "react-test-renderer";
+import { OpeningCovers } from "../stan/openingGate";
 import { buttons, drawn, mount, preferred, press } from "./testing";
 import { WelcomeScreen } from "./WelcomeScreen";
 
@@ -40,6 +41,19 @@ describe("the welcome step", () => {
       <WelcomeScreen onGetStarted={() => undefined} hourOfDay={() => hour} />,
     );
     expect(drawn(tree)).toContain(line);
+    act(() => tree.unmount());
+  });
+
+  it("Stan waits under the opening, and greets as it hands over", () => {
+    const at = (covered: boolean) => (
+      <OpeningCovers.Provider value={covered}>
+        <WelcomeScreen onGetStarted={() => undefined} hourOfDay={() => 5} />
+      </OpeningCovers.Provider>
+    );
+    const tree = mount(at(true));
+    expect(drawn(tree)).not.toContain("MORNING! LET'S TUNE IN");
+    act(() => tree.update(at(false)));
+    expect(drawn(tree)).toContain("MORNING! LET'S TUNE IN");
     act(() => tree.unmount());
   });
 });

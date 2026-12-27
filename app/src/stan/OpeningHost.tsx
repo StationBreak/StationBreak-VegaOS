@@ -4,7 +4,7 @@ import React, { useCallback, useLayoutEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import { StanOpening } from "./StanOpening";
-import { openingSawKey, setOpeningCover } from "./openingGate";
+import { OpeningCovers, openingSawKey, setOpeningCover } from "./openingGate";
 
 // Stan's opening over the app's first screen (the Fire app's `AppNavGraph`, `OpeningCover`): the app starts and routes underneath, and the opening is
 // drawn over it until it has somewhere to go and the name is in, then dissolves away. It plays once per start of the app: a lost session that brings
@@ -66,7 +66,9 @@ export function OpeningHost({
         aria-hidden={covering}
         importantForAccessibility={covering ? "no-hide-descendants" : "auto"}
       >
-        {children(onLaunch)}
+        <OpeningCovers.Provider value={covering}>
+          {children(onLaunch)}
+        </OpeningCovers.Provider>
       </View>
       {phase !== "gone" && (
         <StanOpening

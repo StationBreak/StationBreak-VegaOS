@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import React, { useState } from "react";
+import React, { useContext, useState } from "react";
 import { StyleSheet } from "react-native";
 import type { GuideColors } from "../layout/guideTheme";
 import { Text } from "../layout/Text";
 import { useSetupType } from "../layout/useSetupType";
 import { useThemedStyles } from "../layout/useThemedStyles";
+import { OpeningCovers } from "../stan/openingGate";
 import { welcomeCueFor } from "../stan/stanCues";
 import {
   BodyText,
@@ -16,7 +17,8 @@ import {
 import { WELCOME_TEXT } from "./setupText";
 
 // The welcome screen (the Fire app's `WelcomeDestination`): what StationBreak needs from the viewer and one button, "Get started", which
-// has the focus. Launch opens it when nothing is stored, with nothing beneath it, so Back leaves the app. Stan greets by the hour.
+// has the focus. Launch opens it when nothing is stored, with nothing beneath it, so Back leaves the app. Stan greets by the hour, once the
+// opening has handed over.
 
 export const WelcomeScreen = ({
   onGetStarted,
@@ -29,8 +31,9 @@ export const WelcomeScreen = ({
   const styles = useThemedStyles(stylesFor);
   const type = useSetupType();
   const [cue] = useState(() => welcomeCueFor(hourOfDay()));
+  const covered = useContext(OpeningCovers);
   return (
-    <SetupScaffold cue={cue}>
+    <SetupScaffold cue={covered ? null : cue}>
       <StepHeadline headline={WELCOME_TEXT.title} step={null} />
       <Text style={[styles.tagline, type.tagline]}>{WELCOME_TEXT.tagline}</Text>
       <BodyText muted>{WELCOME_TEXT.body}</BodyText>
