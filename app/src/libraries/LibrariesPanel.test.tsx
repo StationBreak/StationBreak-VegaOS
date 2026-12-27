@@ -406,6 +406,7 @@ describe("Settings, Libraries", () => {
   it("Select on a ticked row says Removing… until it is stored; presses meanwhile make one more change", async () => {
     const { element, changes } = setup({ stored: new Set([A, B]) });
     const tree = await mount(element);
+    key("select", 1); // the press that opened the panel comes up
     key("select");
     expect(rows(tree)[0].props["aria-label"]).toBe("Films, Removing…");
     key("down");
@@ -421,6 +422,7 @@ describe("Settings, Libraries", () => {
   it("refuses to untick the last library, says so, and changes nothing", async () => {
     const { element, changes } = setup();
     const tree = await mount(element);
+    key("select", 1);
     key("select");
     expect(texts(tree)).toContain("Keep at least one library.");
     expect(rows(tree)[0].props["aria-checked"]).toBe(true);
@@ -474,6 +476,19 @@ describe("Settings, Libraries", () => {
       true,
       true,
     ]);
+    act(() => tree.unmount());
+  });
+
+  it("a held OK ticks once, and the press that opened the panel ticks nothing", async () => {
+    const { element, changes } = setup();
+    const tree = await mount(element);
+    key("select");
+    expect(changes).toHaveLength(0);
+    key("select", 1);
+    key("down");
+    key("select");
+    key("select");
+    expect(changes).toHaveLength(1);
     act(() => tree.unmount());
   });
 
