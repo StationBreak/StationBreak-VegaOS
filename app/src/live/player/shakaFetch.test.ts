@@ -890,6 +890,33 @@ describe("short segment names (#485)", () => {
     );
   });
 
+  it("numbers on across loads, reads CRLF, and leaves other addresses", async () => {
+    const { plugin, fetched, text } = await load(
+      playlist.replace(/\n/g, "\r\n"),
+    );
+    expect(text).toContain("\n/absolute/1.ts\n");
+    expect(text).toContain("\n../up/2.ts\n");
+    const again = await plugin(MEDIA, { uris: [MEDIA] }, MANIFEST_REQUEST)
+      .promise;
+    expect(new TextDecoder().decode(new Uint8Array(again.data))).toContain(
+      "sbseg-1.ts",
+    );
+    // A file of the same name in another folder is the server's own.
+    const other = "https://a.example:8096/elsewhere/sbseg-0.ts";
+    await plugin(other, { uris: [other] }, SEGMENT_REQUEST).promise;
+    expect(fetched[fetched.length - 1]).toBe(other);
+  });
+
+  it("refuses a segment whose full address is too long", async () => {
+    const long = `#EXTM3U\n#EXTINF:3,\n0.ts?${"x".repeat(MAX_REQUEST_URI)}\n#EXT-X-ENDLIST`;
+    const { plugin, fetched } = await load(long);
+    const short = "https://a.example:8096/videos/1/sbseg-0.ts";
+    await expect(
+      plugin(short, { uris: [short] }, SEGMENT_REQUEST).promise,
+    ).rejects.toThrow("refused");
+    expect(fetched).toHaveLength(1);
+  });
+
   it("leaves a master playlist's variant alone", async () => {
     const master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nmain.m3u8?a=1\n";
     expect((await load(master)).text).toBe(master);

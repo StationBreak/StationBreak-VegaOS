@@ -230,8 +230,8 @@ const PLAIN_PATH = /^(?![/.])(?!.*\/\.)[\w\-./]+$/;
 const EXTENSION = /\.[A-Za-z0-9]{1,5}$/;
 
 /**
- * A media playlist with each plain relative segment address swapped for a short name, keeping its extension, and the
- * full address recorded in `names`. Jellyfin repeats a query of about 500 characters on every segment, so a long film's
+ * A media playlist with each plain relative segment address swapped for a short name, keeping its extension; `names`
+ * maps the address Shaka will ask for to the full one. Jellyfin repeats a query of about 500 characters on every segment, so a long film's
  * playlist is megabytes that Shaka decodes, splits and parses on the JS thread (seconds on the stick, #485). Null when
  * there is nothing to shorten.
  */
@@ -257,7 +257,7 @@ function shortenSegments(
       if (isSegment && PLAIN_PATH.test(relative) && !line.includes("#")) {
         const extension = EXTENSION.exec(relative)?.[0] ?? "";
         const name = `${SHORT_SEGMENT}${names.size}${extension}`;
-        names.set(name, folder + line);
+        names.set(folder + name, folder + line);
         short[i] = name;
         changed = true;
       }
@@ -376,7 +376,8 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
       nothingToDrop,
     );
 
-  // Short segment names back to the addresses the server wrote (see shortenSegments).
+  // Short segment addresses back to the ones the server wrote (see shortenSegments). Each tune makes its own plugin,
+  // so this goes with the tune.
   const names = new Map<string, string>();
 
   return (uri, request, requestType) => {
@@ -408,7 +409,7 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
     // What is fetched. Shaka keeps hearing the address it asked for.
     let target = uri;
     if (requestType === SEGMENT_REQUEST) {
-      target = names.get(uri.slice(uri.lastIndexOf("/") + 1)) ?? uri;
+      target = names.get(uri) ?? uri;
       if (target.length > MAX_REQUEST_URI) return refuse();
     }
 
