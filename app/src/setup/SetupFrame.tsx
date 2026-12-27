@@ -255,6 +255,8 @@ export const SetupField = (props: {
   readonly secure?: boolean;
   readonly preferred?: boolean;
   readonly keyboardType?: "url" | "default";
+  /** The keyboard's action key where it is not the kind's own: the password signs in, shown or hidden (Fire). */
+  readonly returnKey?: "done";
   readonly editable?: boolean;
   readonly inputRef?: React.Ref<TextInput>;
   readonly testID?: string;
@@ -280,7 +282,7 @@ export const SetupField = (props: {
       secureTextEntry={props.secure === true}
       keyboardType={props.keyboardType ?? "default"}
       returnKeyType={
-        props.keyboardType === "url" ? "go" : props.secure ? "done" : "next"
+        props.returnKey ?? (props.keyboardType === "url" ? "go" : "next")
       }
       autoCapitalize="none"
       autoCorrect={false}

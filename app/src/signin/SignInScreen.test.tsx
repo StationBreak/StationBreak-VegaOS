@@ -103,6 +103,8 @@ describe("the sign-in step", () => {
         .map((n) => n.props.returnKeyType)[0];
     expect(keyOf("signin-username")).toBe("next");
     expect(keyOf("signin-password")).toBe("done");
+    press(tree, "Show");
+    expect(keyOf("signin-password")).toBe("done");
     act(() => tree.unmount());
   });
 
