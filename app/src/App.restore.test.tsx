@@ -22,6 +22,7 @@ import { FIT_CASES, flatStyle, marginsAt, TEST_WINDOW } from "./layout/testing";
 import { SessionHolder } from "./session/sessionHolder";
 import { LOAD_WATCHDOG_MS, REFRESH_DELAY_MS } from "./App";
 import * as removedLibraries from "./data/removedLibraries";
+import { STAY_CHECK_MS, STAY_CURRENT_MS } from "./data/stayCurrent";
 import { deviceRepairs } from "./lineup/deviceLineups";
 import { MAX_LOAD_MS } from "./data/serverSource";
 import { RESTORE_DEADLINE_MS } from "./session/sessionService";
@@ -407,14 +408,19 @@ jest.mock("./debugTrace", () => ({ trace: jest.fn(), traceError: jest.fn() }));
 // Stan's opening is drawn over the launch screen in the app. These tests are about the screens under it, so it is stood in for (the app is handed to
 // the screens at once) except in its own tests below (`mockOpening.real`).
 const mockOpening = { real: false };
+const mockAppListeners = new Set<(state: string) => void>();
+const mockAppState = {
+  getCurrentState: () => "active",
+  addAppStateListener: (type: string, listener: (state: string) => void) => {
+    if (type === "change") mockAppListeners.add(listener);
+    return { remove: () => void mockAppListeners.delete(listener) };
+  },
+  getComponentInstance: () => ({}),
+};
 jest.mock("@amazon-devices/react-native-kepler", () => ({
   useTVEventHandler: () => undefined,
   // Vega's app-state manager (the fully drawn marker listens to it).
-  useKeplerAppStateManager: () => ({
-    getCurrentState: () => "active",
-    addAppStateListener: () => ({ remove: () => undefined }),
-    getComponentInstance: () => ({}),
-  }),
+  useKeplerAppStateManager: () => mockAppState,
 }));
 jest.mock("./stan/OpeningHost", () => {
   const actual = jest.requireActual("./stan/OpeningHost");
@@ -3107,6 +3113,67 @@ describe("App launch", () => {
       await act(async () => land(edited));
       expect(mockLive.props?.run).toBe(edited);
       expect(mockLive.mounts).toBe(1);
+      act(() => tree.unmount());
+    });
+
+    const comeBack = async () => {
+      await act(async () => {
+        for (const listener of [...mockAppListeners]) listener("active");
+      });
+    };
+
+    it("fetches again on a return to the app, or while open, once the library is 6 hours old", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await behind();
+      await act(async () => {
+        mockLoads[0].settle({ kind: "ok", value: FRESH_RUN });
+      });
+      await comeBack();
+      expect(mockLoads).toHaveLength(1);
+      await act(async () => {
+        jest.advanceTimersByTime(STAY_CURRENT_MS - STAY_CHECK_MS);
+      });
+      expect(mockLoads).toHaveLength(1);
+      await act(async () => {
+        jest.advanceTimersByTime(2 * STAY_CHECK_MS);
+      });
+      expect(mockLoads).toHaveLength(2);
+      expect(mockLoads[1].background).toBe(true);
+      const later = { ...FRESH_RUN, nowMs: 3n };
+      await act(async () => {
+        mockLoads[1].settle({ kind: "ok", value: later });
+      });
+      expect(mockLive.props?.run).toBe(later);
+      expect(mockLive.mounts).toBe(1);
+      await act(async () => {
+        jest.setSystemTime(Date.now() + STAY_CURRENT_MS);
+      });
+      await comeBack();
+      expect(mockLoads).toHaveLength(3);
+      act(() => tree.unmount());
+    });
+
+    it("a lineup just read from the server, with nothing stored, is fetched again only once it is old", async () => {
+      held();
+      mockStored.answer = null;
+      const tree = await mount(<App />);
+      await settle();
+      await startLoads();
+      await act(async () => {
+        mockLoads[0].settle({ kind: "ok", value: FRESH_RUN });
+      });
+      await behind();
+      await comeBack();
+      expect(mockLoads).toHaveLength(1);
+      await act(async () => {
+        jest.setSystemTime(Date.now() + STAY_CURRENT_MS);
+      });
+      await comeBack();
+      expect(mockLoads).toHaveLength(2);
+      expect(mockLoads[1].background).toBe(true);
       act(() => tree.unmount());
     });
 
