@@ -1456,7 +1456,7 @@ export function LiveScreen(props: LiveScreenProps) {
             (tuning || deadBlock !== null
               ? Math.max(0, vnow() - shown.blockStartMs)
               : null));
-      const meta =
+      const metaOf = (joined: number | null) =>
         timeLine && shown?.kind === "program"
           ? bannerMeta(
               shown.blockStartMs,
@@ -1464,9 +1464,10 @@ export function LiveScreen(props: LiveScreenProps) {
               vnow(),
               fireSlot,
               showsProgress(label),
-              joinedMs,
+              joined,
             )
           : null;
+      const meta = metaOf(joinedMs);
       const channelOf = rawDaysRef.current.find(
         (d) => d.channel.id.value === air.channelId,
       )?.channel;
@@ -1476,6 +1477,7 @@ export function LiveScreen(props: LiveScreenProps) {
         title,
         episode,
         meta,
+        ...(joinedMs === null ? {} : { rowMeta: metaOf(null) ?? undefined }),
         markKey: channelOf === undefined ? null : markKeyOfChannel(channelOf),
         startMs: shown?.kind === "program" ? shown.blockStartMs : null,
         endMs: shown?.kind === "program" ? shown.blockEndMs : null,

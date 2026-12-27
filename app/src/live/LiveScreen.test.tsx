@@ -6188,6 +6188,13 @@ describe("LiveScreen", () => {
       await wait(SLATE_HOLD_MS);
       await act(async () => pending[1].answer(TARGET));
       expect(shown()).toMatch(/\d+ min in · \d+ min left/);
+      // With the Select banner's buttons up there is no "min in" (Fire `CableBanner`).
+      act(() => controller().deps.onPlaying());
+      await wait(BANNER_MS);
+      press("select");
+      expect(shown()).toContain("Channel actions");
+      expect(shown()).not.toContain("min in");
+      expect(shown()).toContain("min left");
     });
 
     it("the banner key on a stand-in brings the piece's label back", async () => {
