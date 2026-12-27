@@ -137,11 +137,16 @@ afterEach(() => {
 });
 
 /** One remote event: every listener in turn (in the order the platform happens to use), the app re-rendered between them. */
-function remote(eventType: string, action = 0): void {
+function event(eventType: string, action: number): void {
   const all = [...listeners];
   const turn = mockOrder === "first-registered" ? all : all.reverse();
   for (const l of turn)
     act(() => l.current({ eventType, eventKeyAction: action }));
+}
+/** A key pressed and let go (an OK with no release is a held OK); with `action` 1, the release alone. */
+function remote(eventType: string, action = 0): void {
+  event(eventType, action);
+  if (action === 0) event(eventType, 1);
 }
 /** The platform's Back: the last handler registered is asked first, and the first that says it took the key ends it (RN's BackHandler). */
 function platformBack(): void {

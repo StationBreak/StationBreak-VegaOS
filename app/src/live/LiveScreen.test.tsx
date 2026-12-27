@@ -1954,6 +1954,23 @@ describe("LiveScreen", () => {
           act(() => mockKeyHandler?.({ eventType, eventKeyAction: 1 }));
         };
 
+        it("a held OK reaches the sheet once, and again after its release (Fire `remoteKeyToAct`)", async () => {
+          await withPad(undefined as unknown as PinPadHost);
+          const key = (eventType: string, eventKeyAction: number) =>
+            act(() => mockKeyHandler?.({ eventType, eventKeyAction }));
+          key("select", 0);
+          key("select", 0);
+          key("select", 0);
+          expect(mockSheetKeys).toEqual(["select"]);
+          key("select", 1);
+          key("select", 0);
+          expect(mockSheetKeys).toEqual(["select", "select"]);
+          // Up and Down do repeat.
+          key("down", 0);
+          key("down", 0);
+          expect(mockSheetKeys.slice(2)).toEqual(["down", "down"]);
+        });
+
         it("takes the remote's keys instead of the sheet: the digits reach the pad, and the pad asks the lock after four", async () => {
           const pinPad = host();
           await withPad(pinPad);
@@ -9050,6 +9067,7 @@ describe("LiveScreen", () => {
         // A press in the turn the sheet opened in (the opening press, delivered to another listener of the same event) is not its own.
         act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 0 }));
         expect(mockSheetKeys).toEqual([]);
+        act(() => mockKeyHandler?.({ eventType: "select", eventKeyAction: 1 }));
         act(() => {
           jest.advanceTimersByTime(1);
         });
