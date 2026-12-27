@@ -149,6 +149,7 @@ import {
   afterBlock,
   dayOfChannel,
   firstChannel,
+  flipEntries,
   flipOrder,
   msUntilBlockEnd,
   onAirAt,
@@ -2349,7 +2350,12 @@ export function LiveScreen(props: LiveScreenProps) {
     const openFrom = (saved: SavedChannel | null, readOk: boolean) => {
       if (!mountedRef.current) return;
       const held = latest.current.days;
-      const number = openChannelFor(held, saved);
+      // Family Mode hiding the saved channel: the first allowed one in number order, no neighbour (Fire `choose`, #789).
+      const hidden =
+        saved !== null &&
+        kidsLockActive(kidsLockRef.current) &&
+        !flipEntries(held).some((e) => e.id === saved.id);
+      const number = hidden ? firstChannel(held) : openChannelFor(held, saved);
       // Debug builds only: how the screen opened (the app's own number).
       trace(
         "lastchannel:open",

@@ -1141,6 +1141,20 @@ describe("LiveScreen", () => {
       return r;
     };
 
+    it("with the saved channel hidden by the lock, opens the first allowed channel, not its neighbour (Fire #789)", async () => {
+      const { source, pending } = fakePlayback();
+      const lastChannel = {
+        read: () =>
+          Promise.resolve({ id: KDAYS[2].channel.id.value, number: 50 }),
+        write: () => Promise.resolve(true),
+      } as never;
+      mount(source, { run: KRUN, kidsLock: teen, lastChannel });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(pending.map((p) => p.id)).toEqual(["i41"]);
+    });
+
     it("an Adult channel stored at 40 under a Teen cap is not tuned or described", async () => {
       const { pending } = await open(teen);
       press("4");
