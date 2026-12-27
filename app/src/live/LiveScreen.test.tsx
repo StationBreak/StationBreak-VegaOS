@@ -1999,6 +1999,18 @@ describe("LiveScreen", () => {
           expect(mockSheetKeys).toEqual([]);
         });
 
+        it("a held digit is typed once, and again after its release (Fire `KidsPin`)", async () => {
+          const pinPad = host();
+          await withPad(pinPad);
+          const down = () =>
+            act(() => mockKeyHandler?.({ eventType: "1", eventKeyAction: 0 }));
+          for (let i = 0; i < 6; i++) down();
+          expect(pinPad.submit).not.toHaveBeenCalled();
+          act(() => mockKeyHandler?.({ eventType: "1", eventKeyAction: 1 }));
+          for (const d of "111") raw(d);
+          expect(pinPad.submit).toHaveBeenCalledTimes(1);
+        });
+
         it("covers the sheet (its keys and Back are the pad's), and Back cancels the pad", async () => {
           const pinPad = host();
           await withPad(pinPad);
