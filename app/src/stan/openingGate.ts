@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { createContext } from "react";
 import { BackHandler } from "react-native";
 
 // What keeps the screens under Stan's opening from hearing the keys it takes (Fire's `GraphCoverHost` consumes them). Vega's key events and Back
 // presses go to every listener, so the screens listen through `useTVEventHandler(unlessOpening(...))` and `addBackListener` here, which say nothing while the opening is
 // shown, and for the rest of a key's press that the opening took (its release, and a held key's repeats, are not the screen's either).
+
+/** Whether the opening is drawn over the screen: Welcome's Stan waits it out, to greet as it hands over (Fire `covered`). */
+export const OpeningCovers = createContext(false);
 
 let covering = false;
 let held = false;
