@@ -82,6 +82,11 @@ export interface LibrariesScreenProps {
   readonly onBack: () => void;
   /** "Step 3 of 3" above the headline: only in a flow started at Welcome. */
   readonly showStep: boolean;
+  /**
+   * The list as the viewer left it, held by the caller across Back and Continue (Fire keeps its ViewModel there): written
+   * once the list shows, and opened on in place of a new listing.
+   */
+  readonly kept?: { current: PickerState | null };
 }
 
 export const LibrariesScreen = ({
@@ -92,12 +97,19 @@ export const LibrariesScreen = ({
   onSessionLost,
   onBack,
   showStep,
+  kept,
 }: LibrariesScreenProps) => {
   const layout = useSetupLayout();
-  const [state, dispatch] = useReducer(pickerReduce, PICKER_START);
+  const [restored] = useState(() => kept?.current ?? null);
+  const [state, dispatch] = useReducer(pickerReduce, restored ?? PICKER_START);
   const mounted = useRef(true);
   const stateRef = useRef<PickerState>(state);
   stateRef.current = state;
+  useEffect(() => {
+    if (kept && (state.phase === "Choosing" || state.phase === "SaveFailed")) {
+      kept.current = state;
+    }
+  }, [kept, state]);
   // Bumped by Retry: each listing is one attempt, and a late answer from an older one is dropped.
   const [attempt, setAttempt] = useState(0);
 
@@ -109,6 +121,7 @@ export const LibrariesScreen = ({
   }, []);
 
   useEffect(() => {
+    if (restored !== null && attempt === 0) return undefined;
     let current = true;
     list().then(
       async (result) => {
@@ -185,7 +198,7 @@ export const LibrariesScreen = ({
   // A failed save gives Continue the focus, and it keeps it through the next try: a new key takes it once.
   const failed = useRef(false);
   failed.current ||= phase === "SaveFailed";
-  const arrived = useJustArrived(phase === "Choosing");
+  const arrived = useJustArrived(phase === "Choosing", restored !== null);
   return (
     <SetupScaffold cue={librariesCue(phase, arrived)} topOffset={0.08}>
       <StepHeadline

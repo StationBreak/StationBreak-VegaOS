@@ -15,6 +15,7 @@ import type {
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import { LibrariesScreen, LIBRARIES_TEXT } from "./LibrariesScreen";
 import { COLLECTIONS_TEXT } from "./CollectionsRow";
+import type { PickerState } from "./libraryPicker";
 import { COLLECTIONS_DEFAULT, type CollectionsStart } from "./collectionsSetup";
 import {
   FIT_CASES,
@@ -63,6 +64,7 @@ function mount(props: {
   onSessionLost?: (error: MediaServerError) => void;
   onBack?: () => void;
   showStep?: boolean;
+  kept?: { current: PickerState | null };
 }) {
   let tree!: ReactTestRenderer;
   act(() => {
@@ -77,6 +79,7 @@ function mount(props: {
         onSessionLost={props.onSessionLost ?? (() => undefined)}
         onBack={props.onBack ?? (() => undefined)}
         showStep={props.showStep ?? false}
+        kept={props.kept}
       />,
     );
   });
@@ -101,6 +104,37 @@ const press = async (tree: ReactTestRenderer, label: string) => {
 };
 
 describe("the library picker screen", () => {
+  it("opens on the list as it was left, with no new listing and no second cheer (Fire keeps its ViewModel)", async () => {
+    const list = jest.fn(() => Promise.resolve(ok(LIBS)));
+    const kept = { current: null };
+    const first = mount({ list, kept });
+    await settled();
+    await act(async () => {
+      (rows(first)[0].props.onPress as () => void)();
+    });
+    const collections = (tree: ReactTestRenderer) =>
+      tree.root.find(
+        (n) =>
+          n.props.role === "switch" &&
+          n.props["aria-label"] === COLLECTIONS_TEXT.label,
+      );
+    await act(async () => {
+      (collections(first).props.onPress as () => void)();
+    });
+    act(() => mounted.pop()!.unmount());
+
+    const again = mount({ list, kept });
+    await settled();
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(collections(again).props["aria-checked"]).toBe(false);
+    expect(rows(again).map((r) => r.props["aria-checked"])).toEqual([
+      false,
+      false,
+      true,
+    ]);
+    expect(text(again)).not.toContain("YOU'RE IN!");
+  });
+
   it("says Loading until the server answers, with Fire's headline and subtitle", async () => {
     let answer: (r: ServerResult<readonly Library[]>) => void = () => undefined;
     const tree = mount({
