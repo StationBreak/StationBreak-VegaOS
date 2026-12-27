@@ -279,7 +279,9 @@ export const SetupField = (props: {
       editable={props.editable !== false}
       secureTextEntry={props.secure === true}
       keyboardType={props.keyboardType ?? "default"}
-      returnKeyType={props.keyboardType === "url" ? "go" : "next"}
+      returnKeyType={
+        props.keyboardType === "url" ? "go" : props.secure ? "done" : "next"
+      }
       autoCapitalize="none"
       autoCorrect={false}
       autoComplete="off"
