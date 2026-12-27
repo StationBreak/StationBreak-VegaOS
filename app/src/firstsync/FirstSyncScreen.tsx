@@ -69,7 +69,9 @@ export const FirstSyncScreen = ({
   const reported = phaseOf(progress);
   // Nothing has come for a while: the line says it is waiting. Any progress takes it back.
   const [waited, setWaited] = useState(false);
-  const starting = !cheering && reported.kind === "Starting";
+  const failed = cheering ? undefined : failure;
+  // A failure ends the wait, so a Retry starts afresh (Fire `onRetry`): an empty bar and the 15 seconds again.
+  const starting = !cheering && !failed && reported.kind === "Starting";
   useEffect(() => {
     if (!starting) {
       setWaited(false);
@@ -86,7 +88,9 @@ export const FirstSyncScreen = ({
 
   // The bar never goes back: the server says each library's total as that library starts, so the total can grow between libraries.
   const highWater = useRef(0);
-  highWater.current = Math.max(highWater.current, fractionOf(phase));
+  highWater.current = failed
+    ? 0
+    : Math.max(highWater.current, fractionOf(phase));
   const fraction = phase.kind === "Building" ? null : highWater.current;
 
   const finished = useRef(false);
@@ -121,7 +125,6 @@ export const FirstSyncScreen = ({
     }),
   );
 
-  const failed = cheering ? undefined : failure;
   // Fire holds Back while the first sync runs (its #1083): a stray press does not leave the app. Fire lets go while the channels
   // build, having saved the library by then; this app saves it only after, so it holds until the cheer or a failure.
   const holdsBack = !cheering && !failed;
