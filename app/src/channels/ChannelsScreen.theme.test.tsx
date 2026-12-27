@@ -301,6 +301,12 @@ describe("the Channels screen takes each colour from its role in the palette", (
       .findAll((n) => (n.type as unknown) === "Text")
       .map((n) => [n.props.children].flat(Infinity).join(""));
     expect(words.some((w) => /^ON THE AIR \u00b7 \d+$/.test(w))).toBe(true);
+    // A screen reader hears the group flag in Fire's words.
+    expect(
+      tree.root.findAll((n) =>
+        /^On the air, \d+ channels$/.test(n.props.accessibilityLabel ?? ""),
+      ),
+    ).not.toHaveLength(0);
     expect(
       words.some((w) =>
         /^(TOTS|KIDS|TEENS|ADULTS) \u00b7 \d+(-\d+|\+)$/.test(w),
