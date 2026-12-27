@@ -37,6 +37,8 @@ import {
 const SIGN_OUT_NOT_TOLD =
   "Signed out on this TV, but the server couldn't be told. Remove this TV in the server's dashboard.";
 
+const ANSWERS = { stay: "Stay signed in", signOut: "Sign out" } as const;
+
 const KEYS: Readonly<Record<string, QuestionKey>> = {
   up: "up",
   down: "down",
@@ -120,6 +122,10 @@ export function SignOutQuestion({
       return;
     }
     const result = pressQuestion(state.current, key, clock.current());
+    // Fire's answers are real focused buttons, so each move is read; ours are drawn, so it is said.
+    if (result.state.focus !== state.current.focus) {
+      AccessibilityInfo.announceForAccessibility(ANSWERS[result.state.focus]);
+    }
     state.current = result.state;
     setFocus(result.state.focus);
     // The note goes with the next key, whichever it is.
@@ -207,14 +213,14 @@ export function SignOutQuestion({
             aria-selected={focus === "stay"}
             style={[styles.answer, focus === "stay" && styles.focused]}
           >
-            Stay signed in
+            {ANSWERS.stay}
           </Text>
           <Text
             role="button"
             aria-selected={focus === "signOut"}
             style={[styles.answer, focus === "signOut" && styles.focused]}
           >
-            Sign out
+            {ANSWERS.signOut}
           </Text>
         </View>
       )}

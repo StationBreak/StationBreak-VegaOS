@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React from "react";
-import { Dimensions, StyleSheet, Text } from "react-native";
+import { AccessibilityInfo, Dimensions, StyleSheet, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { markInitialsOf } from "../marks/markInitials";
+import { TrackPickerSheet } from "./TrackPickerSheet";
 import { TuneBanner, type TuneBannerData } from "./TuneBanner";
 
 const card: TuneBannerData = {
@@ -82,4 +83,68 @@ it("gives every line of the banner Fire's line height, the size of its type", ()
   expect(lines.length).toBeGreaterThan(3);
   for (const style of lines) expect(style.lineHeight).toBe(style.fontSize);
   act(() => r!.unmount());
+});
+
+describe("what a screen reader hears as focus moves (Fire's buttons and rows take real focus)", () => {
+  const announce = () => {
+    const said = jest
+      .spyOn(AccessibilityInfo, "announceForAccessibility")
+      .mockImplementation(() => undefined);
+    said.mockClear();
+    return said;
+  };
+  afterEach(() => jest.restoreAllMocks());
+
+  it("says the banner's button it lands on", () => {
+    const said = announce();
+    const banner = (focused: "live" | "last") => (
+      <TuneBanner
+        banner={card}
+        nowMs={0}
+        row={{
+          buttons: [
+            { key: "live", focused: focused === "live" },
+            { key: "last", focused: focused === "last" },
+          ],
+          chips: [],
+          transcoding: false,
+          picker: null,
+        }}
+      />
+    );
+    let r: ReactTestRenderer | undefined;
+    act(() => {
+      r = create(banner("live"));
+    });
+    act(() => r!.update(banner("last")));
+    expect(said.mock.calls).toEqual([["Live"], ["Last"]]);
+    act(() => r!.unmount());
+  });
+
+  it("says the picker's row it lands on", () => {
+    const said = announce();
+    const sheet = (focus: number) => (
+      <TrackPickerSheet
+        s={(px) => px}
+        left={0}
+        bottom={0}
+        picker={{
+          kind: "audio",
+          heading: false,
+          focus,
+          rows: [
+            { label: "English", current: true, pause: false },
+            { label: "French", current: false, pause: false },
+          ],
+        }}
+      />
+    );
+    let r: ReactTestRenderer | undefined;
+    act(() => {
+      r = create(sheet(0));
+    });
+    act(() => r!.update(sheet(1)));
+    expect(said.mock.calls).toEqual([["English, playing now"], ["French"]]);
+    act(() => r!.unmount());
+  });
 });

@@ -193,11 +193,12 @@ describe("SignOutQuestion", () => {
     const said =
       "Sign out? You'll need to sign in again on this TV. Stay signed in";
     expect(announce.mock.calls).toEqual([[said]]);
+    // Each move says the answer it lands on, as Fire's focused button does.
     press("down");
-    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce.mock.calls).toEqual([[said], ["Sign out"]]);
     clock.t = YES_ARM_MS + 1;
     press("select");
-    expect(announce.mock.calls).toEqual([[said], [said]]);
+    expect(announce.mock.calls).toEqual([[said], ["Sign out"], [said]]);
     // Only the hint row is a group (one spoken line, as Fire's is); the panel is not, so the answers keep their roles.
     expect(
       tree.root.findAll(
