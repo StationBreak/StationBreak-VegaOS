@@ -155,8 +155,15 @@ describe("the now line", () => {
   it("stands at the time of now and moves with it", () => {
     const tree = mount();
     const before = nowLeft(tree);
+    act(() => tree.update(guide(NOW + 15 * MIN)));
+    expect(nowLeft(tree) - before).toBeCloseTo(gridWidth(tree) / 6);
+  });
+
+  it("starts the window at the next half hour once now reaches it (Fire `tick`)", () => {
+    const tree = mount();
+    const before = nowLeft(tree);
     act(() => tree.update(guide(NOW + 30 * MIN)));
-    expect(nowLeft(tree) - before).toBeCloseTo(gridWidth(tree) / 3);
+    expect(nowLeft(tree)).toBeCloseTo(before);
   });
 
   it("goes with the page: not drawn once now is left of the window", () => {
