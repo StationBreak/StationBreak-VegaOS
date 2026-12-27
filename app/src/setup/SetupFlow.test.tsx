@@ -45,9 +45,11 @@ function flow(
   const probe = jest.fn(o.probe ?? (() => Promise.resolve(FOUND)));
   const onSignIn = jest.fn(() => Promise.resolve({ ok: true } as const));
   const onFirstRun = jest.fn();
+  const remember = jest.fn();
   const tree = mount(
     <SetupFlow
       probe={probe}
+      remember={remember}
       onFirstRun={onFirstRun}
       onSignIn={onSignIn}
       onLeave={() => undefined}
@@ -61,7 +63,7 @@ function flow(
       notice={o.notice}
     />,
   );
-  return { tree, probe, onSignIn, onFirstRun };
+  return { tree, probe, onSignIn, onFirstRun, remember };
 }
 
 /** Lets the launch check's answer arrive. */
@@ -127,13 +129,14 @@ describe("the setup flow", () => {
 
   it("Back from sign-in is the server step, with the address kept (Edit address)", async () => {
     const back = captureBack();
-    const { tree } = flow();
+    const { tree, remember } = flow();
     press(tree, "Get started");
     typeInto(tree, "Server address", "media.example");
     await act(async () => {
       press(tree, "Test");
     });
     press(tree, "Continue");
+    expect(remember).toHaveBeenCalledWith("media.example");
     expect(back.pressBack()).toBe(true);
     expect(drawn(tree)).toContain("Connect to your Jellyfin server");
     expect(drawn(tree)).toContain("Step 1 of 3");
@@ -246,6 +249,7 @@ describe("the setup flow", () => {
       const element = () => (
         <SetupFlow
           probe={(typed: string) => probe(typed)}
+          remember={() => undefined}
           onSignIn={() => Promise.resolve({ ok: true })}
           onLeave={() => undefined}
           availability={() => BOTH}

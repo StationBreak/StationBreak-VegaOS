@@ -30,7 +30,9 @@ export interface SetupFlowProps extends Pick<
 > {
   /** The credential-free Test (`SessionService.probe`). */
   readonly probe: (typed: string) => Promise<ProbeOutcome>;
-  /** The last signed-in server's address, or null when none is stored (then Welcome comes first). */
+  /** The server step's Continue: keeps the server for the next launch (`SessionService.rememberProbed`). */
+  readonly remember: (address: string) => void;
+  /** The last chosen server's address, or null when none is stored (then Welcome comes first). */
   readonly initialAddress: string | null;
   readonly start?: SetupStart;
   /** Told whether the flow on screen began at Welcome: the library picker after it shows its step line only then. */
@@ -151,14 +153,15 @@ export const SetupFlow = (props: SetupFlowProps) => {
           initialAddress={step.address}
           initialPhase={step.phase}
           showStep={step.firstRun}
-          onContinue={(server, found) =>
+          onContinue={(server, found) => {
+            props.remember(server.address);
             setStep({
               kind: "signin",
               firstRun: step.firstRun,
               server,
               found,
-            })
-          }
+            });
+          }}
         />
       );
     case "signin":

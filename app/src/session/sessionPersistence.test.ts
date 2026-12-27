@@ -1050,6 +1050,35 @@ describe("the remembered server address", () => {
     expect(await withSetting().service.storedAddress()).toBeNull();
   });
 
+  it("is kept at the server step's Continue, before any sign-in (Fire onContinue)", async () => {
+    const { service, kv } = withSetting();
+    await service.rememberProbed("media.example");
+    expect(kv.values.size).toBe(0);
+    expect((await service.probe("media.example")).ok).toBe(true);
+    await service.rememberProbed("other.example");
+    expect(kv.values.size).toBe(0);
+    await service.rememberProbed("media.example");
+    expect(await service.storedAddress()).toContain("media.example");
+  });
+
+  it("keeps a stored session at Continue for the same server, and drops and revokes it for another", async () => {
+    const kv = new SettingKv();
+    const serverSetting = new ServerSetting(kv);
+    const signer = launch(undefined, { serverSetting });
+    expect(await signer.service.signIn(input)).toEqual({ ok: true });
+    await settle();
+    const next = launch(signer.store, { serverSetting });
+    await next.service.probe(input.address);
+    await next.service.rememberProbed(input.address);
+    expect(signer.store.snapshot().has(KEY)).toBe(true);
+    await next.service.probe("other.example");
+    await next.service.rememberProbed("other.example");
+    await settle();
+    expect(signer.store.snapshot().has(KEY)).toBe(false);
+    expect(next.revoke).toHaveBeenCalledTimes(1);
+    expect(await next.service.storedAddress()).toContain("other.example");
+  });
+
   it("is kept after a sign-in, through a sign-out", async () => {
     const { service } = withSetting();
     expect(await service.signIn(input)).toEqual({ ok: true });

@@ -210,6 +210,7 @@ describe("leaving the sign-in screen", () => {
       React.createElement(SetupFlow, {
         initialAddress: input.address,
         probe: (typed) => service.probe(typed),
+        remember: () => undefined,
         onSignIn: (given) => service.signIn(given),
         onLeave: () => service.abandonAttempts(),
         availability: (typed) => service.availability(typed),
