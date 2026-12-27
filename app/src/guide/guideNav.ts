@@ -475,7 +475,6 @@ function opened(
   };
 }
 
-/** Where the guide opens: the playing channel's cell on air now, else the first row with cells. */
 /**
  * The state on a rebuilt model (the clock moved, or the next day arrived), as Fire's `commit`: focus stays on its
  * programme, or on the cell that now holds its time when that one has gone; one on a programme that was on at
@@ -534,6 +533,7 @@ export function rebuiltState(
   };
 }
 
+/** Where the guide opens: the playing channel's cell on air now, else the first row with cells. */
 export function initialState(
   model: GuideModel,
   ctx: GuideNavContext,

@@ -738,7 +738,7 @@ export function Guide(props: GuideProps) {
         hours: props.hours,
         describe,
       }),
-    // `nowMs` only picks the start, `origin`.
+    // `nowMs` is left out: all the model takes from it is the window's start, and `origin` carries that.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [days, nextDays, origin, props.hours, describe],
   );

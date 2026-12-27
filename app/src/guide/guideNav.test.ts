@@ -708,6 +708,29 @@ describe("rebuiltState (a rebuilt model keeps the viewer where they are)", () =>
     expect(cellOf(result, next).startMs).toBe(cellOf(moved, model).startMs);
   });
 
+  it("keeps a page the viewer scrolled to until the window passes it", () => {
+    const state = press(onNow(), "right", "right", "right").s;
+    const page = state.viewportStartMs;
+    expect(page).toBeGreaterThan(T0 + SLOT_MS);
+    const half = rebuiltState(
+      model,
+      state,
+      later(30),
+      ctx({ nowMs: at(30) }),
+      ctxNow.nowMs,
+    );
+    expect(half.viewportStartMs).toBe(page);
+    const minutes = (page - T0) / MIN + 30;
+    const past = rebuiltState(
+      model,
+      state,
+      later(minutes),
+      ctx({ nowMs: at(minutes) }),
+      ctxNow.nowMs,
+    );
+    expect(past.viewportStartMs).toBe(at(minutes));
+  });
+
   it("opens afresh when the focus is no longer a cell of the new model", () => {
     const lost = {
       ...moved,
