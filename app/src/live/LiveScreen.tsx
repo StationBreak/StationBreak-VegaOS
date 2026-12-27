@@ -3336,11 +3336,14 @@ export function LiveScreen(props: LiveScreenProps) {
       setRow((r) => ({ ...r, picker }));
       return;
     }
-    clearBanner();
     if (pressed === "live") {
+      // The row stays for its time and Live goes; Info takes its focus (Fire `Overlays`, `InfoTakesOverFromLive`).
+      rowFocus.current = "info";
+      setRow((r) => ({ ...r, focus: "info" }));
       if (transport.current !== null)
         applyTransport(transport.current.goLive());
     } else {
+      clearBanner();
       const wanted = recallTarget(history.current, refreshDays(now));
       if (wanted !== null) {
         settler.current?.cancel();
