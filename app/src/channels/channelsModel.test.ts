@@ -51,6 +51,7 @@ import {
   pickerValue,
   rangeText,
   reasonText,
+  rereadChannels,
   resetText,
   rowNote,
   rowStatus,
@@ -751,6 +752,21 @@ describe("a channel switched on since the screen opened", () => {
     const [row] = openChannels({ ...context(saved), planned }, []).rows;
     expect(row).toMatchObject({ group: "on", gettingReady: true });
     expect(actionsOf(row)).not.toContain("watch");
+  });
+
+  it("is ready once the replan lands under the open screen, the focused choice kept", () => {
+    const off = lineupOf([
+      leftoversChannel("leftovers:off", 150, { state: "userHidden" }),
+    ]);
+    const saved = lineupOf([leftoversChannel("leftovers:off", 150)]);
+    let screen = openChannels({ ...context(saved), planned: off }, []);
+    screen = channelsKey(screen, "OK", context(saved)).screen;
+    screen = channelsKey(screen, "down", context(saved)).screen;
+    const focused = panelChoices(screen)[screen.choice];
+    const landed = rereadChannels(screen, context(saved));
+    expect(landed.rows[0]).toMatchObject({ gettingReady: false });
+    expect(panelChoices(landed)).toContain("watch");
+    expect(panelChoices(landed)[landed.choice]).toBe(focused);
   });
 });
 

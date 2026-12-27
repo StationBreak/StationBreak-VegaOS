@@ -775,6 +775,20 @@ function offered(screen: ChannelsScreen, id: string): ChannelAction[] {
 }
 
 /**
+ * The screen over a context that has moved on under it (the replan landed): the rows are read again, so a channel
+ * switched on stops saying it is getting ready, and the focused choice stays on its action.
+ */
+export function rereadChannels(
+  screen: ChannelsScreen,
+  ctx: ChannelsContext,
+): ChannelsScreen {
+  const rows = rowsOf(screen.lineup, ctx);
+  const next = { ...screen, rows, rowIndex: rowIndexOf(rows) };
+  const at = panelChoices(next).indexOf(panelChoices(screen)[screen.choice]);
+  return { ...next, choice: Math.max(at, 0) };
+}
+
+/**
  * The choices under the focus, in the order they are listed: the open panel's, else the properties sheet's (a row's
  * actions but the one that opened it), else the reset question's pair.
  */
