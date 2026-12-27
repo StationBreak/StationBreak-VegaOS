@@ -137,6 +137,34 @@ describe("the first-sync screen", () => {
     act(() => tree.unmount());
   });
 
+  it("starts afresh on Retry: an empty bar and no waiting line (Fire `onRetry`)", () => {
+    const tree = mount(
+      <FirstSyncScreen progress={progress({ items: 400, itemsTotal: 400 })} />,
+    );
+    act(() => {
+      tree.update(
+        <FirstSyncScreen
+          progress={null}
+          failure={{
+            message: "Can't reach your server.",
+            details: "Timed out",
+            onRetry: jest.fn(),
+            signIn: false,
+          }}
+        />,
+      );
+    });
+    act(() => {
+      jest.advanceTimersByTime(WAITING_FOR_NETWORK_MS);
+    });
+    act(() => {
+      tree.update(<FirstSyncScreen progress={null} />);
+    });
+    expect(bar(tree).props["aria-valuenow"]).toBe(0);
+    expect(drawn(tree)).not.toContain("Waiting for your network…");
+    act(() => tree.unmount());
+  });
+
   it("builds the channels once the library is in: Fire's line, Stan still working, a bar with no end and no count", () => {
     const tree = mount(
       <FirstSyncScreen
