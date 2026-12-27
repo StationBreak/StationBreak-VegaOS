@@ -95,6 +95,19 @@ const signIn = async (tree: ReactTestRenderer) => {
 };
 
 describe("the sign-in step", () => {
+  it("the keyboard's action key says Next on Username and Done on Password, as Fire", () => {
+    const tree = mount(element());
+    const keyOf = (id: string) =>
+      tree.root
+        .findAll((n) => n.props.testID === id && n.props.returnKeyType)
+        .map((n) => n.props.returnKeyType)[0];
+    expect(keyOf("signin-username")).toBe("next");
+    expect(keyOf("signin-password")).toBe("done");
+    press(tree, "Show");
+    expect(keyOf("signin-password")).toBe("done");
+    act(() => tree.unmount());
+  });
+
   it("shows Fire's headline with the server's name, the help line and the two fields", () => {
     const tree = mount(element());
     expect(drawn(tree)).toContain("Sign in to Synthetic");

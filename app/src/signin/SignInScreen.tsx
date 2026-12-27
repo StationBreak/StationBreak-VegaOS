@@ -471,6 +471,7 @@ export const SignInScreen = ({
                     }}
                     preferred={focusOn === "password" && epoch > 0}
                     secure={!showPassword}
+                    returnKey="done"
                     editable={!busy}
                     testID="signin-password"
                   />
