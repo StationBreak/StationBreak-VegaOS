@@ -2349,7 +2349,11 @@ export function LiveScreen(props: LiveScreenProps) {
     const openFrom = (saved: SavedChannel | null, readOk: boolean) => {
       if (!mountedRef.current) return;
       const held = latest.current.days;
-      const number = openChannelFor(held, saved);
+      const number = openChannelFor(
+        held,
+        saved,
+        kidsLockActive(kidsLockRef.current),
+      );
       // Debug builds only: how the screen opened (the app's own number).
       trace(
         "lastchannel:open",

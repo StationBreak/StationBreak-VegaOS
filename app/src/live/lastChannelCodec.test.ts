@@ -99,6 +99,11 @@ describe("where the screen opens (Fire's choose: the saved channel, else its nei
     expect(openChannelFor(days, { id: "ch-4", number: null })).toBe(2);
   });
 
+  it("with Family Mode on, a saved channel it can't open goes to the first, with no neighbour (Fire #789)", () => {
+    expect(openChannelFor(days, { id: "ch-4", number: 4 }, true)).toBe(2);
+    expect(openChannelFor(days, { id: "ch-9", number: 9 }, true)).toBe(9);
+  });
+
   it("is null when no channel can be flipped to", () => {
     expect(openChannelFor([dayOf(4, FULL, "NoMatches")], null)).toBeNull();
     expect(openChannelFor([], { id: "ch-4", number: 4 })).toBeNull();
