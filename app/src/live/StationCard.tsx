@@ -210,7 +210,7 @@ export function StationCard({
                 teletype(DETAIL_SIZE * k, DETAIL_SPACING_EM, STAN_DETAIL_GREY),
               ]}
             >
-              {spec.detail}
+              {spec.detail.toUpperCase()}
             </NativeText>
           )}
           {spec.scene === "standby" && (

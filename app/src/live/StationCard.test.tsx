@@ -27,7 +27,7 @@ describe("StationCard", () => {
     expect(out).toContain('"fontFamily":"SpaceMono-Bold"');
     expect(out).toContain(STAN_COLORS.dark.accent);
     expect(out).toContain(STAN_DETAIL_GREY);
-    for (const word of ["PLEASE", "STAND BY", "TUNING CHANNEL 7", "The Show"]) {
+    for (const word of ["PLEASE", "STAND BY", "TUNING CHANNEL 7", "THE SHOW"]) {
       expect(out).toContain(word);
     }
   });
