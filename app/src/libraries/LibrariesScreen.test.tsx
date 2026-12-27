@@ -112,11 +112,21 @@ describe("the library picker screen", () => {
     await act(async () => {
       (rows(first)[0].props.onPress as () => void)();
     });
+    const collections = (tree: ReactTestRenderer) =>
+      tree.root.find(
+        (n) =>
+          n.props.role === "switch" &&
+          n.props["aria-label"] === COLLECTIONS_TEXT.label,
+      );
+    await act(async () => {
+      (collections(first).props.onPress as () => void)();
+    });
     act(() => mounted.pop()!.unmount());
 
     const again = mount({ list, kept });
     await settled();
     expect(list).toHaveBeenCalledTimes(1);
+    expect(collections(again).props["aria-checked"]).toBe(false);
     expect(rows(again).map((r) => r.props["aria-checked"])).toEqual([
       false,
       false,

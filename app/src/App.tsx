@@ -475,9 +475,11 @@ const AppScreens = ({
   );
   // The picker's list as it was left, across Back to "Signed in as" and Continue; dropped once the viewer goes anywhere else.
   const pickerKept = useRef<PickerState | null>(null);
-  if (screen.kind !== "libraries" && screen.kind !== "signedIn") {
-    pickerKept.current = null;
-  }
+  useEffect(() => {
+    if (screen.kind !== "libraries" && screen.kind !== "signedIn") {
+      pickerKept.current = null;
+    }
+  }, [screen.kind]);
   // The cheer is held over live TV after the first sync (`CheerCover`), until it lifts: how long it had run, or null when it is not held.
   const [cheerCover, setCheerCover] = useState<number | null>(null);
   useEffect(() => {

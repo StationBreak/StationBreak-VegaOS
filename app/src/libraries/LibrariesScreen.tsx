@@ -105,9 +105,11 @@ export const LibrariesScreen = ({
   const mounted = useRef(true);
   const stateRef = useRef<PickerState>(state);
   stateRef.current = state;
-  if (kept && (state.phase === "Choosing" || state.phase === "SaveFailed")) {
-    kept.current = state;
-  }
+  useEffect(() => {
+    if (kept && (state.phase === "Choosing" || state.phase === "SaveFailed")) {
+      kept.current = state;
+    }
+  }, [kept, state]);
   // Bumped by Retry: each listing is one attempt, and a late answer from an older one is dropped.
   const [attempt, setAttempt] = useState(0);
 
