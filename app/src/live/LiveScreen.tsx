@@ -350,6 +350,7 @@ interface Banner {
   readonly title: string | null;
   /** The episode's own title and numbers, under the series name used as the title (`BANNER_SERIES_TITLE`); null for anything else. */
   readonly episode: string | null;
+  /** See `TuneBannerData.filmYear`. */
   readonly filmYear?: true;
   /** The slot and the minutes left of a programme (`BANNER_TIME_LINE`); null for a slate or off air. */
   readonly meta: string | null;

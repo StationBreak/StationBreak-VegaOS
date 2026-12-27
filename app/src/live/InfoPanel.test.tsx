@@ -57,7 +57,11 @@ describe("InfoPanel (Fire ProgramInfoOverlay)", () => {
 
   it("says a film's year once, on the details line (Fire: an episode line for episodes only)", async () => {
     const { shown } = await mount(() => Promise.resolve(DETAILS));
+    expect(shown()).toContain("1995 · Drama");
     expect(shown()).not.toContain('"1995"');
+    // Before the details, and with none, there is no year: Fire's `year` is the details' alone.
+    const none = await mount(() => Promise.resolve(null));
+    expect(none.shown()).not.toContain("1995");
     const episode = await mount(undefined, {
       ...BANNER,
       episode: "S1 E2 · Pilot",
