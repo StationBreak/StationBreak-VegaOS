@@ -65,17 +65,20 @@ function firstOpen(days: readonly ChannelDay[]): number | null {
  * The channel number the screen opens on (the reference's `LiveChannel.choose` and `neighbourOfGone`): the saved channel
  * while the lineup has it (found by id, whatever its number is now); else, when it has left, the next higher number than
  * the one the lineup still lists for it (a channel switched off or hidden), else the number saved with it, else the next
- * lower; else `firstOpen`. Null when no channel can be flipped to.
+ * lower; else `firstOpen`. While Family Mode is on (`locked`), a saved channel that can't be flipped to opens the first
+ * channel in number order instead, with no neighbour (#789). Null when no channel can be flipped to.
  */
 export function openChannelFor(
   days: readonly ChannelDay[],
   saved: SavedChannel | null,
+  locked = false,
 ): number | null {
   const flippable = flipEntries(days);
   if (flippable.length === 0) return null;
   if (saved === null) return firstOpen(days);
   const kept = flippable.find((e) => e.id === saved.id);
   if (kept !== undefined) return kept.number;
+  if (locked) return flippable[0]!.number;
   const listed = days.find((d) => d.channel.id.value === saved.id);
   const was =
     (listed === undefined ? null : channelNumber(listed.channel)) ??
