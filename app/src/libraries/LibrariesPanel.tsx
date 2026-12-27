@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { useOkRepeat } from "../guide/okRepeat";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import { addBackListener, unlessOpening } from "../stan/openingGate";
 import React, {
@@ -69,10 +70,13 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
     return () => choices.close();
   }, [choices]);
 
-  // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1). Left and Right are not read.
+  // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1), and a held OK only once
+  // (the press that opened the panel may still be down). Left and Right are not read.
+  const okRepeat = useOkRepeat(true);
   useTVEventHandler(
     unlessOpening((event) => {
-      if (event.eventKeyAction === 1) return;
+      const released = event.eventKeyAction === 1;
+      if (okRepeat(event.eventType === "select", released) || released) return;
       if (event.eventType === "up") choices.move(true);
       else if (event.eventType === "down") choices.move(false);
       else if (event.eventType === "select") choices.select();
