@@ -220,7 +220,7 @@ export function checkedLines(data: ArrayBuffer): string[] | null {
 /** The start of the short name a segment is given: then its playlist's number and its place in it. */
 const SHORT_SEGMENT = "sbseg-";
 
-/** A path that means the same as "the playlist's folder, then this": relative, with no scheme and no "." folders. */
+/** A path that means the same as "the playlist's folder, then this": relative, no scheme, no "." after a "/". */
 const PLAIN_PATH = /^(?![/.])(?!.*\/\.)[\w\-./]+$/;
 
 const EXTENSION = /\.[A-Za-z0-9]{1,5}$/;

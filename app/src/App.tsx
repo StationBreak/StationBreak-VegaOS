@@ -99,7 +99,9 @@ import {
 } from "./data/removedLibraries";
 import { nothingBuilt } from "./data/lineupSource";
 import { firstChannel } from "./live/onAir";
+import { useKeplerAppStateManager } from "@amazon-devices/react-native-kepler";
 import { plannerId } from "./data/snapshotBuilder";
+import { STAY_CURRENT_MS, watchStayCurrent } from "./data/stayCurrent";
 import { trace } from "./debugTrace";
 import { useFullyDrawn } from "./fullyDrawn";
 import { OpeningHost, type LaunchState } from "./stan/OpeningHost";
@@ -944,7 +946,8 @@ const AppScreens = ({
     }
   };
 
-  const load = (source: LineupSource) => {
+  // `again` makes another source like `source`: with it a server load is kept current afterwards (`refreshBehind`).
+  const load = (source: LineupSource, again?: () => LineupSource) => {
     const mine = ++loadId.current;
     // Setup is done: a picker opened later has no step line (Fire: a new route, `firstRun` false).
     setFirstRun(false);
@@ -955,7 +958,7 @@ const AppScreens = ({
     const current = () => alive() && !gaveUp;
     // Loads the same source again, for a failed screen: a server load with a session still held.
     const retryOf = (): (() => void) | undefined =>
-      source.kind === "server" ? () => load(source) : undefined;
+      source.kind === "server" ? () => load(source, again) : undefined;
     // A server library read for the first time is Fire's first-sync screen; any other load keeps the plain line.
     const firstSync = source.kind === "server";
     setScreen({ kind: "loading", progress: null, firstSync });
@@ -1029,6 +1032,9 @@ const AppScreens = ({
         // Fire's first sync ends with Stan's cheer, then live TV; with no channel on the air there is nothing to cheer.
         const cheers = firstSync && firstChannel(result.value.days) !== null;
         setScreen(cheers ? { kind: "cheer", then: shown } : shown);
+        if (again !== undefined && source.kind === "server") {
+          refreshBehind(null, again, result.value, alive);
+        }
         // After the guide has had a chance to paint.
         setTimeout(() => {
           if (current()) reportRuns(result.value).catch(() => undefined);
@@ -1067,7 +1073,7 @@ const AppScreens = ({
     const source = makeSource();
     const stored = source.loadStored;
     if (stored === undefined) {
-      load(source);
+      load(source, makeSource);
       return;
     }
     const mine = ++loadId.current;
@@ -1077,7 +1083,7 @@ const AppScreens = ({
       (run) => {
         if (!still()) return;
         if (run === null) {
-          load(source);
+          load(source, makeSource);
           return;
         }
         trace("launch", "stored", run.channels.length);
@@ -1085,7 +1091,7 @@ const AppScreens = ({
         refreshBehind(source, makeSource, run, still);
       },
       () => {
-        if (still()) load(source);
+        if (still()) load(source, makeSource);
       },
     );
   };
@@ -1101,6 +1107,8 @@ const AppScreens = ({
     // Edits' replans still out.
     replans: number;
     busy: boolean;
+    // When the library in use was last read from the server; 0 until a launch from stored data has fetched.
+    fetchedAt: number;
     librariesChanged: boolean;
     readonly fetch: () => Promise<void>;
   } | null>(null);
@@ -1115,14 +1123,15 @@ const AppScreens = ({
   // tuned with, and the new days are read where the screen already reads them, at the day boundary (`refreshDays` over `run.daysAt`).
   // Not swapped when the viewer has changed libraries meanwhile: what is stored is the new one. A panel over live TV does not stop
   // the swap; the Channels screen does, unless the fetch is an edit's.
+  // With no `first` source the lineup shown was just read from the server, so nothing is fetched until it is old.
   const refreshBehind = (
-    first: LineupSource,
+    first: LineupSource | null,
     makeSource: () => LineupSource,
     shown: LineupResult,
     still: () => boolean,
   ) => {
     // A source that was cancelled holds no session, and one still to keep its library is not to be loaded again: one per fetch.
-    let unused: LineupSource | null = first;
+    let unused = first;
     // A live sign-out clears the session before the screen leaves, and `still` holds until then.
     const session = holder.current();
     const fetch = async () => {
@@ -1159,6 +1168,7 @@ const AppScreens = ({
           return;
         }
         state.fetched = fresh;
+        state.fetchedAt = Date.now();
         const now = screenNow.current;
         if (
           // An edit that landed during this fetch is not surely in it: the next one has it.
@@ -1195,13 +1205,32 @@ const AppScreens = ({
       fetched: null,
       edits: 0,
       replans: 0,
-      busy: true,
+      busy: first !== null,
+      fetchedAt: first === null ? Date.now() : 0,
       librariesChanged: false,
       fetch,
     };
     behind.current = state;
-    setTimeout(fetch, REFRESH_DELAY_MS);
+    if (first !== null) setTimeout(fetch, REFRESH_DELAY_MS);
   };
+
+  // Fire keeps the library current on each open and every 6 hours. Vega has no incremental pass, so the whole fetch behind
+  // live TV runs again, and only once the library in use is that old.
+  const refreshDue = useRef<() => void>(() => undefined);
+  refreshDue.current = () => {
+    const state = behind.current;
+    const now = screenNow.current;
+    if (state === null || state.busy || now.kind !== "channels") return;
+    if (Date.now() - state.fetchedAt < STAY_CURRENT_MS) return;
+    // The lineup in use is the old one now, whatever made it.
+    state.stale.add(now.run);
+    state.fetch();
+  };
+  const appState = useKeplerAppStateManager();
+  useEffect(
+    () => watchStayCurrent(appState, () => refreshDue.current()),
+    [appState],
+  );
 
   // An expired session while a stream plays signs out through the service, the same as an expiry during a load; the
   // holder's notice then returns to the sign-in screen. Stable, so the playback source is not rebuilt.
@@ -1390,9 +1419,10 @@ const AppScreens = ({
         }
         showStep={firstRun}
         kept={pickerKept}
-        onFinished={(ids, collections) =>
-          load(serverSourceFor(held, ids, collections))
-        }
+        onFinished={(ids, collections) => {
+          const again = () => serverSourceFor(held, ids, collections);
+          load(again(), again);
+        }}
         // A refused session: signed out (cleared), and sign-in says why (the Fire app routes back through launch).
         onSessionLost={refuse}
         onBack={() => setScreen({ kind: "signedIn" })}
