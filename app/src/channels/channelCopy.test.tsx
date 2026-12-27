@@ -601,12 +601,12 @@ describe("ChannelsRoute copying", () => {
 
   it("says why the store refused it, in the builder's words", async () => {
     const edit = jest.fn(() =>
-      Promise.resolve({ kind: "refused", refusal: { kind: "lastOn" } }),
+      Promise.resolve({ kind: "refused", refusal: { kind: "kidsBandOnly" } }),
     );
     await openRoute(edit);
     await act(async () => saveAs("Mine"));
     await settle();
-    expect(mockSheet!.message).toBe("Keep at least one channel on.");
+    expect(mockSheet!.message).toMatch(/^Tots channels keep numbers /);
   });
 });
 
