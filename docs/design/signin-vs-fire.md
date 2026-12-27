@@ -32,6 +32,8 @@ step ("Step 1 of 3": address, Test, "Found {name}", Continue), then sign-in ("St
 Show, Sign in, Quick Connect). The step markers show only in a flow that began at Welcome; Libraries is step 3 (#469). The words are Fire's
 `strings.xml`, verbatim (`setup/setupText.ts`, `setup/errorCopy.ts`).
 
+The server step's Continue stores the address, as Fire's does, and drops a stored session for another server.
+
 Where a step opens: Welcome when no server address is stored (Back leaves the app); with a stored server, launch asks it once ("Checking
 your server…", Fire's `LaunchRouter.signIn`) and opens sign-in for it, or the server step with the reason when it cannot be asked (or with
 the cleartext dialog again for a stored http address); after a sign-out, or Change server, the server step with the stored address; Switch

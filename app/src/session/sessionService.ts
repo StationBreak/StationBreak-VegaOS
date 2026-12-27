@@ -14,6 +14,7 @@ import {
   type Session,
   type SessionRepository,
   type StoredSession,
+  bindsTo,
 } from "@stationbreak/core";
 import {
   candidateAt,
@@ -202,6 +203,8 @@ export class SessionService {
   // and any load, are left alone.
   private attempt = 0;
   private closed = false;
+  // The last Test that reached a server: what was typed, and where it landed (`rememberProbed`).
+  private probed: { typed: string; address: ServerAddress } | null = null;
   // State sketch of `persisted` (the held session and whether it is stored):
   //   null                         nothing held
   //   { session, stored: pending } held; its save (or the restore's) has not settled yet
@@ -320,6 +323,7 @@ export class SessionService {
    * the `cleartext` the yes is for; the yes itself is given back with the sign-in, bound to that address (`signIn`).
    */
   async probe(typed: string): Promise<ProbeOutcome> {
+    this.probed = null;
     try {
       await this.clearJarBeforeBareProbe(typed);
       const reached = await this.server.discover(typed);
@@ -327,6 +331,7 @@ export class SessionService {
         return { ok: false, error: reached.error };
       }
       const { address, server, resolvedByFallback } = reached.value;
+      this.probed = { typed, address };
       return {
         ok: true,
         name: server.name,
@@ -743,6 +748,27 @@ export class SessionService {
     const address = (await this.serverSetting?.load()) ?? null;
     if (address === null) return null;
     return serverAddressDisplayText(address);
+  }
+
+  /**
+   * The server step's Continue (Fire `onContinue`): keeps the address the Test of `typed` reached, so a launch before any
+   * sign-in opens on it. A stored session for another server goes too, and is signed out: the viewer has chosen the new
+   * one. No sign-in attempt is superseded. Never rejects.
+   */
+  async rememberProbed(typed: string): Promise<void> {
+    const setting = this.serverSetting;
+    const found = this.probed;
+    if (setting === null || found === null || found.typed !== typed) return;
+    try {
+      const old = await setting.load();
+      await setting.save(found.address);
+      if (old === null || this.holder.current() !== null) return;
+      if (bindsTo(found.address, old) || bindsTo(old, found.address)) return;
+      const { previous } = await this.repository.clear();
+      if (previous !== null) this.revokeStored(previous);
+    } catch {
+      // No detail. The address is a convenience, and a refused session is refused again at the next restore.
+    }
   }
 
   /**

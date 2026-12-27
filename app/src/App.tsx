@@ -1323,6 +1323,9 @@ const AppScreens = ({
         start={screen.start}
         onFirstRun={setFirstRun}
         probe={(typed) => service.probe(typed)}
+        remember={(typed) => {
+          service.rememberProbed(typed);
+        }}
         onSignIn={async (input) => {
           const outcome = await service.signIn(input);
           const session = holder.current();
