@@ -245,37 +245,41 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       ...leftPanelStyle(s, insets, colors),
       backgroundColor: colors.sheet,
     },
-    // Fire's `SheetMeasures`: title 24 sp, body 16, caption 14 (the "Signed in to" line).
+    // Fire's `SheetMeasures`: title 24 sp, body 16, caption 14 (the "Signed in to" line), and every text 10 dp in (`RowTextPadding`), so
+    // the lines and the answers' words share one left edge.
     title: {
       color: colors.textPrimary,
       fontSize: s(48),
       lineHeight: s(48),
+      paddingHorizontal: s(20),
       ...guideText("600"),
     },
     note: {
       color: colors.textSecondary,
       ...guideProse(s(28)),
       marginTop: s(16),
+      paddingHorizontal: s(20),
     },
     body: {
       color: colors.textSecondary,
       ...guideProse(s(32)),
       marginTop: s(16),
+      paddingHorizontal: s(20),
     },
-    answers: { marginTop: s(32) },
+    answers: { marginTop: s(16), gap: s(8) },
     answer: {
       color: colors.textPrimary,
       ...oneLine(s(32)),
       ...guideText("500"),
+      // Fire `Answer`: 36 dp high and 10 dp in, less the ring, which takes room here as it does not in Compose.
       paddingVertical: s(14),
-      paddingHorizontal: s(20),
-      marginTop: s(8),
-      borderWidth: s(3),
+      paddingHorizontal: s(14),
+      borderWidth: s(6),
       borderColor: "transparent",
       borderRadius: s(8),
     },
-    // A ring marks the focus, not only a colour.
-    focused: { borderColor: colors.focusFill, backgroundColor: colors.page },
-    hints: { marginTop: "auto" },
+    // Fire `panelFocus`: a 3 dp ring and no fill.
+    focused: { borderColor: colors.focusFill },
+    hints: { marginTop: "auto", paddingLeft: s(20) },
   });
 }
