@@ -475,28 +475,65 @@ function opened(
   };
 }
 
-/** Where the guide opens: the playing channel's cell on air now, else the first row with cells. */
 /**
- * The state to keep when the model was rebuilt with more cells (the next day arrived): the same state when every row is
- * still there in the same order and the focus is still a cell of the new model (cells only gain a tail, so the indices hold),
- * else the guide opens afresh on the new model. Keeps a viewer who has already moved where they are.
+ * The state on a rebuilt model (the clock moved, or the next day arrived), as Fire's `commit`: focus stays on its
+ * programme, or on the cell that now holds its time when that one has gone; one on a programme that was on at
+ * `previousNowMs` and has ended goes to what is on now in its row. The range follows the window's start unless the
+ * viewer has scrolled away from it. The same object when nothing moves. Rows that differ open the guide afresh.
  */
-export function carriedState(
+export function rebuiltState(
   old: GuideModel,
   state: GuideNavState,
   next: GuideModel,
   ctx: GuideNavContext,
+  previousNowMs: number,
 ): GuideNavState {
   const sameRows =
     old.rows.length === next.rows.length &&
     old.rows.every((row, i) => row.channelId === next.rows[i].channelId);
+  if (!sameRows) return initialState(next, ctx);
   const focus = state.focus;
-  const focusKept =
-    focus === null ||
-    next.rows[focus.row]?.cells[focus.cellIndex] !== undefined;
-  return sameRows && focusKept ? state : initialState(next, ctx);
+  if (focus === null) return state;
+  const was = old.rows[focus.row]?.cells[focus.cellIndex];
+  const cells = next.rows[focus.row].cells;
+  if (was === undefined || cells.length === 0) return initialState(next, ctx);
+  let cellIndex = cells.findIndex((c) => c.startMs === was.startMs);
+  let anchorMs = focus.anchorMs;
+  if (cellIndex < 0) {
+    anchorMs = Math.max(anchorMs, next.startMs, ctx.nowMs);
+    cellIndex = cellIndexAt(cells, anchorMs);
+  }
+  if (onAirAt(was, previousNowMs) && was.endMs <= ctx.nowMs) {
+    const onNow = cells.findIndex((c) => onAirAt(c, ctx.nowMs));
+    if (onNow >= 0) {
+      cellIndex = onNow;
+      anchorMs = Math.max(cells[onNow].startMs, next.startMs, ctx.nowMs);
+    }
+  }
+  const moved = cells[cellIndex].startMs !== was.startMs;
+  const target =
+    !moved && cellIndex === focus.cellIndex
+      ? focus
+      : { row: focus.row, cellIndex, anchorMs };
+  const scrolled = state.viewportStartMs !== old.startMs;
+  const viewportStartMs = viewportStartFor(
+    next,
+    target,
+    scrolled ? Math.max(state.viewportStartMs, next.startMs) : next.startMs,
+    null,
+    ctx.viewportSpanMs,
+  );
+  if (target === focus && viewportStartMs === state.viewportStartMs)
+    return state;
+  return {
+    ...state,
+    focus: target,
+    viewportStartMs,
+    infoOpen: state.infoOpen && !moved,
+  };
 }
 
+/** Where the guide opens: the playing channel's cell on air now, else the first row with cells. */
 export function initialState(
   model: GuideModel,
   ctx: GuideNavContext,

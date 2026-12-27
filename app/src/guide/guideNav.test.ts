@@ -3,7 +3,7 @@ import { buildGuideModel, SLOT_MS, type GuideCell } from "./guideModel";
 import {
   DEFAULT_VIEWPORT_SPAN_MS,
   firstRowFor,
-  carriedState,
+  rebuiltState,
   initialState,
   backLabelOf,
   reduce,
@@ -649,7 +649,7 @@ describe("narrow station breaks (reference GuideBreakFocusTest)", () => {
   });
 });
 
-describe("carriedState (a rebuilt model that only gained cells keeps the viewer where they are)", () => {
+describe("rebuiltState (a rebuilt model keeps the viewer where they are)", () => {
   const ctxNow = ctx();
   const moved = press(initialState(model, ctxNow), "down", "right").s;
 
@@ -657,14 +657,78 @@ describe("carriedState (a rebuilt model that only gained cells keeps the viewer 
     const grown = buildGuideModel(
       inputOf([dayOf(1, ROW1), dayOf(2, ROW2), dayOf(3, ROW3), dayOf(4, ROW4)]),
     );
-    expect(carriedState(model, moved, grown, ctxNow)).toBe(moved);
+    expect(rebuiltState(model, moved, grown, ctxNow, ctxNow.nowMs)).toBe(moved);
   });
 
   it("opens afresh when the rows differ", () => {
     const fewer = buildGuideModel(inputOf([dayOf(1, ROW1), dayOf(2, ROW2)]));
-    const result = carriedState(model, moved, fewer, ctxNow);
+    const result = rebuiltState(model, moved, fewer, ctxNow, ctxNow.nowMs);
     expect(result).not.toBe(moved);
     expect(result).toEqual(initialState(fewer, ctxNow));
+  });
+
+  const at = (minutes: number) => T0 + minutes * MIN;
+  const later = (minutes: number) =>
+    buildGuideModel(
+      inputOf(
+        [dayOf(1, ROW1), dayOf(2, ROW2), dayOf(3, ROW3), dayOf(4, ROW4)],
+        {
+          nowMs: at(minutes),
+        },
+      ),
+    );
+  const onNow = () => initialState(model, ctxNow);
+  const cellOf = (s: GuideNavState, m: typeof model) =>
+    m.rows[s.focus!.row].cells[s.focus!.cellIndex];
+
+  it("follows what is on now once the focused programme has ended", () => {
+    const state = onNow();
+    const ended = cellOf(state, model).endMs;
+    const next = later((ended - T0) / MIN);
+    const result = rebuiltState(
+      model,
+      state,
+      next,
+      ctx({ nowMs: ended }),
+      ctxNow.nowMs,
+    );
+    expect(cellOf(result, next).startMs).toBe(ended);
+    expect(result.viewportStartMs).toBe(next.startMs);
+  });
+
+  it("stays on a later programme when the window moves on", () => {
+    const next = later(40);
+    const result = rebuiltState(
+      model,
+      moved,
+      next,
+      ctx({ nowMs: at(40) }),
+      ctxNow.nowMs,
+    );
+    expect(cellOf(result, next).startMs).toBe(cellOf(moved, model).startMs);
+  });
+
+  it("keeps a page the viewer scrolled to until the window passes it", () => {
+    const state = press(onNow(), "right", "right", "right").s;
+    const page = state.viewportStartMs;
+    expect(page).toBeGreaterThan(T0 + SLOT_MS);
+    const half = rebuiltState(
+      model,
+      state,
+      later(30),
+      ctx({ nowMs: at(30) }),
+      ctxNow.nowMs,
+    );
+    expect(half.viewportStartMs).toBe(page);
+    const minutes = (page - T0) / MIN + 30;
+    const past = rebuiltState(
+      model,
+      state,
+      later(minutes),
+      ctx({ nowMs: at(minutes) }),
+      ctxNow.nowMs,
+    );
+    expect(past.viewportStartMs).toBe(at(minutes));
   });
 
   it("opens afresh when the focus is no longer a cell of the new model", () => {
@@ -672,7 +736,7 @@ describe("carriedState (a rebuilt model that only gained cells keeps the viewer 
       ...moved,
       focus: { ...(moved.focus as object), cellIndex: 99 },
     } as GuideNavState;
-    const result = carriedState(model, lost, model, ctxNow);
+    const result = rebuiltState(model, lost, model, ctxNow, ctxNow.nowMs);
     expect(result).toEqual(initialState(model, ctxNow));
   });
 });

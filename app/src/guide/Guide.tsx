@@ -138,7 +138,7 @@ import {
   channelHint,
   leftGoesToChannel,
   selectHint,
-  carriedState,
+  rebuiltState,
   initialState,
   reduce,
   type GuideKey,
@@ -726,7 +726,8 @@ export function Guide(props: GuideProps) {
   const { s } = layout;
   const spanMs = DEFAULT_VIEWPORT_SPAN_MS;
 
-  const origin = useRef(floorToSlot(nowMs)).current;
+  // The window starts at the half hour now is in, and moves on with it (Fire `tick`).
+  const origin = floorToSlot(nowMs);
   const model: GuideModel = useMemo(
     () =>
       buildGuideModel({
@@ -737,7 +738,7 @@ export function Guide(props: GuideProps) {
         hours: props.hours,
         describe,
       }),
-    // `nowMs` only picks the start, which is fixed in `origin`.
+    // `nowMs` is left out: all the model takes from it is the window's start, and `origin` carries that.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [days, nextDays, origin, props.hours, describe],
   );
@@ -811,15 +812,22 @@ export function Guide(props: GuideProps) {
     ],
   );
 
-  const [nav, setNav] = useState<{ model: GuideModel; state: GuideNavState }>(
-    () => ({ model, state: initialState(model, ctx) }),
-  );
-  // A rebuilt model invalidates the indices: the same state when it only gained cells (the next day arrived) and the focus is
-  // still there; else open afresh on it.
+  const [nav, setNav] = useState<{
+    model: GuideModel;
+    nowMs: number;
+    state: GuideNavState;
+  }>(() => ({ model, nowMs, state: initialState(model, ctx) }));
+  // A rebuilt model invalidates the indices, and a later now can end the focused programme: both are followed here,
+  // and kept, so the next tick starts from what is on screen.
   const current =
-    nav.model === model
+    nav.model === model && nav.nowMs === nowMs
       ? nav
-      : { model, state: carriedState(nav.model, nav.state, model, ctx) };
+      : {
+          model,
+          nowMs,
+          state: rebuiltState(nav.model, nav.state, model, ctx, nav.nowMs),
+        };
+  if (current !== nav) setNav(current);
   const latest = useRef(current);
   latest.current = current;
   const latestCtx = useRef(ctx);
@@ -838,7 +846,7 @@ export function Guide(props: GuideProps) {
         const wraps = key === "down" ? to < from : to > from;
         if (!wrapHold.current.allows(wraps, repeat, monotonicMs())) return;
       }
-      latest.current = { model: m, state: result.state };
+      latest.current = { ...latest.current, state: result.state };
       setNav(latest.current);
       if (result.effect?.type === "tune") {
         onTune(result.effect.channelNumber);
