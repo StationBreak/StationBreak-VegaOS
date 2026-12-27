@@ -530,6 +530,11 @@ export function groupFlagText(group: string, count: number): string {
   return `${groupTitle(group).toUpperCase()} \u00b7 ${count}`;
 }
 
+/** What a screen reader says of that flag (Fire `channels_group_spoken`). */
+export function groupSpokenText(group: string, count: number): string {
+  return `${groupTitle(group)}, ${count} ${count === 1 ? "channel" : "channels"}`;
+}
+
 /** The viewer's number bands (Fire `NumberBand`): the engine's Kids, Family and Teen bands are Tots, Kids and Teens; 100 and up is Adults. */
 export type NumberBand = "tots" | "kids" | "teens" | "adults";
 
