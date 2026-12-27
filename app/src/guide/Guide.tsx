@@ -950,7 +950,9 @@ export function Guide(props: GuideProps) {
 
   // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1).
   const okRepeat = useOkRepeat();
-  const arrowRepeat = useOkRepeat();
+  // One each, so Up then Down is never taken for one held key.
+  const upRepeat = useOkRepeat();
+  const downRepeat = useOkRepeat();
   useTVEventHandler(
     unlessOpening((event) => {
       // Debug builds only (the literal `__DEV__`, so a release bundle folds this away): a key the guide gives no meaning asks for the
@@ -981,11 +983,12 @@ export function Guide(props: GuideProps) {
       const key = keyOf(event.eventType);
       const released = event.eventKeyAction === 1;
       const repeat = okRepeat(key === "select", released);
-      const held = arrowRepeat(key === "up" || key === "down", released);
+      const heldUp = upRepeat(key === "up", released);
+      const heldDown = downRepeat(key === "down", released);
       if (released) return;
       if (key !== null && key !== "back" && !repeat) {
         setNote(false);
-        press(key, held);
+        press(key, heldUp || heldDown);
       }
     }),
   );

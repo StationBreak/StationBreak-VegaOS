@@ -1,7 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+
 import React from "react";
 import { act, create } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { Guide } from "./Guide";
+import * as quietGate from "../input/quietGate";
 import { WrapHold } from "./wrapHold";
 
 // A held Up or Down waits at the end of the rows before it goes round (Fire `moveOnGrid`).
@@ -30,6 +33,8 @@ const key = (eventType: string, eventKeyAction = 0) =>
 afterEach(() => jest.restoreAllMocks());
 
 it("goes round at once on a press, and not on a held key's first repeat", () => {
+  let now = 0;
+  jest.spyOn(quietGate, "monotonicMs").mockImplementation(() => now);
   const allows = jest.spyOn(WrapHold.prototype, "allows");
   act(() => {
     create(
@@ -53,4 +58,18 @@ it("goes round at once on a press, and not on a held key's first repeat", () => 
     [true, false],
   ]);
   expect(allows.mock.results.map((r) => r.value)).toEqual([true, false, true]);
+  // Up held: round to the last row, a step to the top, then the repeats wait there 400 ms before going round.
+  allows.mockClear();
+  key("down", 1);
+  key("up");
+  for (now = 100; now <= 600; now += 100) key("up");
+  expect(allows.mock.results.map((r) => r.value)).toEqual([
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    true,
+  ]);
 });
