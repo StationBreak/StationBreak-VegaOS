@@ -94,6 +94,8 @@ import {
   keyOf,
 } from "./guideDetails";
 import { useOkRepeat } from "./okRepeat";
+import { monotonicMs } from "../input/quietGate";
+import { WrapHold } from "./wrapHold";
 import { Overview } from "./Overview";
 import { panelTagsOf } from "./panelTags";
 import { TagRow } from "./TagRow";
@@ -823,11 +825,19 @@ export function Guide(props: GuideProps) {
   const latestCtx = useRef(ctx);
   latestCtx.current = ctx;
 
+  const wrapHold = useRef(new WrapHold());
   const press = useCallback(
-    (key: GuideKey) => {
+    (key: GuideKey, repeat = false) => {
       if (disabled.current) return;
       const { model: m, state } = latest.current;
       const result = reduce(m, state, key, latestCtx.current);
+      // Up and Down on the grid go round the ends of the rows; a held one waits there first.
+      if (state.menu === null && (key === "up" || key === "down")) {
+        const from = state.focus?.row ?? 0;
+        const to = result.state.focus?.row ?? 0;
+        const wraps = key === "down" ? to < from : to > from;
+        if (!wrapHold.current.allows(wraps, repeat, monotonicMs())) return;
+      }
       latest.current = { model: m, state: result.state };
       setNav(latest.current);
       if (result.effect?.type === "tune") {
@@ -940,6 +950,9 @@ export function Guide(props: GuideProps) {
 
   // D-pad and Select from the remote. Only a press counts, not the release (eventKeyAction 1).
   const okRepeat = useOkRepeat();
+  // One each, so Up then Down is never taken for one held key.
+  const upRepeat = useOkRepeat();
+  const downRepeat = useOkRepeat();
   useTVEventHandler(
     unlessOpening((event) => {
       // Debug builds only (the literal `__DEV__`, so a release bundle folds this away): a key the guide gives no meaning asks for the
@@ -970,10 +983,12 @@ export function Guide(props: GuideProps) {
       const key = keyOf(event.eventType);
       const released = event.eventKeyAction === 1;
       const repeat = okRepeat(key === "select", released);
+      const heldUp = upRepeat(key === "up", released);
+      const heldDown = downRepeat(key === "down", released);
       if (released) return;
       if (key !== null && key !== "back" && !repeat) {
         setNote(false);
-        press(key);
+        press(key, heldUp || heldDown);
       }
     }),
   );
