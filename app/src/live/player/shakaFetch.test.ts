@@ -22,7 +22,7 @@ import {
   SEGMENT_REQUEST,
   httpOrigin,
   makeShakaFetch,
-  playlistWithinLimits,
+  checkedLines,
 } from "./shakaFetch";
 
 /** The playlist Shaka is loading; requests may only go to its origin. */
@@ -160,6 +160,9 @@ function harness(
     bodyReads: () => bodyReads,
   };
 }
+
+const playlistWithinLimits = (data: ArrayBuffer): boolean =>
+  checkedLines(data) !== null;
 
 describe("httpOrigin", () => {
   it("reads the origin of an absolute http(s) url, lower-cased", () => {
@@ -840,5 +843,87 @@ describe("the playlist limits", () => {
         enc("#EXTM3U\n#EXTINF:4,\na.mp4\n#EXT-X-ENDLIST:a=b"),
       ),
     ).toBe(false);
+  });
+});
+
+describe("short segment names (#485)", () => {
+  const MEDIA = "https://a.example:8096/videos/1/main.m3u8?k=1";
+  const query = `?p=${"x".repeat(500)}`;
+  const playlist = [
+    "#EXTM3U",
+    "#EXTINF:3.000000, nodesc",
+    `hls1/main/0.ts${query}`,
+    "#EXTINF:3.000000, nodesc",
+    "/absolute/1.ts",
+    "#EXTINF:3.000000, nodesc",
+    "../up/2.ts",
+    "#EXT-X-ENDLIST",
+  ].join("\n");
+
+  const load = async (text: string) => {
+    const fetched: string[] = [];
+    const plugin = makeShakaFetch({
+      fetch: async (url) => {
+        fetched.push(url);
+        return okResponse(new TextEncoder().encode(text).buffer as ArrayBuffer);
+      },
+      headers: {},
+      playlistUrl: MEDIA,
+      operation: (promise, abort) => ({ promise, abort }),
+      error: (failure) => new Error(failure.kind),
+    });
+    const answer = await plugin(MEDIA, { uris: [MEDIA] }, MANIFEST_REQUEST)
+      .promise;
+    return {
+      plugin,
+      fetched,
+      text: new TextDecoder().decode(new Uint8Array(answer.data)),
+    };
+  };
+
+  it("hands Shaka short names and fetches what the server wrote", async () => {
+    const { plugin, fetched, text } = await load(playlist);
+    expect(text).toBe(
+      playlist.replace(`hls1/main/0.ts${query}`, "sbseg-0-0.ts"),
+    );
+    const short = "https://a.example:8096/videos/1/sbseg-0-0.ts";
+    const answer = await plugin(short, { uris: [short] }, SEGMENT_REQUEST)
+      .promise;
+    expect(answer.uri).toBe(short);
+    expect(fetched[1]).toBe(
+      `https://a.example:8096/videos/1/hls1/main/0.ts${query}`,
+    );
+  });
+
+  it("keeps its names across loads, reads CRLF, and leaves other addresses", async () => {
+    const { plugin, fetched, text } = await load(
+      playlist.replace(/\n/g, "\r\n"),
+    );
+    expect(text).toContain("\n/absolute/1.ts\n");
+    expect(text).toContain("\n../up/2.ts\n");
+    const again = await plugin(MEDIA, { uris: [MEDIA] }, MANIFEST_REQUEST)
+      .promise;
+    expect(new TextDecoder().decode(new Uint8Array(again.data))).toContain(
+      "sbseg-0-0.ts",
+    );
+    // A file of the same name in another folder is the server's own.
+    const other = "https://a.example:8096/elsewhere/sbseg-0-0.ts";
+    await plugin(other, { uris: [other] }, SEGMENT_REQUEST).promise;
+    expect(fetched[fetched.length - 1]).toBe(other);
+  });
+
+  it("refuses a segment whose full address is too long", async () => {
+    const long = `#EXTM3U\n#EXTINF:3,\n0.ts?${"x".repeat(MAX_REQUEST_URI)}\n#EXT-X-ENDLIST`;
+    const { plugin, fetched } = await load(long);
+    const short = "https://a.example:8096/videos/1/sbseg-0-0.ts";
+    await expect(
+      plugin(short, { uris: [short] }, SEGMENT_REQUEST).promise,
+    ).rejects.toThrow("refused");
+    expect(fetched).toHaveLength(1);
+  });
+
+  it("leaves a master playlist's variant alone", async () => {
+    const master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nmain.m3u8?a=1\n";
+    expect((await load(master)).text).toBe(master);
   });
 });
