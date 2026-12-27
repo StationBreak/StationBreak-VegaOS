@@ -33,6 +33,7 @@ import {
 import { pictureRect } from "../layout/pictureRect";
 import { safeInsets } from "../layout/screenFit";
 import { TuneBanner } from "./TuneBanner";
+import { InfoPanel } from "./InfoPanel";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
 import { CRASH_BACKOFF_MS, LiveRecovery } from "./liveRecovery";
 import { StaticNoise } from "./StaticNoise";
@@ -5075,6 +5076,25 @@ describe("LiveScreen", () => {
         .findAllByType(Text)
         .map((t) => [t.props.children].flat().join(""));
       expect(lines).toContain("1987");
+    });
+
+    it("tells the Info panel a film's year line from an episode's line", async () => {
+      for (const [kind, filmYear] of [
+        ["Movie", true],
+        ["Episode", undefined],
+      ] as const) {
+        const { source, pending } = fakePlayback();
+        mount(source, {
+          run: titled(info({ kind, productionYear: 1987 }), null),
+        });
+        await act(async () => pending[0].answer(TARGET));
+        act(() => controller().deps.onPlaying());
+        act(() => mockKeyHandler?.({ eventType: "info", eventKeyAction: 0 }));
+        expect(mounted!.root.findByType(InfoPanel).props.banner.filmYear).toBe(
+          filmYear,
+        );
+        act(() => mounted?.unmount());
+      }
     });
 
     it("a flip that settles back where it started shows the programme's banner again", () => {
