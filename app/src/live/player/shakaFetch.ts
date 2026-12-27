@@ -136,14 +136,19 @@ const EXTINF = /^#EXTINF:([^,=]+)(?:,|$)/;
  *   so Shaka never refreshes it.
  */
 export function playlistWithinLimits(data: ArrayBuffer): boolean {
+  return checkedLines(data) !== null;
+}
+
+/** [playlistWithinLimits], handing back the lines it split so that they are not decoded again. Null when refused. */
+function checkedLines(data: ArrayBuffer): string[] | null {
   // The fetch caps a playlist too; this holds whatever the fetch did.
-  if (data.byteLength > MAX_PLAYLIST_BYTES) return false;
+  if (data.byteLength > MAX_PLAYLIST_BYTES) return null;
   const bytes = new Uint8Array(data);
   let text: string;
   try {
     text = new TextDecoder().decode(bytes);
   } catch {
-    return false;
+    return null;
   }
   // Only ASCII, as Jellyfin's playlists are: a non-ASCII character in a URI grows ninefold when Shaka resolves and
   // re-encodes it, and ASCII keeps the decoded text no bigger than the bytes. Read from the lengths, not by a regex over
@@ -151,17 +156,17 @@ export function playlistWithinLimits(data: ArrayBuffer): boolean {
   // byte, which decodes to U+FFFD. A byte order mark the decoder drops is three bytes and no unit.
   const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
   if (text.length !== bytes.length - (bom ? 3 : 0) || text.includes("\ufffd")) {
-    return false;
+    return null;
   }
   // An over-long playlist is refused before it is split.
   let lines = 1;
   for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) {
-    if (++lines > MAX_PLAYLIST_LINES) return false;
+    if (++lines > MAX_PLAYLIST_LINES) return null;
   }
   const returns = text.includes("\r");
   if (returns) {
     for (let i = text.indexOf("\r"); i !== -1; i = text.indexOf("\r", i + 1)) {
-      if (text[i + 1] !== "\n" && ++lines > MAX_PLAYLIST_LINES) return false;
+      if (text[i + 1] !== "\n" && ++lines > MAX_PLAYLIST_LINES) return null;
     }
   }
   let segments = 0;
@@ -173,46 +178,94 @@ export function playlistWithinLimits(data: ArrayBuffer): boolean {
   const seenOnce = new Set<string>();
   const variantTags = new Map<string, number>();
   const unix = returns ? text.replace(/\r\n|\r/g, "\n") : text;
-  for (const line of unix.split("\n")) {
-    if (line.length > MAX_LINE) return false;
+  const all = unix.split("\n");
+  for (const line of all) {
+    if (line.length > MAX_LINE) return null;
     if (!line.startsWith("#EXT")) continue;
     work += line.length * line.length;
-    if (work > MAX_TAG_WORK) return false;
+    if (work > MAX_TAG_WORK) return null;
     const colon = line.indexOf(":");
     const tag = colon === -1 ? line : line.slice(0, colon);
-    if (!ALLOWED_TAGS.has(tag)) return false;
-    if (BARE_TAGS.has(tag) && line !== tag) return false;
+    if (!ALLOWED_TAGS.has(tag)) return null;
+    if (BARE_TAGS.has(tag) && line !== tag) return null;
     if (ONCE_TAGS.has(tag)) {
-      if (seenOnce.has(tag)) return false;
+      if (seenOnce.has(tag)) return null;
       seenOnce.add(tag);
     }
-    if (tag === "#EXT-X-MAP" && ++maps > MAX_MAP_TAGS) return false;
+    if (tag === "#EXT-X-MAP" && ++maps > MAX_MAP_TAGS) return null;
     if (
       tag === "#EXT-X-DISCONTINUITY" &&
       ++discontinuities > MAX_DISCONTINUITIES
     ) {
-      return false;
+      return null;
     }
     if (VARIANT_TAGS.has(tag)) {
       const count = (variantTags.get(tag) ?? 0) + 1;
-      if (count > MAX_VARIANT_TAGS) return false;
+      if (count > MAX_VARIANT_TAGS) return null;
       variantTags.set(tag, count);
     } else if (tag === "#EXT-X-PLAYLIST-TYPE") {
-      if (line.slice(colon + 1) !== "VOD") return false;
+      if (line.slice(colon + 1) !== "VOD") return null;
     } else if (tag === "#EXT-X-ENDLIST") {
       ended = true;
     } else if (tag === "#EXTINF") {
       const match = EXTINF.exec(line);
-      if (match === null) return false;
-      if (++segments > MAX_SEGMENTS) return false;
+      if (match === null) return null;
+      if (++segments > MAX_SEGMENTS) return null;
       const ms = Number(match[1]) * 1000;
       if (!Number.isFinite(ms) || ms < 0 || ms > MAX_SEGMENT_DURATION_MS) {
-        return false;
+        return null;
       }
-      if (ms < MIN_SEGMENT_DURATION_MS && ++shortSegments > 1) return false;
+      if (ms < MIN_SEGMENT_DURATION_MS && ++shortSegments > 1) return null;
     }
   }
-  return segments === 0 || ended;
+  return segments === 0 || ended ? all : null;
+}
+
+/** The start of the short name a segment is given. The number after it is unique for the plugin's life. */
+const SHORT_SEGMENT = "sbseg-";
+
+/** A path that means the same as "the playlist's folder, then this": relative, with no scheme and no "." folders. */
+const PLAIN_PATH = /^(?![/.])(?!.*\/\.)[\w\-./]+$/;
+
+const EXTENSION = /\.[A-Za-z0-9]{1,5}$/;
+
+/**
+ * A media playlist with each plain relative segment address swapped for a short name, keeping its extension, and the
+ * full address recorded in `names`. Jellyfin repeats a query of about 500 characters on every segment, so a long film's
+ * playlist is megabytes that Shaka decodes, splits and parses on the JS thread (seconds on the stick, #485). Null when
+ * there is nothing to shorten.
+ */
+function shortenSegments(
+  lines: readonly string[],
+  playlistUri: string,
+  names: Map<string, string>,
+): ArrayBuffer | null {
+  const path = playlistUri.split(/[?#]/, 1)[0];
+  const folder = path.slice(0, path.lastIndexOf("/") + 1);
+  const short = lines.slice();
+  let changed = false;
+  let isSegment = false;
+  for (let i = 0; i < short.length; i++) {
+    const line = short[i];
+    if (line.startsWith("#")) {
+      // Only the address after an EXTINF is a segment: a master playlist's variant stays as it is.
+      if (line.startsWith("#EXTINF:")) isSegment = true;
+    } else if (line !== "") {
+      // The query is not read: it is the long part.
+      const query = line.indexOf("?");
+      const relative = query === -1 ? line : line.slice(0, query);
+      if (isSegment && PLAIN_PATH.test(relative) && !line.includes("#")) {
+        const extension = EXTENSION.exec(relative)?.[0] ?? "";
+        const name = `${SHORT_SEGMENT}${names.size}${extension}`;
+        names.set(name, folder + line);
+        short[i] = name;
+        changed = true;
+      }
+      isSegment = false;
+    }
+  }
+  if (!changed) return null;
+  return new TextEncoder().encode(short.join("\n")).buffer as ArrayBuffer;
 }
 
 /** Whether Shaka asks for part of a resource. The app's fetch cannot send a range, so such a request is refused. */
@@ -323,6 +376,9 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
       nothingToDrop,
     );
 
+  // Short segment names back to the addresses the server wrote (see shortenSegments).
+  const names = new Map<string, string>();
+
   return (uri, request, requestType) => {
     if (allowed === null || httpOrigin(uri) !== allowed) return refuse();
     if (uri.length > MAX_REQUEST_URI) return refuse();
@@ -349,6 +405,13 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
       );
     }
 
+    // What is fetched. Shaka keeps hearing the address it asked for.
+    let target = uri;
+    if (requestType === SEGMENT_REQUEST) {
+      target = names.get(uri.slice(uri.lastIndexOf("/") + 1)) ?? uri;
+      if (target.length > MAX_REQUEST_URI) return refuse();
+    }
+
     // Per call: aborting one request must not touch another.
     let aborted = false;
     const cancel = new AbortController();
@@ -363,13 +426,13 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
       let response: StreamResponse;
       try {
         // Exactly the app's headers, never Shaka's; a playlist and the subtitle file are marked so the fetch caps them.
-        response = await deps.fetch(uri, {
+        response = await deps.fetch(target, {
           headers: deps.headers,
           signal: cancel.signal,
           playlist: requestType === MANIFEST_REQUEST,
           subtitle:
             requestType === SEGMENT_REQUEST &&
-            isSubtitleRequest(uri, deps.subtitleUrl),
+            isSubtitleRequest(target, deps.subtitleUrl),
         });
       } catch {
         // The platform's message could hold the URL. A request that failed after an abort was aborted, not lost.
@@ -390,10 +453,11 @@ export function makeShakaFetch(deps: ShakaFetchDeps): ShakaSchemePlugin {
       if (aborted) throw deps.error({ kind: "aborted" });
       if (requestType === MANIFEST_REQUEST) {
         const began = Date.now();
-        const within = playlistWithinLimits(data);
+        const lines = checkedLines(data);
         // Debug builds only (#485): what the app's own check costs, for a stick run to compare with `play:shakaload`.
         if (__DEV__) trace("play:prescan", undefined, Date.now() - began);
-        if (!within) throw deps.error({ kind: "refused" });
+        if (lines === null) throw deps.error({ kind: "refused" });
+        data = shortenSegments(lines, uri, names) ?? data;
         // Shaka parses the playlist as soon as it is handed over: a turn in between keeps the check above and that parse
         // from holding the JS thread as one stretch, so keys and timers get in (#485).
         await yieldNow();

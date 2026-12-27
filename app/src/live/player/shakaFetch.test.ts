@@ -842,3 +842,56 @@ describe("the playlist limits", () => {
     ).toBe(false);
   });
 });
+
+describe("short segment names (#485)", () => {
+  const MEDIA = "https://a.example:8096/videos/1/main.m3u8?k=1";
+  const query = `?p=${"x".repeat(500)}`;
+  const playlist = [
+    "#EXTM3U",
+    "#EXTINF:3.000000, nodesc",
+    `hls1/main/0.ts${query}`,
+    "#EXTINF:3.000000, nodesc",
+    "/absolute/1.ts",
+    "#EXTINF:3.000000, nodesc",
+    "../up/2.ts",
+    "#EXT-X-ENDLIST",
+  ].join("\n");
+
+  const load = async (text: string) => {
+    const fetched: string[] = [];
+    const plugin = makeShakaFetch({
+      fetch: async (url) => {
+        fetched.push(url);
+        return okResponse(new TextEncoder().encode(text).buffer as ArrayBuffer);
+      },
+      headers: {},
+      playlistUrl: MEDIA,
+      operation: (promise, abort) => ({ promise, abort }),
+      error: (failure) => new Error(failure.kind),
+    });
+    const answer = await plugin(MEDIA, { uris: [MEDIA] }, MANIFEST_REQUEST)
+      .promise;
+    return {
+      plugin,
+      fetched,
+      text: new TextDecoder().decode(new Uint8Array(answer.data)),
+    };
+  };
+
+  it("hands Shaka short names and fetches what the server wrote", async () => {
+    const { plugin, fetched, text } = await load(playlist);
+    expect(text).toBe(playlist.replace(`hls1/main/0.ts${query}`, "sbseg-0.ts"));
+    const short = "https://a.example:8096/videos/1/sbseg-0.ts";
+    const answer = await plugin(short, { uris: [short] }, SEGMENT_REQUEST)
+      .promise;
+    expect(answer.uri).toBe(short);
+    expect(fetched[1]).toBe(
+      `https://a.example:8096/videos/1/hls1/main/0.ts${query}`,
+    );
+  });
+
+  it("leaves a master playlist's variant alone", async () => {
+    const master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nmain.m3u8?a=1\n";
+    expect((await load(master)).text).toBe(master);
+  });
+});
