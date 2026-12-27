@@ -301,7 +301,8 @@ export const SignInScreen = ({
     try {
       outcome = await onSignIn({
         address: server.address,
-        username,
+        // A keyboard's trailing space is not part of the name (Fire `onSignIn` trims it).
+        username: username.trim(),
         password,
         cleartextConfirmation: server.cleartext,
       });
