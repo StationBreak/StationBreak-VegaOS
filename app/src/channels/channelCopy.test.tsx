@@ -598,6 +598,16 @@ describe("ChannelsRoute copying", () => {
     await settle();
     expect(mockSheet!.message).toBe("Couldn't save the channel. Try again.");
   });
+
+  it("says why the store refused it, in the builder's words", async () => {
+    const edit = jest.fn(() =>
+      Promise.resolve({ kind: "refused", refusal: { kind: "lastOn" } }),
+    );
+    await openRoute(edit);
+    await act(async () => saveAs("Mine"));
+    await settle();
+    expect(mockSheet!.message).toBe("Keep at least one channel on.");
+  });
 });
 
 describe("ChannelsRoute editing a channel of the viewer's own", () => {
