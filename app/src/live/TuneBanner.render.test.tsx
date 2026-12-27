@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React from "react";
-import { AccessibilityInfo, Dimensions, StyleSheet, Text } from "react-native";
+import { Dimensions, StyleSheet, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { markInitialsOf } from "../marks/markInitials";
 import { TrackPickerSheet } from "./TrackPickerSheet";
@@ -86,17 +86,16 @@ it("gives every line of the banner Fire's line height, the size of its type", ()
 });
 
 describe("what a screen reader hears as focus moves (Fire's buttons and rows take real focus)", () => {
-  const announce = () => {
-    const said = jest
-      .spyOn(AccessibilityInfo, "announceForAccessibility")
-      .mockImplementation(() => undefined);
-    said.mockClear();
-    return said;
-  };
-  afterEach(() => jest.restoreAllMocks());
+  // The unseen live region's words (`SpokenFocus`).
+  const voice = (r: ReactTestRenderer) =>
+    r.root.find(
+      (n) =>
+        typeof n.type === "string" &&
+        n.props["aria-live"] === "polite" &&
+        n.props["aria-label"] !== undefined,
+    ).props["aria-label"];
 
   it("says the banner's button it lands on", () => {
-    const said = announce();
     const banner = (focused: "live" | "last") => (
       <TuneBanner
         banner={card}
@@ -116,13 +115,13 @@ describe("what a screen reader hears as focus moves (Fire's buttons and rows tak
     act(() => {
       r = create(banner("live"));
     });
+    expect(voice(r!)).toBe("Live");
     act(() => r!.update(banner("last")));
-    expect(said.mock.calls).toEqual([["Live"], ["Last"]]);
+    expect(voice(r!)).toBe("Last");
     act(() => r!.unmount());
   });
 
   it("says the picker's row it lands on", () => {
-    const said = announce();
     const sheet = (focus: number) => (
       <TrackPickerSheet
         s={(px) => px}
@@ -143,8 +142,9 @@ describe("what a screen reader hears as focus moves (Fire's buttons and rows tak
     act(() => {
       r = create(sheet(0));
     });
+    expect(voice(r!)).toBe("English, playing now");
     act(() => r!.update(sheet(1)));
-    expect(said.mock.calls).toEqual([["English, playing now"], ["French"]]);
+    expect(voice(r!)).toBe("French");
     act(() => r!.unmount());
   });
 });

@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import React, { useEffect, useMemo, useState } from "react";
-import {
-  AccessibilityInfo,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import React, { useMemo, useState } from "react";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { SpokenFocus } from "../layout/SpokenFocus";
 import { Text } from "../layout/Text";
 import { guideFigures, guideText } from "../layout/typography";
 import { GUIDE_COLORS } from "../layout/guideTheme";
@@ -131,15 +127,12 @@ export function TuneBanner(props: {
   const label =
     banner.label === null ? null : LABEL_WORDS[banner.label].toUpperCase();
   const open = row?.picker ?? null;
-  // Fire's buttons and chips are real focused buttons, so each move is read; ours are drawn, so it is said. An open picker says its own.
+  // What the focus is on in the row; an open picker says its own.
   const button = row?.buttons.find((b) => b.focused);
   const chip = row?.chips.find((c) => c.focused);
-  let under: string | null = null;
+  let under = "";
   if (open === null && button) under = ACTION_WORDS[button.key];
   else if (open === null && chip) under = chipSpoken(chip);
-  useEffect(() => {
-    if (under !== null) AccessibilityInfo.announceForAccessibility(under);
-  }, [under]);
   const place = {
     left: insets.left,
     right: insets.right,
@@ -407,6 +400,7 @@ export function TuneBanner(props: {
           </>
         )}
       </View>
+      {row !== null && <SpokenFocus words={under} />}
       {open !== null && (
         <TrackPickerSheet
           picker={open}

@@ -7,6 +7,7 @@ import {
   View,
 } from "react-native";
 import { KeyHintRow } from "../layout/KeyHintRow";
+import { SpokenFocus } from "../layout/SpokenFocus";
 import { backHint, okHint } from "../layout/keyHints";
 import { Text } from "../layout/Text";
 import { guideProse, guideText } from "../layout/typography";
@@ -122,10 +123,6 @@ export function SignOutQuestion({
       return;
     }
     const result = pressQuestion(state.current, key, clock.current());
-    // Fire's answers are real focused buttons, so each move is read; ours are drawn, so it is said.
-    if (result.state.focus !== state.current.focus) {
-      AccessibilityInfo.announceForAccessibility(ANSWERS[result.state.focus]);
-    }
     state.current = result.state;
     setFocus(result.state.focus);
     // The note goes with the next key, whichever it is.
@@ -206,6 +203,7 @@ export function SignOutQuestion({
         </Text>
       ) : null}
       {/* The answers stay while it runs, as the Fire's do (its Busy step keeps them and only drops the hint row). */}
+      {!notTold && <SpokenFocus words={ANSWERS[focus]} />}
       {!notTold && (
         <View style={styles.answers}>
           <Text
