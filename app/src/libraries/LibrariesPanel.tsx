@@ -13,6 +13,7 @@ import React, {
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { traceFields } from "../debugTrace";
+import { SpokenFocus } from "../layout/SpokenFocus";
 import { Text } from "../layout/Text";
 import { guideProse, guideText, setupType } from "../layout/typography";
 import { dpFor, dpUnit, scaleFor } from "../layout/designScale";
@@ -142,13 +143,7 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
       {/* The screen reader's one voice for the focus: the focused row's words and its tick, as a polite live region (Fire `announcingFocus`). */}
       {focused !== undefined && (
-        <View
-          accessible
-          aria-live="polite"
-          aria-label={spokenOf(focused)}
-          accessibilityValue={{ text: tickText(focused) }}
-          style={styles.voice}
-        />
+        <SpokenFocus words={spokenOf(focused)} value={tickText(focused)} />
       )}
       <View style={[styles.panel, panel]}>
         <View style={{ paddingHorizontal: s(24), paddingVertical: s(8) }}>
@@ -302,7 +297,6 @@ const stylesFor = (c: GuideColors) =>
   StyleSheet.create({
     // Fire's `LocalPanelColors.ground` is the guide's page.
     panel: { position: "absolute", backgroundColor: c.page },
-    voice: { position: "absolute", width: 1, height: 1, opacity: 0 },
     title: { color: c.textPrimary, ...guideText("400") },
     note: { color: c.textSecondary },
     name: { color: c.textPrimary },

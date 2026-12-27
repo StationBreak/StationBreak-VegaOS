@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import React, { useEffect } from "react";
-import { AccessibilityInfo, View } from "react-native";
+import React from "react";
+import { View } from "react-native";
+import { SpokenFocus } from "../layout/SpokenFocus";
 import { Text } from "../layout/Text";
 import { guideProse, guideText } from "../layout/typography";
 import { GUIDE_COLORS } from "../layout/guideTheme";
@@ -51,12 +52,7 @@ export function TrackPickerSheet(props: {
 }): React.JSX.Element {
   const { picker, s, left, bottom } = props;
   const colors = GUIDE_COLORS.dark;
-  // Fire's rows are real focused buttons, so each move is read; ours are drawn, so it is said.
   const under = picker.rows[picker.focus];
-  const said = under === undefined ? null : rowSpoken(under, picker.heading);
-  useEffect(() => {
-    if (said !== null) AccessibilityInfo.announceForAccessibility(said);
-  }, [said]);
   return (
     <View
       pointerEvents="none"
@@ -70,6 +66,9 @@ export function TrackPickerSheet(props: {
         ...chromeSurface(s),
       }}
     >
+      <SpokenFocus
+        words={under === undefined ? "" : rowSpoken(under, picker.heading)}
+      />
       {picker.heading && (
         <Text
           numberOfLines={1}
