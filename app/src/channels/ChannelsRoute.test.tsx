@@ -23,6 +23,7 @@ let mockScreen: {
   about?: string | null;
   days?: () => unknown;
   describe?: unknown;
+  onEdit(channelId: string): void;
   focus?: string | null;
   ctx?: { lineup: unknown; planned?: unknown };
 } | null = null;
@@ -647,6 +648,17 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     await settle();
     expect(screen()?.ctx).not.toBe(drawn);
     expect(screen()?.focus).toBe(change.id.value);
+  });
+
+  it("says a channel that could not be opened, not that a change was not saved", async () => {
+    await openStored(jest.fn());
+    await act(async () => screen()?.onEdit(change.id.value));
+    await settle();
+    expect(screen()?.notice).toBe(
+      "Couldn't open that channel. Nothing was changed.",
+    );
+    act(() => screen()?.onSelectRow());
+    expect(screen()?.notice).toBeNull();
   });
 
   it("resets the stored lineup with no forget, and says one that cannot be stored", async () => {

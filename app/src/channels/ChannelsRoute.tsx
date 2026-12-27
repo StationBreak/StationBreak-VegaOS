@@ -97,6 +97,8 @@ export interface ChannelsRouteProps {
 const NO_CHOICES: ViewerChoices = [];
 
 const NOT_READY = "Channels are still getting ready. Try again in a moment.";
+// Fire `builder_open_failed`.
+const OPEN_FAILED = "Couldn't open that channel. Nothing was changed.";
 
 // `lineup` showing the switch as last turned over `run`, when the stored lineup is what a screen edits.
 function withSwitch(lineup: Lineup, run: LineupResult): Lineup {
@@ -140,7 +142,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // changed or written over it: the read failed ("unread", Fire's read-only lineup) or took too long ("slow"). Or a
   // replan was rejected with the screen up ("replan", Fire's `Failed`). Null while all is well.
   const [failed, setFailed] = useState<
-    "save" | "replan" | "unread" | "slow" | "notReady" | null
+    "save" | "replan" | "unread" | "slow" | "notReady" | "open" | null
   >(null);
   // Read once, when the screen opens: the caller may hand in a new keeper object on every render.
   const opening = useRef(props.store);
@@ -167,9 +169,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // A new change, or a row opened, takes the last failure's line down (Fire clears its message then).
   const clearFailed = useCallback(() => {
     dropBuilder();
-    setFailed((was) =>
-      was === "save" || was === "replan" || was === "notReady" ? null : was,
-    );
+    setFailed((was) => (was === "unread" || was === "slow" ? was : null));
   }, [dropBuilder]);
   // Opens a builder with what `work` answers, unless the viewer has done something else by then.
   const awaitBuilder = useCallback(
@@ -196,7 +196,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         })
         .catch(() => {
           settled();
-          if (current()) setFailed("save");
+          if (current()) setFailed("open");
         });
     },
     [dropBuilder],
@@ -537,7 +537,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
           run.library,
         );
         if (draft === null) {
-          setFailed("save");
+          setFailed("open");
           return;
         }
         setCopyProblem(null);
@@ -737,7 +737,9 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
               ? failedText()
               : failed === "notReady"
                 ? NOT_READY
-                : null
+                : failed === "open"
+                  ? OPEN_FAILED
+                  : null
         }
         readOnly={
           failed === "unread"
