@@ -1808,7 +1808,8 @@ export function LiveScreen(props: LiveScreenProps) {
       // The key handler reads the channel from here, not from state: a press between this tune and React's commit is a normal press.
       latest.current = { ...latest.current, channel: number };
       setTuningChannel(number);
-      history.current.moveTo(number);
+      const tuned = dayOfChannel(latest.current.days, number);
+      if (tuned) history.current.moveTo(tuned.channel.id.value);
       remember(number);
       setTransportLine("");
       snowFrom.current = channelChange ? nowTune : null;

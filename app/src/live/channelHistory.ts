@@ -1,20 +1,21 @@
 // The channel before the one being watched, for Menu (Fire's `Tuned`: `previous`, set when the channel changes, kept for
-// this run only and never saved). No React or Vega imports.
+// this run only and never saved). Kept by channel id, as Fire,
+// so a renumbering does not move it to another channel. No React or Vega imports.
 import type { ChannelDay } from "@stationbreak/core";
-import { flipOrder } from "./onAir";
+import { flipEntries } from "./onAir";
 
 export class ChannelHistory {
-  private current: number | null = null;
+  private current: string | null = null;
 
-  private before: number | null = null;
+  private before: string | null = null;
 
   /** The channel the viewer left for this one; null until the channel has changed once. */
-  get previous(): number | null {
+  get previous(): string | null {
     return this.before;
   }
 
   /** `channel` is now the one watched. Moving to the channel already watched changes nothing. */
-  moveTo(channel: number): void {
+  moveTo(channel: string): void {
     if (this.current !== null && this.current !== channel) {
       this.before = this.current;
     }
@@ -23,7 +24,7 @@ export class ChannelHistory {
 }
 
 /**
- * Where Menu goes: the previous channel while the lineup still has it, else null (Fire: "nothing happens when there is no
+ * Where Menu goes: the previous channel's number in this lineup while it still has it, else null (Fire: "nothing happens when there is no
  * previous channel, or it is gone or off the air", `Flipper.previous`).
  */
 export function recallTarget(
@@ -31,5 +32,5 @@ export function recallTarget(
   days: readonly ChannelDay[],
 ): number | null {
   const wanted = history.previous;
-  return wanted !== null && flipOrder(days).includes(wanted) ? wanted : null;
+  return flipEntries(days).find((e) => e.id === wanted)?.number ?? null;
 }
