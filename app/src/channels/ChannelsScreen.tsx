@@ -31,6 +31,7 @@ import {
   numberBandOf,
   type NumberBand,
   openChannels,
+  rereadChannels,
   rowNote,
   rowStatus,
   stripeBandOf,
@@ -621,6 +622,12 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
       props.focus,
     ),
   );
+  // A context that moved on is followed here and kept, so the next press reads what is on screen.
+  const [readFrom, setReadFrom] = useState(ctx);
+  if (readFrom !== ctx) {
+    setReadFrom(ctx);
+    setScreen((now) => rereadChannels(now, ctx));
+  }
   // The handler always reads the screen of the last press, never one from a render it has not seen yet.
   const latest = useRef(screen);
   latest.current = screen;
