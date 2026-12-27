@@ -26,6 +26,7 @@ import {
   channelsKey,
   bandFlagText,
   groupFlagText,
+  groupSpokenText,
   HOUSEHOLD_FOCUS,
   NEW_FOCUS,
   numberBandOf,
@@ -159,7 +160,12 @@ function channelKeyOf(eventType: string): ChannelKey | null {
 
 /** One item of the list: a group heading, a channel row, or the Reset channels row that closes it. */
 type ListItem =
-  | { readonly kind: "heading"; readonly key: string; readonly title: string }
+  | {
+      readonly kind: "heading";
+      readonly key: string;
+      readonly title: string;
+      readonly spoken: string;
+    }
   | {
       readonly kind: "band";
       readonly key: string;
@@ -183,6 +189,7 @@ function itemsOf(rows: readonly ChannelRow[], canCreate: boolean): ListItem[] {
         kind: "heading",
         key: `heading:${row.group}`,
         title: groupFlagText(row.group, count),
+        spoken: groupSpokenText(row.group, count),
       });
       group = row.group;
       band = null;
@@ -254,12 +261,18 @@ function focusStyle(
 /** A group's flag (Fire `HeadingLine`): a 1 dp rule, then the name in capitals and how many channels it holds, in the teletype. */
 const HeadingLine = React.memo(function HeadingLine(props: {
   readonly title: string;
+  readonly spoken: string;
   readonly s: (px: number) => number;
 }): React.JSX.Element {
   const palette = useChannelsPalette();
-  const { title, s } = props;
+  const { title, spoken, s } = props;
   return (
-    <View accessibilityRole="header" style={{ paddingHorizontal: s(24) }}>
+    <View
+      accessible
+      accessibilityRole="header"
+      accessibilityLabel={spoken}
+      style={{ paddingHorizontal: s(24) }}
+    >
       <View style={{ height: s(2), backgroundColor: palette.line }} />
       <Text
         numberOfLines={1}
@@ -763,7 +776,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
   const renderItem = useCallback(
     ({ item }: { item: ListItem }): React.JSX.Element => {
       if (item.kind === "heading")
-        return <HeadingLine title={item.title} s={s} />;
+        return <HeadingLine title={item.title} spoken={item.spoken} s={s} />;
       if (item.kind === "band") return <BandLine band={item.band} s={s} />;
       if (item.kind === "household") {
         return (

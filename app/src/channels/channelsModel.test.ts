@@ -37,6 +37,7 @@ import {
   failedText,
   bandFlagText,
   groupFlagText,
+  groupSpokenText,
   groupTitle,
   numberBandOf,
   kidsBandText,
@@ -625,6 +626,8 @@ describe("the copy", () => {
   it("words a group's flag and a band's flag as Fire does", () => {
     expect(groupFlagText("on", 12)).toBe("ON THE AIR \u00b7 12");
     expect(groupFlagText("off", 0)).toBe("SWITCHED OFF \u00b7 0");
+    expect(groupSpokenText("on", 48)).toBe("On the air, 48 channels");
+    expect(groupSpokenText("off", 1)).toBe("Switched off, 1 channel");
     expect(bandFlagText("tots")).toBe("TOTS \u00b7 1-33");
     expect(bandFlagText("kids")).toBe("KIDS \u00b7 34-66");
     expect(bandFlagText("teens")).toBe("TEENS \u00b7 67-99");
