@@ -14,6 +14,7 @@ import {
 } from "./channelEdit";
 import { addBackListener } from "../stan/openingGate";
 import {
+  buildRefusalOf,
   freeNumbers,
   isStepsCancelled,
   type ChannelEdit,
@@ -46,7 +47,7 @@ import { useScaledStyles } from "../layout/useScaledStyles";
 import { ChannelsScreen } from "./ChannelsScreen";
 import { copyRandom, draftCopy } from "./channelCopy";
 import { failedText, type ChannelsContext, NEW_FOCUS } from "./channelsModel";
-import { bandFullLine, refusalLine } from "./familyText";
+import { refusalLine } from "./familyText";
 import { numberOfChannel, replanned } from "./replanned";
 import type { ViewerChoices } from "./viewerChoices";
 import {
@@ -499,14 +500,15 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       stored.then(
         (outcome) => {
           if (outcome.kind !== "saved") {
+            // The store's refusal is worded as the builder's own (Fire `messageOf`); anything else did not save.
             const why =
-              outcome.kind === "refused" ? outcome.refusal.kind : null;
+              outcome.kind === "refused"
+                ? buildRefusalOf(outcome.refusal, tier)
+                : null;
             failed(
-              why === "noFreeNumber"
-                ? bandFullLine(tier)
-                : why === "lastOn"
-                  ? "Keep at least one channel on."
-                  : "Couldn't save the channel. Try again.",
+              why === null
+                ? "Couldn't save the channel. Try again."
+                : refusalLine(why, { tier, number: null }),
             );
             return;
           }
