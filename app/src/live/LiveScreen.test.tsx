@@ -42,6 +42,7 @@ import { InfoPanel } from "./InfoPanel";
 import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
 import { CRASH_BACKOFF_MS, LiveRecovery } from "./liveRecovery";
 import { StaticNoise } from "./StaticNoise";
+import { StationCard } from "./StationCard";
 import type { ChannelSource } from "@stationbreak/core/src/engine/lineup/lineup";
 import { channelId } from "@stationbreak/core/src/model/channelId";
 import {
@@ -3901,6 +3902,28 @@ describe("LiveScreen", () => {
       jest.advanceTimersByTime(81 * MIN);
     });
     expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
+  });
+
+  it("cuts from one programme to the next with no stand-by card while it loads (Fire `Sitting`)", async () => {
+    const { source, pending } = fakePlayback();
+    // Item a ends at minute 60 and b follows it. The clock sits at minute 10.
+    const days = [
+      dayOf(1, [
+        [0, 60, "a", 0],
+        [60, 120, "b", 0],
+      ]),
+    ];
+    mount(source, {
+      run: { ...RUN, days, daysAt: () => days } as LineupResult,
+    });
+    await act(async () => pending[0].answer(TARGET));
+    act(() => controller().deps.onPlaying());
+    act(() => {
+      jest.advanceTimersByTime(50 * MIN + 1_000);
+    });
+    expect(pending.map((p) => p.id)).toEqual(["a", "b"]);
+    expect(mounted?.root.findAllByType(StaticNoise)).toHaveLength(0);
+    expect(mounted?.root.findAllByType(StationCard)).toHaveLength(0);
   });
 
   describe("the tune says the block it plays, in seconds (blocks are not minute-aligned; the guide shows minutes)", () => {

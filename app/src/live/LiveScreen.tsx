@@ -1566,6 +1566,9 @@ export function LiveScreen(props: LiveScreenProps) {
       offsetMs: number,
       token: number,
       options?: DescribeOptions,
+      // A cut at a block's end keeps the picture on screen until the new one or a failure: no stand-by card (Fire `Sitting`,
+      // `snow`). A card still up then (a slate, a dead tune) gives way to the stand-by card as before.
+      cut?: boolean,
     ) => {
       // Whatever is described now, a seek in place is no longer awaited.
       seekingInPlace.current = false;
@@ -1577,7 +1580,9 @@ export function LiveScreen(props: LiveScreenProps) {
         return;
       }
       const { playback: source } = latest.current;
-      setStatus({ kind: "loading" });
+      setStatus((s) =>
+        cut === true && s.kind === "playing" ? s : { kind: "loading" },
+      );
       // One held for its frozen frame goes now instead: a Pause and Play meanwhile must not resume it.
       if (playerToken.current === KEPT_FOR_FRAME) controller.current?.stop();
       // A seek's, a restart's or a fallback's old player keeps playing while the describe is in flight (a channel change has
@@ -1895,7 +1900,7 @@ export function LiveScreen(props: LiveScreenProps) {
           if (reuseAcrossRef.current) controller.current?.dropEngine();
           else controller.current?.stop();
         }
-        startAt(air, fromMs, token);
+        startAt(air, fromMs, token, undefined, atBlockStart);
       }
 
       const wait = msUntilBlockEnd(air, nowTune);
