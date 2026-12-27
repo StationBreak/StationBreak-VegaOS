@@ -254,8 +254,11 @@ export interface LiveScreenProps {
   readonly onUpdate?: () => void;
   /** The line under that row: updating, when it updated, or why it did not. */
   readonly updateLine?: string | null;
-  /** The guide's menu row, Channels: opens channel management (#89). With `about`, the guide's About entry: on that channel only (#504). */
-  readonly onChannels?: (about?: string) => void;
+  /**
+   * The guide's menu row, Channels: opens channel management (#89), with the number of the channel on. With `about`, the guide's About
+   * entry: on that channel only (#504).
+   */
+  readonly onChannels?: (about?: string, playing?: number) => void;
   /**
    * The Channels screen, drawn over the guide while it is open (Fire keeps the live picture in the guide's hole under it). The picture stays
    * where it is in the hole and the guide takes no keys; the slot is the screen, which reads its own.
@@ -3938,9 +3941,9 @@ export function LiveScreen(props: LiveScreenProps) {
       else if (item === "settings") {
         armDoor("sheet");
         setSettingsOpen(true);
-      } else onChannels?.();
+      } else onChannels?.(undefined, channel ?? undefined);
     },
-    [askToSignOut, armDoor, onChannels],
+    [askToSignOut, armDoor, onChannels, channel],
   );
   // The guide's About entry: the slot draws only a sheet at the side, so the guide stays in view under it.
   const onGuideAbout = useCallback(

@@ -48,7 +48,7 @@ import { ChannelsScreen } from "./ChannelsScreen";
 import { copyRandom, draftCopy } from "./channelCopy";
 import { failedText, type ChannelsContext, NEW_FOCUS } from "./channelsModel";
 import { refusalLine } from "./familyText";
-import { numberOfChannel, replanned } from "./replanned";
+import { channelAt, numberOfChannel, replanned } from "./replanned";
 import type { ViewerChoices } from "./viewerChoices";
 import {
   ChoicesWriter,
@@ -92,6 +92,8 @@ export interface ChannelsRouteProps {
   readonly onReplanning?: (replanning: Promise<LineupResult>) => void;
   /** The channel whose properties sheet to open on, from the guide; the screen closes when the sheet does. */
   readonly about?: string;
+  /** The number of the channel the live screen is on: the list opens on its row (Fire). */
+  readonly playing?: number;
 }
 
 const NO_CHOICES: ViewerChoices = [];
@@ -215,7 +217,10 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     | null
   >(null);
   const [copyProblem, setCopyProblem] = useState<string | null>(null);
-  const copiedFrom = useRef<string | null>(null);
+  // Starts on the playing channel; later, on the row a builder or a redraw came from.
+  const copiedFrom = useRef<string | null>(
+    props.playing === undefined ? null : channelAt(run, props.playing),
+  );
   // A stored change that failed is still drawn: the list is drawn again from the stored lineup (Fire never applies it).
   const behind = useRef(false);
   const [redrawn, setRedrawn] = useState(0);

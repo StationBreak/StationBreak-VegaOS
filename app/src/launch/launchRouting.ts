@@ -48,6 +48,8 @@ export type Screen =
       readonly stored?: ReadonlySet<string> | null;
       /** With `manage`: the channel whose properties sheet it opens on alone, from the guide's About (#504). */
       readonly about?: string;
+      /** With `manage`: the number of the channel the live screen is on, which the list opens on. */
+      readonly playing?: number;
       /** The channel the live screen tunes first: Watch after a change that needs a new screen. */
       readonly startChannel?: number | null;
       /** Watch with nothing changed: the live screen under the Channels screen tunes this in place (#729). */

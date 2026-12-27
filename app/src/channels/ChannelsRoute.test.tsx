@@ -40,6 +40,7 @@ const mockReplanned = jest.fn(
   (): Promise<unknown> => new Promise(() => undefined),
 );
 jest.mock("./replanned", () => ({
+  channelAt: jest.requireActual("./replanned").channelAt,
   numberOfChannel: () => mockNumber(),
   replanned: (...args: unknown[]) => mockReplanned(...(args as [])),
 }));
@@ -98,6 +99,26 @@ function open(
 }
 
 describe("ChannelsRoute opening read", () => {
+  it("opens the list on the row of the channel the live screen is on", async () => {
+    const run = {
+      ...RUN,
+      lineup: {
+        channels: [
+          { id: { value: "starter:example-one" }, defaultNumber: 3 },
+          { id: { value: "starter:example-two" }, defaultNumber: 7 },
+        ],
+      },
+    } as unknown as LineupResult;
+    open(
+      { read: () => Promise.resolve([]), write: jest.fn(), forget: jest.fn() },
+      { run, playing: 7 },
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(screen()?.focus).toBe("starter:example-two");
+  });
+
   it("a read that takes too long says still getting ready, not that the app needs an update, and stores nothing", async () => {
     const write = jest.fn(() => Promise.resolve(true));
     open({
