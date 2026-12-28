@@ -79,6 +79,8 @@ export class FlipSettler {
   /** Drops a flip that has not settled (a tune from elsewhere, the screen leaving). */
   cancel(): void {
     this.pending = null;
+    // A key still down belongs to the dropped flip: its release must not hurry a later press's tune.
+    this.keyDown = false;
     this.clearTimer();
   }
 
