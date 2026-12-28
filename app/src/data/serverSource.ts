@@ -1078,7 +1078,7 @@ export class ServerLineupSource implements LineupSource {
         );
         if (members.kind === "failure") {
           // Fire's collection pass: a collection the server cannot list is skipped and the rest are read. Anything else (a
-          // refused token, no connection, a cap) ends the pass.
+          // refused token, no connection, a cap) ends the pass. A 5xx is the server not listing it.
           if (members === TOO_BIG || members.error.kind !== "ServerError") {
             return false;
           }

@@ -23,6 +23,7 @@ import {
   USER_ID,
   hex,
   syntheticContent,
+  type FakeContent,
 } from "./testing/fakeJellyfin";
 
 // 2026-11-11T20:00:00Z, a Wednesday evening.
@@ -84,13 +85,11 @@ class AwkwardJellyfin extends FakeJellyfin {
     private readonly from: number = 0,
     // Rows the server claims beyond the ones it gives.
     private readonly missing: number = 0,
+    content: FakeContent = kind === "Movie"
+      ? syntheticContent(60, 0, 0)
+      : syntheticContent(0, 60, 1),
   ) {
-    super({
-      content:
-        kind === "Movie"
-          ? syntheticContent(60, 0, 0)
-          : syntheticContent(0, 60, 1),
-    });
+    super({ content });
   }
 
   override async send(request: RawRequest): Promise<RawResponse> {
@@ -161,6 +160,19 @@ describe("ServerLineupSource: a page the server cannot give as asked", () => {
     ).load(args());
     if (result.kind !== "ok") throw new Error(result.error.kind);
     expect(result.value.counts.series).toBe(59);
+  });
+
+  it("shares the skip budget between libraries", async () => {
+    const two = syntheticContent(60, 2, 30);
+    const skipping = (broken: number) =>
+      new AwkwardJellyfin(200, broken, "Movie", false, 0, 0, two);
+    const under = await (await signedIn(skipping(10))).load(args());
+    expect(under.kind).toBe("ok");
+    const over = await (await signedIn(skipping(11))).load(args());
+    expect(over).toMatchObject({
+      kind: "failure",
+      error: { kind: "NotJellyfin" },
+    });
   });
 
   it("drops the broken items and keeps their neighbours", async () => {
