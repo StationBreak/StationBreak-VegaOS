@@ -21,10 +21,13 @@ export function repairedDay(
   atMs: bigint,
   gone: ReadonlySet<CanonicalId>,
 ): ChannelDay {
+  // Asked first: reading `day.day` lays out a day restored from disk.
+  if (day.hidden !== null || !day.pool.some((item) => gone.has(item.id))) {
+    return day;
+  }
   const { blocks, startMs, endMs } = day.day;
   const pin = blocks.find((b) => atMs >= b.startMs && atMs < b.endMs);
-  if (day.hidden !== null || pin === undefined) return day;
-  if (!day.pool.some((item) => gone.has(item.id))) return day;
+  if (pin === undefined) return day;
 
   const halfHour = atMs - (atMs % KEPT_STEP_MS);
   const from = halfHour > startMs ? halfHour : startMs;

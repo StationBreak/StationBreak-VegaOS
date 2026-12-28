@@ -129,6 +129,16 @@ describe.each([1, 5])("repairedDay, rules format %i", (format) => {
     }
   });
 
+  it("does not lay out a day with nothing gone", () => {
+    const lazy = {
+      ...day(format),
+      get day(): ChannelDay["day"] {
+        throw new Error("laid out");
+      },
+    };
+    expect(repairedDay(lazy, AT, new Set())).toBe(lazy);
+  });
+
   it("is the same day when nothing of it is gone, or the moment is outside it", () => {
     expect(repairedDay(before, AT, new Set([idOf(99)]))).toBe(before);
     expect(repairedDay(before, before.day.endMs, gone)).toBe(before);

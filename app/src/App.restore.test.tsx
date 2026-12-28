@@ -3039,6 +3039,7 @@ describe("App launch", () => {
   describe("a launch with a stored lineup and library (#463)", () => {
     const STORED_RUN = {
       counts: { selectionEmpty: false, listedLibraries: 1 },
+      library: { snapshot: { items: [] } },
       days: [dayOf(1, FULL)],
       channels: [{ number: 1, name: "Stored", nowPlaying: null }],
       source: "server",
@@ -3046,6 +3047,7 @@ describe("App launch", () => {
     };
     const FRESH_RUN = {
       counts: { selectionEmpty: false, listedLibraries: 1 },
+      library: { snapshot: { items: [] } },
       days: [dayOf(1, FULL)],
       channels: [{ number: 1, name: "Fresh", nowPlaying: null }],
       source: "server",
@@ -3096,6 +3098,37 @@ describe("App launch", () => {
       await behind();
       expect(mockLoads[0].background).toBe(true);
       act(() => tree.unmount());
+    });
+
+    it("what the fetch brings goes through the repair of today's days, for this account (Fire LostRepair)", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const kept = jest
+        .spyOn(removedLibraries, "keptOverRefresh")
+        .mockResolvedValue({ ...FRESH_RUN, nowMs: 3n } as never);
+      const tree = await mount(<App />);
+      await settle();
+      await behind();
+      await act(async () => {
+        mockLoads[0].settle({ kind: "ok", value: FRESH_RUN });
+      });
+      expect(kept.mock.calls[0]!.slice(0, 3)).toEqual([
+        STORED_RUN,
+        FRESH_RUN,
+        {
+          server: SESSION.server.id.value,
+          user: SESSION.userId.value,
+        },
+      ]);
+      expect(mockLive.props?.run?.nowMs).toBe(3n);
+      const keeper = kept.mock.calls[0]![3];
+      await keeper.write("while wanted");
+      expect(await keeper.read()).toBe("while wanted");
+      kept.mockRestore();
+      act(() => tree.unmount());
+      // The screen is gone: a repair finishing late stores nothing.
+      await keeper.write("too late");
+      expect(await keeper.read()).toBe("while wanted");
     });
 
     it("the fetch's result replaces the lineup in use under the same live screen, and the library is kept after", async () => {

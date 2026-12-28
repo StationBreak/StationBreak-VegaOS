@@ -97,6 +97,7 @@ import {
   encodeRepairs,
   recordOf,
   withoutLibraries,
+  keptOverRefresh,
 } from "./data/removedLibraries";
 import { nothingBuilt } from "./data/lineupSource";
 import { firstChannel } from "./live/onAir";
@@ -1168,13 +1169,35 @@ const AppScreens = ({
           if (sessionLost(result.error)) service.signOut();
           return;
         }
-        const fresh = result.value;
         // Libraries that are gone or none listed is a fetch that built nothing: the stored lineup keeps playing.
-        if (nothingBuilt(fresh.counts) !== null) {
+        if (nothingBuilt(result.value.counts) !== null) {
           trace("refresh:failed", "empty");
           state.refusedAt = Date.now();
           return;
         }
+        // Programmes the server no longer lists leave today's days without moving the rest (Fire `LostRepair`).
+        const playing = screenNow.current;
+        const repairs = deviceRepairs();
+        const fresh =
+          playing.kind === "channels" && session !== null
+            ? await keptOverRefresh(
+                playing.run,
+                result.value,
+                {
+                  server: session.server.id.value,
+                  user: session.userId.value,
+                },
+                {
+                  read: () => repairs.read(),
+                  // A library change while this ran: that load's record stands.
+                  write: async (text) => {
+                    if (wanted()) await repairs.write(text);
+                  },
+                },
+                BigInt(Date.now()),
+              )
+            : result.value;
+        if (!wanted()) return;
         state.fetched = fresh;
         state.fetchedAt = Date.now();
         const now = screenNow.current;
