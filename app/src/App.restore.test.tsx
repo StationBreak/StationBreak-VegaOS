@@ -3170,25 +3170,26 @@ describe("App launch", () => {
           });
         });
       };
-      await fails(0, "ServerError");
-      await act(async () => {
-        jest.advanceTimersByTime(2 * STAY_CHECK_MS);
-      });
-      expect(mockLoads).toHaveLength(1);
-      await comeBack();
+      const check = async (ms: number) => {
+        await act(async () => {
+          jest.advanceTimersByTime(ms);
+        });
+      };
+      // Unreachable: the very next check asks again.
+      await fails(0, "Timeout");
+      await check(STAY_CHECK_MS);
       expect(mockLoads).toHaveLength(2);
+      // Refused: the checks wait, a return does not.
       await fails(1, "ServerError");
-      await act(async () => {
-        jest.advanceTimersByTime(STAY_CURRENT_MS + STAY_CHECK_MS);
-      });
-      expect(mockLoads).toHaveLength(3);
-      await fails(2, "Timeout");
+      await check(2 * STAY_CHECK_MS);
+      expect(mockLoads).toHaveLength(2);
       await comeBack();
-      await fails(3, "Timeout");
-      await act(async () => {
-        jest.advanceTimersByTime(STAY_CURRENT_MS + STAY_CHECK_MS);
-      });
-      expect(mockLoads).toHaveLength(5);
+      expect(mockLoads).toHaveLength(3);
+      await fails(2, "ServerError");
+      await check(STAY_CURRENT_MS - STAY_CHECK_MS);
+      expect(mockLoads).toHaveLength(3);
+      await check(2 * STAY_CHECK_MS);
+      expect(mockLoads).toHaveLength(4);
       act(() => tree.unmount());
     });
 

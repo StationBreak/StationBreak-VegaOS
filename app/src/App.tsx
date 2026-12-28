@@ -1109,7 +1109,7 @@ const AppScreens = ({
     busy: boolean;
     // When the library in use was last read from the server; 0 until a launch from stored data has fetched.
     fetchedAt: number;
-    /** When a fetch behind live TV last ran and was refused. */
+    // When a fetch behind live TV last ran and was refused.
     refusedAt: number;
     librariesChanged: boolean;
     readonly fetch: () => Promise<void>;
