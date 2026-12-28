@@ -2,18 +2,19 @@
 
 import { addBackListener } from "../stan/openingGate";
 import React, { useEffect, useRef, useState } from "react";
+import type { MediaServerError } from "@stationbreak/core";
 import type { ProbeOutcome } from "../session";
 import { SignInScreen, type SignInScreenProps } from "../signin/SignInScreen";
 import type { DebugPreset } from "../signin/debugPreset";
-import { LaunchChecking } from "./LaunchScreens";
+import { LaunchChecking, LaunchUnavailable } from "./LaunchScreens";
 import { ServerScreen, type ConnectedServer } from "./ServerScreen";
 import { phaseForProbe, displayName, type ServerPhase } from "./serverPhase";
 import { WelcomeScreen } from "./WelcomeScreen";
 
 // The steps before the library picker, as the Fire app's navigation graph has them (`AppNavHost`): Welcome, then the server step, then
 // sign-in. Launch opens Welcome when no server is stored (Back leaves the app); with a stored server it asks that server first (Fire's
-// `LaunchRouter.signIn`: a credential-free `connect`), then opens sign-in for it, or the server step with the answer when it cannot be
-// used. After a sign-out from the guide, or Change server, it opens the server step with the stored address (`serverScreen`, Fire's `afterSignOut`). "Step n of 3" shows only in a
+// `LaunchRouter.signIn`: a credential-free `connect`), then opens sign-in for it; when it cannot be asked, the "Can't connect to your
+// server" screen with Retry and Change server; for a stored http address that needs its yes again, the server step. After a sign-out from the guide, or Change server, it opens the server step with the stored address (`serverScreen`, Fire's `afterSignOut`). "Step n of 3" shows only in a
 // flow that was started at Welcome.
 
 /** `launch`: ask the stored server, then sign in. `serverScreen`: open the server step (after a sign-out, or Change server). */
@@ -44,6 +45,7 @@ export interface SetupFlowProps extends Pick<
 type Step =
   | { readonly kind: "checking" }
   | { readonly kind: "welcome" }
+  | { readonly kind: "unavailable"; readonly error: MediaServerError }
   | {
       readonly kind: "server";
       readonly firstRun: boolean;
@@ -79,7 +81,7 @@ export const SetupFlow = (props: SetupFlowProps) => {
   const firstRun = "firstRun" in step && step.firstRun;
   useEffect(() => onFirstRun?.(firstRun), [firstRun, onFirstRun]);
 
-  // Launch with a stored server: ask it once, then sign in for it, or say why not on the server step. `probe` is read through a
+  // Launch with a stored server: ask it once, then sign in for it, or say why not. `probe` is read through a
   // ref: the app passes a new function on every draw, and asking again for that would drop the answer on its way.
   const probeRef = useRef(probe);
   probeRef.current = probe;
@@ -98,8 +100,10 @@ export const SetupFlow = (props: SetupFlowProps) => {
             name: displayName(phase.found.name),
           },
         });
+      } else if (phase.kind === "Failed") {
+        setStep({ kind: "unavailable", error: phase.error });
       } else {
-        // A stored http address that needs its yes again (`ConfirmAddress`), or a server that cannot be asked.
+        // A stored http address that needs its yes again (Fire's `ConfirmAddress`).
         setStep({
           kind: "server",
           firstRun: false,
@@ -134,6 +138,21 @@ export const SetupFlow = (props: SetupFlowProps) => {
   switch (step.kind) {
     case "checking":
       return <LaunchChecking />;
+    case "unavailable":
+      return (
+        <LaunchUnavailable
+          error={step.error}
+          onRetry={() => setStep({ kind: "checking" })}
+          onChangeServer={() => {
+            noticeDone();
+            setStep({
+              kind: "server",
+              firstRun: false,
+              address: initialAddress,
+            });
+          }}
+        />
+      );
     case "welcome":
       return (
         <WelcomeScreen
