@@ -195,21 +195,60 @@ describe("the setup flow", () => {
       act(() => tree.unmount());
     });
 
-    it("a server that cannot be asked opens the server step with the address and the reason", async () => {
-      const { tree } = flow({
+    const unreachable: ProbeOutcome = {
+      ok: false,
+      error: { kind: "Timeout", causes: [] },
+    };
+
+    it("a server that cannot be asked shows Can't connect, with Retry focused; Retry asks again", async () => {
+      const back = captureBack();
+      const answers = [unreachable, unreachable, FOUND];
+      const { tree, probe } = flow({
         initialAddress: "https://media.example",
-        probe: () =>
-          Promise.resolve({
-            ok: false,
-            error: { kind: "Timeout", causes: [] },
-          }),
+        probe: () => Promise.resolve(answers.shift()!),
       });
       await settle();
+      expect(drawn(tree)).toContain("Can’t connect to your server");
+      expect(buttons(tree)).toEqual(["Retry", "Change server"]);
+      expect(preferred(tree)).toEqual(["Retry"]);
+      // Nothing is beneath it: Back leaves the app.
+      expect(back.pressBack()).toBe(false);
+      press(tree, "Retry");
+      expect(drawn(tree)).toContain("Checking your server…");
+      await settle();
+      expect(preferred(tree)).toEqual(["Retry"]);
+      press(tree, "Retry");
+      await settle();
+      expect(drawn(tree)).toContain("Sign in to Synthetic");
+      expect(probe).toHaveBeenCalledTimes(3);
+      act(() => tree.unmount());
+      back.restore();
+    });
+
+    it("Change server there opens the server step with the address, and drops the refusal line", async () => {
+      const back = captureBack();
+      const answers = [unreachable, FOUND];
+      const { tree } = flow({
+        initialAddress: "https://media.example",
+        notice: "The server no longer accepts this sign-in.",
+        probe: () => Promise.resolve(answers.shift()!),
+      });
+      await settle();
+      press(tree, "Change server");
       expect(drawn(tree)).toContain("Connect to your Jellyfin server");
       expect(drawn(tree)).not.toContain("Step ");
       expect(valueOf(tree, "Server address")).toBe("https://media.example");
-      expect(buttons(tree)).toEqual(["Test", "Retry", "Edit address"]);
+      expect(back.pressBack()).toBe(false);
+      await act(async () => {
+        press(tree, "Test");
+      });
+      press(tree, "Continue");
+      expect(drawn(tree)).toContain("Sign in to Synthetic");
+      expect(drawn(tree)).not.toContain(
+        "The server no longer accepts this sign-in.",
+      );
       act(() => tree.unmount());
+      back.restore();
     });
 
     it("a stored http address asks for its yes again, on the server step", async () => {

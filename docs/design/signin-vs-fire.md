@@ -35,8 +35,9 @@ Show, Sign in, Quick Connect). The step markers show only in a flow that began a
 The server step's Continue stores the address, as Fire's does, and drops a stored session for another server.
 
 Where a step opens: Welcome when no server address is stored (Back leaves the app); with a stored server, launch asks it once ("Checking
-your server…", Fire's `LaunchRouter.signIn`) and opens sign-in for it, or the server step with the reason when it cannot be asked (or with
-the cleartext dialog again for a stored http address); after a sign-out, or Change server, the server step with the stored address; Switch
+your server…", Fire's `LaunchRouter.signIn`) and opens sign-in for it, or "Can't connect to your server" when it cannot be asked (Retry,
+focused, asks again; Change server opens the server step with the stored address; Back leaves the app), or the server step with the
+cleartext dialog again for a stored http address; after a sign-out, or Change server, the server step with the stored address; Switch
 user goes to sign-in for the stored server.
 
 Focus: the server step opens on the field, then follows the phase (Cancel while testing, Continue when found, the error's first step on an
@@ -77,7 +78,7 @@ may offer unencrypted http (`known-limitations.md`, #270); Fire does not fall ba
 
 Sign-in opens after a launch with the last server's address in the field and, after a refused session, one line why (Fire's
 `error_session_expired_message` and `error_server_mismatch_message`). Change server on the "Can't connect to your server" screen
-opens the same screen with the address still filled in (as Fire does).
+opens the server step with the address still filled in (as Fire does).
 
 ## Quick Connect over plain http (security review of #276)
 
