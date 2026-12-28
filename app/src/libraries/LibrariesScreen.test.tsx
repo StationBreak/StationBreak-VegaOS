@@ -116,7 +116,7 @@ describe("the library picker screen", () => {
       tree.root.find(
         (n) =>
           n.props.role === "switch" &&
-          n.props["aria-label"] === COLLECTIONS_TEXT.label,
+          String(n.props["aria-label"]).startsWith(COLLECTIONS_TEXT.label),
       );
     await act(async () => {
       (collections(first).props.onPress as () => void)();
@@ -231,7 +231,7 @@ describe("the library picker screen", () => {
       tree.root.find(
         (n) =>
           n.props.role === "switch" &&
-          n.props["aria-label"] === COLLECTIONS_TEXT.label,
+          String(n.props["aria-label"]).startsWith(COLLECTIONS_TEXT.label),
       );
     const flip = (tree: ReactTestRenderer) =>
       act(async () => {
@@ -243,6 +243,10 @@ describe("the library picker screen", () => {
       const tree = mount({ list: () => Promise.resolve(ok(LIBS)) });
       await settled();
       expect(row(tree).props["aria-checked"]).toBe(true);
+      // Read with what collections are (Fire merges the row).
+      expect(row(tree).props["aria-label"]).toContain(
+        "Not sure? Leave this on.",
+      );
       const t = text(tree);
       expect(t).toContain("Use my collections");
       expect(t).toContain(
