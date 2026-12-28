@@ -43,6 +43,7 @@ import { LiveScreen, type LiveScreenProps } from "./LiveScreen";
 import { CRASH_BACKOFF_MS, LiveRecovery } from "./liveRecovery";
 import { StaticNoise } from "./StaticNoise";
 import { StationCard } from "./StationCard";
+import { KeplerVideoSurfaceView } from "@amazon-devices/react-native-w3cmedia";
 import type { ChannelSource } from "@stationbreak/core/src/engine/lineup/lineup";
 import { channelId } from "@stationbreak/core/src/model/channelId";
 import {
@@ -3927,6 +3928,85 @@ describe("LiveScreen", () => {
     // A cut that fails still says so.
     await act(async () => pending[1].reject());
     expect(mounted?.root.findAllByType(StationCard)).toHaveLength(1);
+  });
+
+  describe("a cut at a block's end keeps the old player until the new one plays", () => {
+    // Item a ends at minute 60 and b follows it on channel 1; channel 2 has one item all day.
+    const cutNow = async () => {
+      const { source, pending } = fakePlayback();
+      const days = [
+        dayOf(1, [
+          [0, 60, "a", 0],
+          [60, 120, "b", 0],
+        ]),
+        dayOf(2, [[0, 24 * 60, "c", 0]]),
+      ];
+      mount(source, {
+        run: { ...RUN, days, daysAt: () => days } as LineupResult,
+      });
+      await act(async () => pending[0].answer(TARGET));
+      const old = controller();
+      act(() => old.deps.onPlaying());
+      act(() => {
+        jest.advanceTimersByTime(50 * MIN + 1_000);
+      });
+      // While the next item is described there is still one player.
+      expect(mockControllers).toHaveLength(1);
+      await act(async () => pending[1].answer(NEXT_TARGET));
+      expect(mockControllers).toHaveLength(2);
+      expect(controller().start).toHaveBeenCalledWith(NEXT_TARGET);
+      expect(old.stop).not.toHaveBeenCalled();
+      expect(surfaces()).toHaveLength(2);
+      return { old, next: controller(), pending };
+    };
+    const surfaces = () =>
+      mounted?.root.findAllByType(KeplerVideoSurfaceView) ?? [];
+    const cards = () => mounted?.root.findAllByType(StationCard) ?? [];
+
+    it("releases the old one at the new one's first picture, and hears nothing more from it", async () => {
+      const { old, next, pending } = await cutNow();
+      act(() => {
+        old.deps.onError("stream");
+        old.deps.onPlaying();
+      });
+      expect(old.stop).not.toHaveBeenCalled();
+      expect(pending).toHaveLength(2);
+      act(() => next.deps.onPlaying());
+      expect(old.stop).toHaveBeenCalledTimes(1);
+      expect(next.stop).not.toHaveBeenCalled();
+      expect(surfaces()).toHaveLength(1);
+      expect(cards()).toHaveLength(0);
+    });
+
+    it("releases both when the new one fails", async () => {
+      const { old, next } = await cutNow();
+      act(() => next.deps.onError("timeout"));
+      expect(old.stop).toHaveBeenCalled();
+      expect(next.stop).toHaveBeenCalled();
+      expect(surfaces()).toHaveLength(1);
+      expect(cards()).toHaveLength(1);
+    });
+
+    it("releases the old one at once when the channel is flipped", async () => {
+      const { old, next } = await cutNow();
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      act(() => {
+        jest.advanceTimersByTime(1000);
+      });
+      expect(old.stop).toHaveBeenCalledTimes(1);
+      expect(next.stop).toHaveBeenCalled();
+      expect(surfaces()).toHaveLength(1);
+      expect(mockControllers).toHaveLength(2);
+    });
+
+    it("releases both before returning when the app goes to the background", async () => {
+      const { old, next } = await cutNow();
+      app.send("background");
+      expect(old.releaseNow).toHaveBeenCalledTimes(1);
+      expect(next.releaseNow).toHaveBeenCalledTimes(1);
+      expect(surfaces()).toHaveLength(1);
+    });
   });
 
   describe("the tune says the block it plays, in seconds (blocks are not minute-aligned; the guide shows minutes)", () => {
