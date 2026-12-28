@@ -3039,6 +3039,7 @@ describe("App launch", () => {
   describe("a launch with a stored lineup and library (#463)", () => {
     const STORED_RUN = {
       counts: { selectionEmpty: false, listedLibraries: 1 },
+      library: { snapshot: { items: [] } },
       days: [dayOf(1, FULL)],
       channels: [{ number: 1, name: "Stored", nowPlaying: null }],
       source: "server",
@@ -3046,6 +3047,7 @@ describe("App launch", () => {
     };
     const FRESH_RUN = {
       counts: { selectionEmpty: false, listedLibraries: 1 },
+      library: { snapshot: { items: [] } },
       days: [dayOf(1, FULL)],
       channels: [{ number: 1, name: "Fresh", nowPlaying: null }],
       source: "server",

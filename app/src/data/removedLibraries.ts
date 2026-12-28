@@ -1,10 +1,12 @@
-// A library unticked in Settings leaves the air before "Saved.": today's days are repaired over the snapshot the lineup was
+// A library unticked in Settings leaves the air before "Saved.", and programmes a fetch behind live TV no longer finds leave
+// it without moving what airs (Fire `LostRepair`; no successor match here): today's days are repaired over the snapshot the lineup was
 // built from (core `repairedDay`), so nothing is asked of the server. What was repaired is recorded (Fire `TodayRepairs`)
 // and laid over the days built afterwards, a restart's and a Channels replan's included, until the day ends. Fire
 // `BuiltInScheduleSource`'s selection repair. No React or Vega imports.
 import {
   composedDay,
   repairedDay,
+  type CanonicalId,
   type ChannelDay,
   type LineupChannel,
   type ScheduleBlock,
@@ -36,11 +38,22 @@ export async function withoutLibraries(
   ticked: ReadonlySet<string>,
   atMs: bigint,
 ): Promise<LineupResult> {
-  const gone = new Set(
-    run.library.snapshot.items
-      .filter((entry) => !ticked.has(entry.libraryId))
-      .map((entry) => entry.item.id),
+  return withoutItems(
+    run,
+    new Set(
+      run.library.snapshot.items
+        .filter((entry) => !ticked.has(entry.libraryId))
+        .map((entry) => entry.item.id),
+    ),
+    atMs,
   );
+}
+
+async function withoutItems(
+  run: LineupResult,
+  gone: ReadonlySet<CanonicalId>,
+  atMs: bigint,
+): Promise<LineupResult> {
   if (gone.size === 0) return run;
   const days: ChannelDay[] = [];
   for (const day of run.days) {
@@ -48,6 +61,38 @@ export async function withoutLibraries(
     await yieldNow();
   }
   return { ...run, days };
+}
+
+/**
+ * `fresh`, a fetch of the same libraries as `playing`'s, with today's days repaired for the items it no longer lists
+ * rather than laid out anew (Fire keeps the day and fixes only those blocks). The repair is written to `keeper` for a
+ * restart. `fresh` itself when nothing is gone.
+ */
+export async function keptOverRefresh(
+  playing: LineupResult,
+  fresh: LineupResult,
+  account: { readonly server: string; readonly user: string },
+  keeper: {
+    read(): Promise<string | null>;
+    write(text: string | null): Promise<unknown>;
+  },
+  atMs: bigint,
+): Promise<LineupResult> {
+  const listed = new Set(fresh.library.snapshot.items.map((e) => e.item.id));
+  const gone = new Set<CanonicalId>();
+  for (const entry of playing.library.snapshot.items) {
+    if (!listed.has(entry.item.id)) gone.add(entry.item.id);
+  }
+  const without = await withoutItems(playing, gone, atMs);
+  if (without === playing) return fresh;
+  const record = recordOf(
+    account,
+    playing,
+    without,
+    decodeRepairs(await keeper.read(), account.server, account.user),
+  );
+  await keeper.write(encodeRepairs(record));
+  return repairedRun(fresh, record, () => void keeper.write(null));
 }
 
 /** What `after` repaired of `before`, over what `previous` still holds for the other channels. */

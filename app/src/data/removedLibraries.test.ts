@@ -3,6 +3,7 @@ import type { LineupResult } from "./lineupSource";
 import {
   decodeRepairs,
   encodeRepairs,
+  keptOverRefresh,
   recordOf,
   repairedRun,
   withoutLibraries,
@@ -58,6 +59,55 @@ describe("a removed library's programmes", () => {
     const after = await withoutLibraries(run, others, NOW_MS);
     return { after, record: recordOf(account, run, after, null) };
   };
+
+  // A fetch's run: the same days built anew, over a library without the gone items.
+  const fetched = (): LineupResult => ({
+    ...run,
+    library: {
+      ...run.library,
+      snapshot: {
+        ...run.library.snapshot,
+        items: run.library.snapshot.items.filter((e) => !gone.has(e.item.id)),
+      },
+    },
+  });
+  const keeper = () => ({
+    read: jest.fn(async (): Promise<string | null> => null),
+    write: jest.fn(async (_text: string | null) => true),
+  });
+
+  it("a fetch that lists everything is shown as built, and nothing is written", async () => {
+    const kept = keeper();
+    const fresh = { ...run };
+    expect(
+      await keptOverRefresh(
+        run,
+        fresh,
+        { server: "s", user: "u" },
+        kept,
+        NOW_MS,
+      ),
+    ).toBe(fresh);
+    expect(kept.write).not.toHaveBeenCalled();
+  });
+
+  it("a fetch with items gone keeps today's days as repaired, and writes the repair", async () => {
+    const kept = keeper();
+    const after = await withoutLibraries(run, others, NOW_MS);
+    const shown = await keptOverRefresh(
+      run,
+      fetched(),
+      { server: "server", user: "user" },
+      kept,
+      NOW_MS,
+    );
+    expect(shown.days.map((d) => d.day.blocks)).toEqual(
+      after.days.map((d) => d.day.blocks),
+    );
+    expect(
+      decodeRepairs(kept.write.mock.calls[0]![0], "server", "user"),
+    ).not.toBeNull();
+  });
 
   it("is read back as written, by its account only", async () => {
     const { record: written } = await record();
