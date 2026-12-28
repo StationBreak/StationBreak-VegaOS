@@ -259,6 +259,8 @@ const LiveRoute = (props: {
   onChannels: (about?: string, playing?: number) => void;
   /** The Channels screen, over the guide while it is open (`LiveScreen`'s `channelsSlot`). */
   channelsSlot?: React.ReactNode;
+  /** Closes that screen when the app goes to the background, where that drops nothing (`LiveScreen`'s `onCloseSlot`). */
+  onCloseSlot?: () => void;
   /** The Settings sheet's Libraries row (a server lineup): the library picker, which replaces the live screen. Absent for the demo data. */
   onLibraries?: () => void;
   /** The Settings sheet's Update library row (a server lineup): rebuilds the lineup for the stored choice. Absent for the demo data. */
@@ -332,6 +334,7 @@ const LiveRoute = (props: {
           serverName={serverName}
           onChannels={props.onChannels}
           channelsSlot={props.channelsSlot}
+          onCloseSlot={props.onCloseSlot}
           onLibraries={props.onLibraries}
           onUpdate={props.onUpdate}
           updateLine={props.updateLine}
@@ -1599,6 +1602,11 @@ const AppScreens = ({
                 onDone={() => leaveLibraries(live)}
               />
             ) : undefined
+          }
+          // The Libraries panel closes as with Back (a change still out goes on). Channels and About only plan their saved changes
+          // when they close themselves, so they are left open.
+          onCloseSlot={
+            live.view === "libraries" ? () => leaveLibraries(live) : undefined
           }
           onLibraries={
             run.source === "server" ? () => changeLibraries(run) : undefined

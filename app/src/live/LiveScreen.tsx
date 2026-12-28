@@ -264,6 +264,11 @@ export interface LiveScreenProps {
    * where it is in the hole and the guide takes no keys; the slot is the screen, which reads its own.
    */
   readonly channelsSlot?: React.ReactNode;
+  /**
+   * Closes `channelsSlot` when the app goes to the background (Fire `CloseGuideOnPause`), and the guide closes with it. Absent: what is
+   * in the slot cannot be closed from outside without dropping a change (Channels, its About sheet), so it and the guide stay.
+   */
+  readonly onCloseSlot?: () => void;
   /** The channel number to tune first (Watch on the Channels screen); absent or not on the air, the saved channel, else the first. */
   readonly startChannel?: number | null;
   /** Watch on the Channels screen: each new object tunes its channel in place, as a pick in the guide does (#729). */
@@ -1251,9 +1256,9 @@ export function LiveScreen(props: LiveScreenProps) {
   // to the live picture.
   // Held in a ref, like the controller and the settler: it has state, and the settler's first-render `tune` reads it.
   const gate = useRef<BackgroundGate | null>(null);
-  // Whether the app's screen over the guide (Channels, About, Libraries) is up, for the gate made once below.
-  const slotUp = useRef(false);
-  slotUp.current = channelsSlot != null;
+  // The app's screen over the guide (Channels, About, Libraries), and how to close it, for the gate made once below.
+  const slot = useRef<{ up: boolean; close?: () => void }>({ up: false });
+  slot.current = { up: channelsSlot != null, close: props.onCloseSlot };
   if (gate.current === null) {
     gate.current = new BackgroundGate({
       dropTune: () => {
@@ -1263,8 +1268,10 @@ export function LiveScreen(props: LiveScreenProps) {
         // Before this returns: Vega ends an app that still holds its player shortly after it leaves (#921).
         controller.current?.releaseNow();
         // Fire `CloseGuideOnPause`: the return shows the picture, not the guide or what was open in it. Kept while a sign-out runs
-        // (its "server couldn't be told" step is in the guide) and under the app's own screen, which only the app can close.
-        if (!signingOut.current && !slotUp.current) {
+        // (its "server couldn't be told" step is in the guide) and under an app screen that cannot be closed from here (`onCloseSlot`).
+        const { up, close } = slot.current;
+        if (!signingOut.current && (!up || close !== undefined)) {
+          close?.();
           guideOpenRef.current = false;
           setGuideOpen(false);
         }

@@ -3697,7 +3697,20 @@ describe("LiveScreen", () => {
       expect(mockQuestionProps?.notTold).toBe(true);
     });
 
-    it("leaves the guide under the app's own screen over it", async () => {
+    it("closes a screen of the app's that can be closed, and the guide under it, once", async () => {
+      const onCloseSlot = jest.fn();
+      await openGuide({
+        channelsSlot: <View testID="channels-slot" />,
+        onCloseSlot,
+      });
+      app.send("background");
+      app.send("background");
+      app.send("active");
+      expect(onCloseSlot).toHaveBeenCalledTimes(1);
+      expect(mockGuideMounted).toBe(false);
+    });
+
+    it("leaves the guide under a screen of the app's that cannot be closed from outside", async () => {
       await openGuide({ channelsSlot: <View testID="channels-slot" /> });
       app.send("background");
       app.send("active");
