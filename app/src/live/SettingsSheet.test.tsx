@@ -1076,3 +1076,15 @@ describe("SettingsSheet: Fire's row looks (GuideSettingsSheet.kt, CapRow.kt at 2
     }
   });
 });
+
+it("marks the title and each section flag as a heading, the flag said in its own case (Fire `SectionFlag`)", () => {
+  const { tree } = mount();
+  const headings = tree.root.findAll(
+    (n) => (n.type as unknown) === "Text" && n.props.role === "heading",
+  );
+  expect(headings.length).toBeGreaterThan(1);
+  expect(headings[0].props.children).toBe("Settings");
+  for (const flag of headings.slice(1)) {
+    expect(flag.props.children).toBe(flag.props["aria-label"].toUpperCase());
+  }
+});

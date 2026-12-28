@@ -397,6 +397,7 @@ export function SettingsSheet({
         <Text
           testID="settings-title"
           style={styles.title}
+          role="heading"
           onLayout={(e) => measure("title", e.nativeEvent.layout.height)}
         >
           Settings
@@ -424,7 +425,14 @@ export function SettingsSheet({
                   })
                 }
               >
-                <Text style={styles.flag}>{group.flag.toUpperCase()}</Text>
+                {/* Said as a heading, in its own case (Fire `SectionFlag`). */}
+                <Text
+                  style={styles.flag}
+                  role="heading"
+                  aria-label={group.flag}
+                >
+                  {group.flag.toUpperCase()}
+                </Text>
                 {group.rows.map((r) => (
                   <View
                     key={r}
