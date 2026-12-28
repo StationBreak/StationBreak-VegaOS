@@ -30,7 +30,7 @@ let mockScreen: {
   ctx?: { lineup: unknown; planned?: unknown };
 } | null = null;
 jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
-let mockEdit: { onDelete(): void } | null = null;
+let mockEdit: { onDelete(): void; onBack(): void } | null = null;
 jest.mock("./EditChannelScreen", () => ({
   EditChannelScreen: (props: typeof mockEdit) => {
     mockEdit = props;
@@ -717,6 +717,31 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     await act(async () => mockEdit?.onDelete());
     await settle();
     expect(screen()?.focus).toBe("starter:example-off");
+  });
+
+  it("keeps a channel that could not be deleted, and Back returns to it", async () => {
+    spies = [
+      jest
+        .spyOn(channelEdit, "draftEdit")
+        .mockReturnValue({ tier: null } as never),
+      jest
+        .spyOn(channelEdit, "deletePlan")
+        .mockReturnValue({ kind: "edit", edit: change } as never),
+      jest
+        .spyOn(channelsModel, "rowsOf")
+        .mockReturnValue([
+          { id: change.id.value },
+          { id: "starter:example-off" },
+        ] as never),
+    ];
+    await openStored(jest.fn(() => Promise.resolve({ kind: "failed" })));
+    await act(async () => screen()?.onEdit(change.id.value));
+    await settle();
+    await act(async () => mockEdit?.onDelete());
+    await settle();
+    await act(async () => mockEdit?.onBack());
+    await settle();
+    expect(screen()?.focus).toBe(change.id.value);
   });
 
   it("resets the stored lineup with no forget, and says one that cannot be stored", async () => {
