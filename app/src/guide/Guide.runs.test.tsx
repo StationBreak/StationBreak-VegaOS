@@ -143,6 +143,10 @@ it("marks only the focused cell selected, as Fire", () => {
   const none = [false, false, false, false, false, false];
   act(() => mockKeys({ eventType: "menu", eventKeyAction: 0 }));
   expect(selected()).toEqual(none);
+  // A held Menu repeats without a release, and does not close what it opened.
+  act(() => mockKeys({ eventType: "menu", eventKeyAction: 0 }));
+  expect(selected()).toEqual(none);
+  act(() => mockKeys({ eventType: "menu", eventKeyAction: 1 }));
   act(() => mockKeys({ eventType: "menu", eventKeyAction: 0 }));
   expect(selected()).toEqual([false, true, false, false, false, false]);
   act(() => mockKeys({ eventType: "left", eventKeyAction: 0 }));

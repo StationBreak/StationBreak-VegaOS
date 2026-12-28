@@ -56,8 +56,10 @@ function mount(
   return tree;
 }
 
-const press = (eventType: string) =>
+const press = (eventType: string) => {
   act(() => mockHandler({ eventType, eventKeyAction: 0 }));
+  act(() => mockHandler({ eventType, eventKeyAction: 1 }));
+};
 
 const hosts = (tree: ReactTestRenderer, testID: string) =>
   tree.root.findAll(

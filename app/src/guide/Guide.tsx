@@ -961,6 +961,8 @@ export function Guide(props: GuideProps) {
   // One each, so Up then Down is never taken for one held key.
   const upRepeat = useOkRepeat();
   const downRepeat = useOkRepeat();
+  // Menu opens or closes the menu once a press (Fire `guideKey`): held, it would flap the sheet.
+  const menuRepeat = useOkRepeat();
   useTVEventHandler(
     unlessOpening((event) => {
       // Debug builds only (the literal `__DEV__`, so a release bundle folds this away): a key the guide gives no meaning asks for the
@@ -990,11 +992,12 @@ export function Guide(props: GuideProps) {
       }
       const key = keyOf(event.eventType);
       const released = event.eventKeyAction === 1;
-      const repeat = okRepeat(key === "select", released);
+      const okHeld = okRepeat(key === "select", released);
+      const menuHeld = menuRepeat(key === "menu", released);
       const heldUp = upRepeat(key === "up", released);
       const heldDown = downRepeat(key === "down", released);
       if (released) return;
-      if (key !== null && key !== "back" && !repeat) {
+      if (key !== null && key !== "back" && !okHeld && !menuHeld) {
         setNote(false);
         press(key, heldUp || heldDown);
       }
