@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import type { ChannelDraft } from "@stationbreak/core";
+import { channelId } from "@stationbreak/core";
 import { problemShown, problemText, refusalLine } from "./familyText";
 
 describe("what the builder says of a refused save", () => {
@@ -51,7 +52,7 @@ describe("what the builder says of a refused save", () => {
     );
     expect(
       said({ kind: "numberTaken", holder: { value: "c1" } as never }),
-    ).toBe("That number is taken.");
+    ).toBe("That number is taken. Choose another.");
     for (const kind of [
       "customLimit",
       "needsPro",
@@ -106,4 +107,19 @@ describe("what is wrong with a draft (Fire problemText)", () => {
     expect(problemShown(draft, "name")).toBe("Give the channel a name.");
     expect(problemShown(draft, null)).toBe("The years run backwards.");
   });
+});
+
+it("names who has a number taken in the meantime (Fire `builder_number_held`)", () => {
+  const holder = channelId("custom:abc");
+  const lineup = {
+    channels: [{ id: holder, nameOverride: "Westerns" }],
+  } as unknown as Parameters<typeof refusalLine>[2];
+  const said = (number: number | null) =>
+    refusalLine(
+      { kind: "numberTaken", holder },
+      { tier: null, number },
+      lineup,
+    );
+  expect(said(600)).toBe("Channel 600 is Westerns. Choose another number.");
+  expect(said(null)).toBe("That number is taken. Choose another.");
 });

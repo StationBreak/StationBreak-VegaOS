@@ -3,20 +3,24 @@
 // The builder's words for a family channel's tier, and for a change it refuses.
 
 import {
+  displayName,
   draftProblems,
+  StarterCatalog,
   TIER_NUMBERS,
   tierOfNumber,
   type BuildRefusal,
   type ChannelDraft,
   type DraftProblem,
   type FamilyTier,
+  type Lineup,
 } from "@stationbreak/core";
 import {
   failedText,
   lastOnText,
   needsText,
   noNumberText,
-  takenText,
+  cleanName,
+  takenPickText,
 } from "./channelsModel";
 
 export type BuilderStep = "sources" | "play" | "name";
@@ -128,10 +132,11 @@ function bandKeptLine(tier: FamilyTier): string {
   return `${TIER_NAMES[tier]} channels keep numbers ${range(TIER_NUMBERS[tier])}, and other channels can't use them.`;
 }
 
-// What the builder says of a change it refuses (Fire `messageOf`, `plainMessage`).
+// What the builder says of a change it refuses (Fire `messageOf`, `plainMessage`). `lineup` names who has a taken number.
 export function refusalLine(
   reason: BuildRefusal,
   draft: Pick<ChannelDraft, "tier" | "number">,
+  lineup?: Lineup,
 ): string {
   switch (reason.kind) {
     case "invalid":
@@ -165,8 +170,18 @@ export function refusalLine(
       return "That channel can't be changed here.";
     case "notShuffle":
       return "Only a shuffle channel can be reshuffled.";
-    case "numberTaken":
-      return takenText();
+    case "numberTaken": {
+      const holder = lineup?.channels.find(
+        (c) => c.id.value === reason.holder.value,
+      );
+      const name =
+        holder === undefined
+          ? ""
+          : cleanName(displayName(holder, StarterCatalog));
+      return name === "" || draft.number === null
+        ? takenPickText()
+        : `Channel ${draft.number} is ${name}. Choose another number.`;
+    }
     // customLimit and needsPro are a free tier's, which this port has not got; the builder has no words of its own
     // for an adult copy not yet confirmed (optInNotConfirmed).
     default:

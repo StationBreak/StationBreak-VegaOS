@@ -629,6 +629,11 @@ export function takenText(): string {
   return "That number is taken.";
 }
 
+/** Said where the viewer is to pick another (Fire `builder_number_taken_pick`). */
+export function takenPickText(): string {
+  return "That number is taken. Choose another.";
+}
+
 /** The line for why an edit was refused. */
 function refusalText(refusal: EditRefusal): string {
   switch (refusal.kind) {
@@ -1215,7 +1220,7 @@ function refused(
     // Fire asks for another number after a typed one; only "Default number" says it shorter.
     message:
       refusal.kind === "numberTaken" && edit.kind === "setNumber"
-        ? "That number is taken. Choose another."
+        ? takenPickText()
         : refusalText(refusal),
   });
 }
