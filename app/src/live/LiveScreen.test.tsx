@@ -407,6 +407,19 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+/** The banner's strip: the live region itself, or the strip that holds it. */
+const strip = (tree: ReactTestRenderer) => {
+  let node = tree.root.find(
+    (n) =>
+      (n.type as unknown) === "View" &&
+      n.props.accessibilityLiveRegion === "polite",
+  );
+  while (flatStyle(node.props.style).position !== "absolute") {
+    node = node.parent!;
+  }
+  return node;
+};
+
 describe("LiveScreen", () => {
   it("opens on the first channel: asks the source for its item, then starts the player on the answer", async () => {
     const { source, pending } = fakePlayback();
@@ -5018,11 +5031,7 @@ describe("LiveScreen", () => {
         expect(textColour(tree, "TUNING CHANNEL 1")).toBe(
           STAN_COLORS.dark.accent,
         );
-        const banner = tree.root.find(
-          (n) =>
-            (n.type as unknown) === "View" &&
-            n.props.accessibilityLiveRegion === "polite",
-        );
+        const banner = strip(tree);
         expect(flatStyle(banner.props.style).backgroundColor).toBe(
           withAlpha(dark.page, 0.92),
         );
@@ -5078,11 +5087,7 @@ describe("LiveScreen", () => {
             ),
           );
         });
-        const banner = tree.root.find(
-          (n) =>
-            (n.type as unknown) === "View" &&
-            n.props.accessibilityLiveRegion === "polite",
-        );
+        const banner = strip(tree);
         const style = flatStyle(banner.props.style);
         const [side, edge] = marginsAt(share);
         expect([style.left, style.right]).toEqual([side, side]);

@@ -148,3 +148,43 @@ describe("what a screen reader hears as focus moves (Fire's buttons and rows tak
     act(() => r!.unmount());
   });
 });
+
+it("gives the progress line Fire's semantics, outside the live region", () => {
+  const on = (label: "now" | "upNext", nowMs: number) => (
+    <TuneBanner
+      banner={{ ...card, label, title: "A Show", startMs: 0, endMs: 1_800_000 }}
+      nowMs={nowMs}
+    />
+  );
+  let r: ReactTestRenderer | undefined;
+  act(() => {
+    r = create(on("now", 480_000));
+  });
+  const bar = () =>
+    r!.root.findAll(
+      (n) => typeof n.type === "string" && n.props.role === "progressbar",
+    );
+  const region = () =>
+    r!.root.find(
+      (n) =>
+        typeof n.type === "string" &&
+        n.props.accessibilityLiveRegion === "polite",
+    );
+  expect(bar()[0].props).toMatchObject({
+    accessible: true,
+    "aria-label": "22 minutes left",
+    "aria-valuemin": 0,
+    "aria-valuemax": 100,
+    "aria-valuenow": 27,
+  });
+  expect(region().findAll((n) => n.props.role === "progressbar")).toEqual([]);
+  // The minute's tick moves the line and leaves what is announced alone.
+  act(() => r!.update(on("now", 540_000)));
+  expect(bar()[0].props["aria-label"]).toBe("21 minutes left");
+  expect(region().props.accessibilityLabel).toBe(
+    "05 Toons, A Show, 22 minutes left",
+  );
+  act(() => r!.update(on("upNext", 0)));
+  expect(bar()).toEqual([]);
+  act(() => r!.unmount());
+});

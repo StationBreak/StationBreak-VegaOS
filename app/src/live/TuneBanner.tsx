@@ -78,6 +78,16 @@ export function bannerProgress(
   return Math.min(1, Math.max(0, (nowMs - startMs) / (endMs - startMs)));
 }
 
+/** Fire's `program_minutes_left` as a screen reader is told it: "22 minutes left". */
+function minutesLeftSpoken(
+  startMs: number,
+  endMs: number,
+  nowMs: number,
+): string {
+  const left = minutesLeft(startMs, endMs, nowMs);
+  return `${left} ${left === 1 ? "minute" : "minutes"} left`;
+}
+
 /**
  * What a screen reader is told when a banner appears (Fire `BannerText.spoken`): "05 Name, Title, 22 minutes left". A card for what comes
  * next has not begun and a channel with no programme has no slot, so neither says minutes.
@@ -92,8 +102,7 @@ export function bannerSpoken(banner: TuneBannerData, nowMs: number): string {
   ) {
     return named;
   }
-  const left = minutesLeft(banner.startMs, banner.endMs, nowMs);
-  return `${named}, ${left} ${left === 1 ? "minute" : "minutes"} left`;
+  return `${named}, ${minutesLeftSpoken(banner.startMs, banner.endMs, nowMs)}`;
 }
 
 const DESIGN_WIDTH = 1920;
@@ -211,9 +220,7 @@ export function TuneBanner(props: {
     <>
       <View
         pointerEvents="none"
-        accessibilityLiveRegion="polite"
         onLayout={(e) => setStripHeight(e.nativeEvent.layout.height)}
-        accessibilityLabel={spoken}
         style={[
           styles.strip,
           {
@@ -224,7 +231,24 @@ export function TuneBanner(props: {
         ]}
       >
         {/* A card for what comes next has not begun: a blank 2 dp where the line would be (Fire). */}
-        <View style={{ height: s(4), backgroundColor: colors.line }}>
+        {/* The line is its own node outside the live region (Fire `ProgressLine`), so the minute's tick announces nothing. */}
+        <View
+          {...(showsProgress(banner.label) &&
+            banner.startMs !== null &&
+            banner.endMs !== null && {
+              accessible: true,
+              role: "progressbar",
+              "aria-valuemin": 0,
+              "aria-valuemax": 100,
+              "aria-valuenow": Math.round(progress * 100),
+              "aria-label": minutesLeftSpoken(
+                banner.startMs,
+                banner.endMs,
+                nowMs,
+              ),
+            })}
+          style={{ height: s(4), backgroundColor: colors.line }}
+        >
           {showsProgress(banner.label) && (
             <View
               style={{
@@ -236,6 +260,8 @@ export function TuneBanner(props: {
           )}
         </View>
         <View
+          accessibilityLiveRegion="polite"
+          accessibilityLabel={spoken}
           style={{
             flexDirection: "row",
             alignItems: "center",
