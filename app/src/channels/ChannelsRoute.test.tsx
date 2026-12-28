@@ -2,6 +2,8 @@ import React from "react";
 import { StepsCancelled } from "@stationbreak/core/src/engine/stepping";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { LineupResult } from "../data/lineupSource";
+import * as channelEdit from "./channelEdit";
+import * as channelsModel from "./channelsModel";
 import { ChannelsRoute } from "./ChannelsRoute";
 import { STORE_CALL_LIMIT_MS, type ChoicesKeeper } from "./choicesWriter";
 import type { ViewerChoices } from "./viewerChoices";
@@ -28,6 +30,13 @@ let mockScreen: {
   ctx?: { lineup: unknown; planned?: unknown };
 } | null = null;
 jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
+let mockEdit: { onDelete(): void } | null = null;
+jest.mock("./EditChannelScreen", () => ({
+  EditChannelScreen: (props: typeof mockEdit) => {
+    mockEdit = props;
+    return null;
+  },
+}));
 jest.mock("./ChannelsScreen", () => ({
   ChannelsScreen: (props: typeof mockScreen) => {
     mockScreen = props;
@@ -680,6 +689,30 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     );
     act(() => screen()?.onSelectRow());
     expect(screen()?.notice).toBeNull();
+  });
+
+  it("comes back from a delete on the row that takes the channel's place (Fire)", async () => {
+    jest
+      .spyOn(channelEdit, "draftEdit")
+      .mockReturnValue({ tier: null } as never);
+    jest
+      .spyOn(channelEdit, "deletePlan")
+      .mockReturnValue({ kind: "edit", edit: change } as never);
+    jest
+      .spyOn(channelsModel, "rowsOf")
+      .mockReturnValue([
+        { id: change.id.value },
+        { id: "starter:example-off" },
+      ] as never);
+    await openStored(
+      jest.fn(() => Promise.resolve({ kind: "saved", lineup: RUN.lineup })),
+    );
+    await act(async () => screen()?.onEdit(change.id.value));
+    await settle();
+    await act(async () => mockEdit?.onDelete());
+    await settle();
+    expect(screen()?.focus).toBe("starter:example-off");
+    jest.restoreAllMocks();
   });
 
   it("resets the stored lineup with no forget, and says one that cannot be stored", async () => {

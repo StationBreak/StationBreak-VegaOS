@@ -45,6 +45,7 @@ import {
   needsText,
   noNumberText,
   openChannels,
+  focusAfterDelete,
   optInText,
   panelChoices,
   pickerKey,
@@ -1678,5 +1679,15 @@ describe("custom channels in a lineup without Pro", () => {
     expect(channelsKey(focused, "OK", ctx).effects).toMatchObject([
       { kind: "save", edit: { kind: "switchOn", confirmedOptIn: true } },
     ]);
+  });
+});
+
+describe("focusAfterDelete (Fire `mended`)", () => {
+  const rows = ["a", "b", "c"].map((id) => ({ id })) as never;
+
+  it("takes the row that moves into its place, the last one, else Reset", () => {
+    expect(focusAfterDelete(rows, "b")).toBe("c");
+    expect(focusAfterDelete(rows, "c")).toBe("b");
+    expect(focusAfterDelete([{ id: "a" }] as never, "a")).toBe("reset");
   });
 });

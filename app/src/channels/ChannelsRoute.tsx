@@ -46,7 +46,13 @@ import type { GuideColors } from "../layout/guideTheme";
 import { useScaledStyles } from "../layout/useScaledStyles";
 import { ChannelsScreen } from "./ChannelsScreen";
 import { copyRandom, draftCopy } from "./channelCopy";
-import { failedText, type ChannelsContext, NEW_FOCUS } from "./channelsModel";
+import {
+  failedText,
+  focusAfterDelete,
+  rowsOf,
+  type ChannelsContext,
+  NEW_FOCUS,
+} from "./channelsModel";
 import { refusalLine } from "./familyText";
 import { channelAt, numberOfChannel, replanned } from "./replanned";
 import type { ViewerChoices } from "./viewerChoices";
@@ -552,13 +558,14 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   // A save or a delete of the channel being edited: the list comes back once it is stored.
   const storeEdit = useCallback(
-    (plan: BuildPlan, draft: ChannelDraft) => {
+    (plan: BuildPlan, draft: ChannelDraft, focus?: string) => {
       if (editing === null || saving.current) return;
       if (plan.kind === "refused") {
         setCopyProblem(refusalLine(plan.reason, draft, lineupNow(run)));
         return;
       }
       store(plan.edit, draft, () => {
+        if (focus !== undefined) copiedFrom.current = focus;
         saving.current = false;
         setEditing(null);
       });
@@ -685,7 +692,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
             }
             onReshuffle={onReshuffle}
             onDelete={() =>
-              storeEdit(deletePlan(lineup(), editing.id), editing.draft)
+              storeEdit(
+                deletePlan(lineup(), editing.id),
+                editing.draft,
+                focusAfterDelete(rowsOf(lineup(), ctx), editing.id.value),
+              )
             }
             onBack={onLeaveCopy}
           />
