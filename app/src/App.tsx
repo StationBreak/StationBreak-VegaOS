@@ -1109,6 +1109,8 @@ const AppScreens = ({
     busy: boolean;
     // When the library in use was last read from the server; 0 until a launch from stored data has fetched.
     fetchedAt: number;
+    // When a fetch behind live TV last ran and was refused.
+    refusedAt: number;
     librariesChanged: boolean;
     readonly fetch: () => Promise<void>;
   } | null>(null);
@@ -1158,6 +1160,7 @@ const AppScreens = ({
         if (!wanted()) return;
         if (result.kind === "failure") {
           trace("refresh:failed", result.error.kind.toLowerCase());
+          if (result.error.kind === "ServerError") state.refusedAt = Date.now();
           if (sessionLost(result.error)) service.signOut();
           return;
         }
@@ -1165,6 +1168,7 @@ const AppScreens = ({
         // Libraries that are gone or none listed is a fetch that built nothing: the stored lineup keeps playing.
         if (nothingBuilt(fresh.counts) !== null) {
           trace("refresh:failed", "empty");
+          state.refusedAt = Date.now();
           return;
         }
         state.fetched = fresh;
@@ -1207,6 +1211,7 @@ const AppScreens = ({
       replans: 0,
       busy: first !== null,
       fetchedAt: first === null ? Date.now() : 0,
+      refusedAt: 0,
       librariesChanged: false,
       fetch,
     };
@@ -1216,19 +1221,23 @@ const AppScreens = ({
 
   // Fire keeps the library current on each open and every 6 hours. Vega has no incremental pass, so the whole fetch behind
   // live TV runs again, and only once the library in use is that old.
-  const refreshDue = useRef<() => void>(() => undefined);
-  refreshDue.current = () => {
+  const refreshDue = useRef<(returned: boolean) => void>(() => undefined);
+  refreshDue.current = (returned) => {
     const state = behind.current;
     const now = screenNow.current;
     if (state === null || state.busy || now.kind !== "channels") return;
     if (Date.now() - state.fetchedAt < STAY_CURRENT_MS) return;
+    // A fetch the server answered and that was refused would be read whole again for the same answer: as Fire, whose periodic
+    // job is 6 hours apart, only a return asks sooner. A server that could not be reached is asked at each check.
+    if (!returned && Date.now() - state.refusedAt < STAY_CURRENT_MS) return;
     // The lineup in use is the old one now, whatever made it.
     state.stale.add(now.run);
     state.fetch();
   };
   const appState = useKeplerAppStateManager();
   useEffect(
-    () => watchStayCurrent(appState, () => refreshDue.current()),
+    () =>
+      watchStayCurrent(appState, (returned) => refreshDue.current(returned)),
     [appState],
   );
 

@@ -3156,6 +3156,43 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
+    it("a refused fetch is asked again by the timer only after 6 hours, and by a return at once; an unreachable server at each check", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await behind();
+      const fails = async (index: number, kind: string) => {
+        await act(async () => {
+          mockLoads[index].settle({
+            kind: "failure",
+            error: { kind, causes: [] },
+          });
+        });
+      };
+      const check = async (ms: number) => {
+        await act(async () => {
+          jest.advanceTimersByTime(ms);
+        });
+      };
+      // Unreachable: the very next check asks again.
+      await fails(0, "Timeout");
+      await check(STAY_CHECK_MS);
+      expect(mockLoads).toHaveLength(2);
+      // Refused: the checks wait, a return does not.
+      await fails(1, "ServerError");
+      await check(2 * STAY_CHECK_MS);
+      expect(mockLoads).toHaveLength(2);
+      await comeBack();
+      expect(mockLoads).toHaveLength(3);
+      await fails(2, "ServerError");
+      await check(STAY_CURRENT_MS - STAY_CHECK_MS);
+      expect(mockLoads).toHaveLength(3);
+      await check(2 * STAY_CHECK_MS);
+      expect(mockLoads).toHaveLength(4);
+      act(() => tree.unmount());
+    });
+
     it("a lineup just read from the server, with nothing stored, is fetched again only once it is old", async () => {
       held();
       mockStored.answer = null;

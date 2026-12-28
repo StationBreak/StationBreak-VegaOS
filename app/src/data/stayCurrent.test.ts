@@ -29,6 +29,7 @@ describe("watchStayCurrent", () => {
     expect(due).toHaveBeenCalledTimes(1);
     change("active");
     expect(due).toHaveBeenCalledTimes(2);
+    expect(due.mock.calls).toEqual([[false], [true]]);
     stop();
     state = "active";
     jest.advanceTimersByTime(STAY_CHECK_MS);
