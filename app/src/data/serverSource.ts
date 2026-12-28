@@ -145,7 +145,7 @@ const CANCELLED = failure({ kind: "Unknown", causes: [] } as const);
 const SHORT = failure({ kind: "ServerError", causes: [] } as const);
 
 // The libraries the kept library had items in, per store and account, for the fetches behind live TV to be held against. Every
-// load makes its own source, so it is kept here and not on one.
+// load makes its own source, so it is kept here and not on one. Filled by a read or a save of the kept library.
 const heldLibraries = new WeakMap<
   StoredSnapshots,
   { readonly account: string; readonly ids: ReadonlySet<string> }
@@ -463,6 +463,18 @@ export class ServerLineupSource implements LineupSource {
     return read.snapshot;
   }
 
+  // Whether the kept library had items in `id`. Read here when nothing in this process has read or saved it yet.
+  private async hadItems(id: string, live: () => boolean): Promise<boolean> {
+    const { session, snapshots } = this;
+    if (snapshots === undefined || session === null) return false;
+    const account = `${plannerId(session.server.id.value)}/${plannerId(session.userId.value)}`;
+    if (heldLibraries.get(snapshots)?.account !== account) {
+      await this.storedSnapshot(live);
+    }
+    const held = heldLibraries.get(snapshots);
+    return held?.account === account && held.ids.has(id);
+  }
+
   async load(args: LoadArgs): Promise<ServerResult<LineupResult>> {
     const result = await this.run(args);
     if (args.isCurrent?.() === false) this.session = null;
@@ -513,9 +525,6 @@ export class ServerLineupSource implements LineupSource {
     progress.libraries = chosen.length;
 
     const content: LibraryContent[] = [];
-    const held = this.snapshots && heldLibraries.get(this.snapshots);
-    const account = `${plannerId(session.server.id.value)}/${plannerId(session.userId.value)}`;
-    const hadItems = held?.account === account ? held.ids : null;
     const skips = new Skips();
     let itemsBefore = 0;
     // What the libraries walked so far hold, by the totals the server gave; null once one gave none.
@@ -554,12 +563,9 @@ export class ServerLineupSource implements LineupSource {
       if (items.kind === "failure") return items;
       // Fire's reconcile: a library that had items and now lists none changes nothing behind live TV (rescanning, or a drive
       // that is away). Unticking it in Libraries is how a library emptied on purpose is dropped.
-      if (
-        args.background &&
-        items.value.length === 0 &&
-        hadItems?.has(library.id)
-      ) {
-        return SHORT;
+      if (args.background && items.value.length === 0) {
+        // The same refusal as a list that ends short (`SHORT`).
+        if (await this.hadItems(library.id, live)) return SHORT;
       }
       itemsBefore = progress.items;
       totalBefore =

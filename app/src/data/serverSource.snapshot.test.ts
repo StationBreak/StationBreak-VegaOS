@@ -194,16 +194,20 @@ describe("a library that had items and now lists none", () => {
     expect((await (await at(files, keeper)).load()).kind).toBe("ok");
   });
 
-  it("is held against the library read at the next start", async () => {
+  it("is held against the kept library when nothing has read it yet", async () => {
     const files = new FakeFiles();
     await keep(files);
     const next = await source(files, all, emptied());
-    expect(await next.src.storedSnapshot()).not.toBeNull();
     expect((await next.load(true)).kind).toBe("failure");
   });
 
-  it("is taken when it never had items", async () => {
+  it("is taken when it never had items, with nothing kept or a kept library without them", async () => {
     const files = new FakeFiles();
+    const kept = await source(files, all, emptied());
+    await kept.load();
+    await kept.src.afterShown(() => true);
+    expect((await (await at(files, kept.keeper)).load(true)).kind).toBe("ok");
+    files.files.clear();
     expect((await (await source(files, all, emptied())).load(true)).kind).toBe(
       "ok",
     );
