@@ -232,7 +232,8 @@ export function studiosOf(raw: unknown): readonly string[] {
  */
 export function createdAtOf(text: string | null): bigint | null {
   if (text === null) return null;
-  return epochMsOf(text);
+  const epochMs = epochMsOf(text);
+  return epochMs === null ? null : BigInt(epochMs);
 }
 
 /**
@@ -244,7 +245,7 @@ export function premiereDateOf(text: string | null): string | null {
   if (text === null) return null;
   const epochMs = epochMsOf(text);
   if (epochMs === null) return null;
-  const civil = civilFromDays(Number(floorDiv(epochMs, MS_PER_DAY)));
+  const civil = civilFromDays(Math.floor(epochMs / MS_PER_DAY));
   if (civil.year < FIRST_YEAR || civil.year > LAST_YEAR) return null;
   return `${pad(civil.year, 4)}-${pad(civil.month, 2)}-${pad(civil.day, 2)}`;
 }
@@ -265,11 +266,9 @@ const DATE_TIME =
 const FIRST_YEAR = 1;
 const LAST_YEAR = 9999;
 
-const ZERO = BigInt(0);
-const ONE = BigInt(1);
-const MS_PER_SECOND = BigInt(1000);
-const MS_PER_MINUTE = BigInt(60_000);
-const MS_PER_DAY = BigInt(86_400_000);
+const MS_PER_SECOND = 1000;
+const MS_PER_MINUTE = 60_000;
+const MS_PER_DAY = 86_400_000;
 const TICKS_PER_MS = BigInt(10_000);
 const SECONDS_PER_HOUR = 3600;
 const SECONDS_PER_MINUTE = 60;
@@ -280,7 +279,7 @@ const MAX_OFFSET_HOURS = 18;
  * The text as whole milliseconds since the epoch, or null. The seconds are taken exactly from the text, so no floor
  * is needed: the fraction is cut to its first three digits (padded to nine first, so `.5` is 500 ms).
  */
-function epochMsOf(text: string): bigint | null {
+function epochMsOf(text: string): number | null {
   const match = DATE_TIME.exec(text);
   if (match === null) return null;
 
@@ -306,11 +305,12 @@ function epochMsOf(text: string): bigint | null {
   const secondsOfDay =
     hour * SECONDS_PER_HOUR + minute * SECONDS_PER_MINUTE + second;
 
+  // Years 0 to 9999, so every term is far inside a double's whole numbers: no BigInt until a caller wants one (#464).
   return (
-    BigInt(daysFromCivil(year, month, day)) * MS_PER_DAY +
-    BigInt(secondsOfDay) * MS_PER_SECOND +
-    BigInt(millis) -
-    BigInt(offsetMinutes) * MS_PER_MINUTE
+    daysFromCivil(year, month, day) * MS_PER_DAY +
+    secondsOfDay * MS_PER_SECOND +
+    millis -
+    offsetMinutes * MS_PER_MINUTE
   );
 }
 
@@ -387,14 +387,6 @@ function civilFromDays(days: number): {
   const day = dayOfYear - Math.floor((153 * shiftedMonth + 2) / 5) + 1;
   const month = shiftedMonth < 10 ? shiftedMonth + 3 : shiftedMonth - 9;
   return { year: month <= 2 ? year + 1 : year, month, day };
-}
-
-/** [value] divided by [divisor], rounding towards negative infinity (BigInt's own `/` truncates towards zero). */
-function floorDiv(value: bigint, divisor: bigint): bigint {
-  const quotient = value / divisor;
-  if (value % divisor === ZERO) return quotient;
-  const negative = value < ZERO !== divisor < ZERO;
-  return negative ? quotient - ONE : quotient;
 }
 
 /** [value] as decimal text, padded with zeros to [width] characters. */

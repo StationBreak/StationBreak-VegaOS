@@ -1,3 +1,5 @@
+const CANONICAL = /^[0-9a-f]+$/;
+
 /**
  * Normalise an item ID to canonical form.
  *
@@ -9,6 +11,9 @@
  * Returns null if result is not exactly 32 characters of 0-9a-f
  */
 export function normaliseId(input: string): string | null {
+  // As Jellyfin writes them: nothing to strip or lower. A library load asks this several times an item (#464).
+  if (input.length === 32 && CANONICAL.test(input)) return input;
+
   let result = input;
 
   // Step 1: Remove braces if at start and end
@@ -23,7 +28,7 @@ export function normaliseId(input: string): string | null {
   result = result.toLowerCase();
 
   // Validate: exactly 32 hex characters
-  if (result.length !== 32 || !/^[0-9a-f]+$/.test(result)) {
+  if (result.length !== 32 || !CANONICAL.test(result)) {
     return null;
   }
 
