@@ -21,6 +21,7 @@ import {
   MAX_COLLECTIONS,
   MAX_LIBRARIES,
   MAX_LOAD_MS,
+  MAX_HIDDEN_LOOKUPS,
   MAX_PAGES_PER_WALK,
   MAX_REQUESTS_PER_LOAD,
   MAX_ROWS_PER_WALK,
@@ -106,6 +107,8 @@ interface Script {
   seriesTotal: number | null;
   /** The answer for one collection's members page; default an empty one. */
   members: (collection: string) => Promise<unknown>;
+  /** The answer for one series asked for by id; default not found. */
+  seriesById: (id: string) => Promise<unknown>;
 }
 
 // A MediaServer that answers from a script and counts the calls. Only the calls the source makes are present.
@@ -120,11 +123,14 @@ function scripted(script: Partial<Script>) {
     collectionTotal: 0,
     series: () => [],
     seriesTotal: 0,
+    seriesById: () => Promise.resolve(ok(null)),
     members: () =>
       Promise.resolve(ok({ startIndex: 0, totalCount: 0, members: [] })),
     ...script,
   };
   const server = {
+    seriesById: (_s: Session, series: { value: string }) =>
+      s.seriesById(series.value),
     libraries: () => {
       calls.all++;
       return Promise.resolve(ok(s.libraries));
@@ -489,5 +495,64 @@ describe("the collections are read concurrently", () => {
     if (result.kind !== "ok") throw new Error(result.error.kind);
     expect(result.value.counts.collectionsSynced).toBe(false);
     expect(result.value.counts.collections).toBe(2);
+  });
+});
+
+describe("series read by their own id", () => {
+  // `count` episodes, each of a show of its own that no series list returns, last id first.
+  const episodes = (count: number) => ({
+    total: count,
+    items: (start: number, limit: number): readonly MediaItem[] =>
+      Array.from({ length: Math.min(limit, count - start) }, (_, i) => ({
+        ...movie(start + i + 1),
+        kind: "Episode" as const,
+        seriesId: id(10_000 - start - i),
+        seasonNumber: 1,
+        episodeNumber: 1,
+      })),
+  });
+  const load = async (script: Partial<Script>) =>
+    new ServerLineupSource(
+      scripted(script).server,
+      await session(),
+      ALL_LIBRARIES,
+    ).load(args());
+
+  it("reads at most the cap, in order of id", async () => {
+    const asked: string[] = [];
+    await load({
+      ...episodes(MAX_HIDDEN_LOOKUPS + 5),
+      seriesById: (series) => {
+        asked.push(series);
+        return Promise.resolve(ok(null));
+      },
+    });
+    expect(asked).toHaveLength(MAX_HIDDEN_LOOKUPS);
+    expect(asked).toEqual([...asked].sort());
+  });
+
+  it("goes on past one timeout, and stops at a second in a row", async () => {
+    let n = 0;
+    const timesOut = (which: readonly number[]) => () => {
+      n += 1;
+      return Promise.resolve(
+        which.includes(n)
+          ? { kind: "failure", error: { kind: "Timeout", causes: [] } }
+          : ok(null),
+      );
+    };
+    const apart = await load({ ...episodes(4), seriesById: timesOut([1, 3]) });
+    expect(apart.kind).toBe("ok");
+    expect(n).toBe(4);
+    n = 0;
+    const together = await load({
+      ...episodes(4),
+      seriesById: timesOut([2, 3]),
+    });
+    expect(together).toMatchObject({
+      kind: "failure",
+      error: { kind: "Timeout" },
+    });
+    expect(n).toBe(3);
   });
 });

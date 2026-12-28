@@ -34,6 +34,7 @@ import {
   type LibrarySelection,
 } from "../libraries/librarySelection";
 import { mapBounded } from "./mapBounded";
+import { stopsSync } from "../libraries/updateLine";
 import { decodeRepairs, repairedRun } from "./removedLibraries";
 import { backgroundYield } from "./yieldNow";
 import {
@@ -179,24 +180,6 @@ class Skips {
 
 /** The most series of one library read by their own id, for episodes the series list did not cover (Fire `HIDDEN_LOOKUPS_PER_PASS`). */
 export const MAX_HIDDEN_LOOKUPS = 200;
-
-// The errors that are about the session or the connection: they stop the load. Any other is about the one series asked for.
-const SESSION_LEVEL: ReadonlySet<string> = new Set([
-  "SessionExpired",
-  "ServerMismatch",
-  "HttpUnauthorized",
-  "DnsFailure",
-  "ConnectionRefused",
-  "NetworkUnreachable",
-  "Timeout",
-  "TlsUntrusted",
-  "TlsHostnameMismatch",
-  "TlsCertificateExpired",
-  "TlsCertificateNotYetValid",
-  "TlsCertificateChanged",
-  "TlsHandshakeFailed",
-  "NotTls",
-]);
 
 /** What one load may still spend: a count of requests and a deadline. Shared by every walk of the load. */
 class Budget {
@@ -504,7 +487,8 @@ export class ServerLineupSource implements LineupSource {
     let timeouts = 0;
     for (const id of [...wanted].sort().slice(0, MAX_HIDDEN_LOOKUPS)) {
       if (!live() || this.session === null) return CANCELLED;
-      if (!budget.take()) return TOO_BIG;
+      // Best effort: with the load's requests or time spent, the rest stay unread.
+      if (!budget.take()) break;
       const read = await this.server.seriesById(this.session, itemId(id));
       if (read.kind === "ok") {
         timeouts = 0;
@@ -514,7 +498,7 @@ export class ServerLineupSource implements LineupSource {
       const { kind } = read.error;
       // One slow read is that show's problem; a second in a row says the server is not answering.
       timeouts = kind === "Timeout" ? timeouts + 1 : 0;
-      if (SESSION_LEVEL.has(kind) && timeouts !== 1) return read;
+      if (stopsSync(kind) && timeouts !== 1) return read;
     }
     return ok(found);
   }

@@ -268,7 +268,8 @@ export class FakeJellyfin implements RawTransport {
       });
     }
     if (path === "/Items") return this.items(url.searchParams);
-    if (path.startsWith("/Items/")) return this.item(path.slice(7));
+    const one = /^\/Items\/([^/]+)$/.exec(path);
+    if (one !== null) return this.item(one[1]!);
     return reply(404, "");
   }
 
