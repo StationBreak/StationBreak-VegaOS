@@ -198,6 +198,28 @@ describe("the edit sheet", () => {
     expect(labels()).toContain("Number: 601");
   });
 
+  it("gives caps with no limit their defaults on Right, not on Left", () => {
+    // A copied channel's uncapped Shuffle, which shows as No limit.
+    open({
+      ...DRAFT,
+      seriesCap: null,
+      filmCap: null,
+      kept: [{ kind: "noCaps" }],
+    });
+    const turn = (by: -1 | 1) =>
+      act(() =>
+        tree!.root
+          .findAllByType(TurnRow)
+          .find((r) => r.props.label.startsWith("Episodes"))!
+          .props.onTurn(by),
+      );
+    turn(-1);
+    expect(labels()).toContain("Episodes in a row: No limit");
+    turn(1);
+    expect(labels()).toContain("Episodes in a row: 3");
+    expect(labels()).toContain("Films of a collection in a row: 1");
+  });
+
   it("counts a new number as a change to save", () => {
     const calls = open();
     press("Number: 600");
