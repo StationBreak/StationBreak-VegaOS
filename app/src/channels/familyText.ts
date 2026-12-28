@@ -20,6 +20,7 @@ import {
   needsText,
   noNumberText,
   cleanName,
+  takenPickText,
 } from "./channelsModel";
 
 export type BuilderStep = "sources" | "play" | "name";
@@ -178,7 +179,7 @@ export function refusalLine(
           ? ""
           : cleanName(displayName(holder, StarterCatalog));
       return name === "" || draft.number === null
-        ? "That number is taken. Choose another."
+        ? takenPickText()
         : `Channel ${draft.number} is ${name}. Choose another number.`;
     }
     // customLimit and needsPro are a free tier's, which this port has not got; the builder has no words of its own

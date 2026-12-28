@@ -64,6 +64,8 @@ export type { ChoicesKeeper };
 let edits: Promise<unknown> = Promise.resolve();
 // The stored lineup as last saved from a screen over `run`, which stays behind it until the replan lands.
 const saved = new WeakMap<LineupResult, Lineup>();
+// The lineup a change over `run` starts from.
+const lineupNow = (run: LineupResult): Lineup => saved.get(run) ?? run.lineup;
 // The "Use my collections" switch turned on a screen over `run`. Only a replan keeps it, and a later screen's replan
 // supersedes the one that carries it, so that one must carry it too.
 const switched = new WeakMap<LineupResult, boolean>();
@@ -467,7 +469,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       copiedFrom.current = id;
       // Not before every change is in, so the free number is free.
       awaitBuilder(Promise.all([copyRandom(), edits]), ([random]) => {
-        const lineup = saved.get(run) ?? run.lineup;
+        const lineup = lineupNow(run);
         const copy = draftCopy(lineup, channelId(id), random);
         if (copy === null) throw new Error("The channel cannot be copied");
         setCopyProblem(null);
@@ -513,7 +515,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
             failed(
               why === null
                 ? "Couldn't save the channel. Try again."
-                : refusalLine(why, draft, saved.get(run) ?? run.lineup),
+                : refusalLine(why, draft, lineupNow(run)),
             );
             return;
           }
@@ -536,11 +538,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       // Not before every change is in.
       awaitBuilder(edits, () => {
         const target = channelId(id);
-        const draft = draftEdit(
-          saved.get(run) ?? run.lineup,
-          target,
-          run.library,
-        );
+        const draft = draftEdit(lineupNow(run), target, run.library);
         if (draft === null) {
           setFailed("open");
           return;
@@ -557,9 +555,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     (plan: BuildPlan, draft: ChannelDraft) => {
       if (editing === null || saving.current) return;
       if (plan.kind === "refused") {
-        setCopyProblem(
-          refusalLine(plan.reason, draft, saved.get(run) ?? run.lineup),
-        );
+        setCopyProblem(refusalLine(plan.reason, draft, lineupNow(run)));
         return;
       }
       store(plan.edit, draft, () => {
@@ -577,7 +573,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     copiedFrom.current = NEW_FOCUS;
     // Not before every change is in, so the free number is free.
     awaitBuilder(Promise.all([copyRandom(), edits]), ([random]) => {
-      const lineup = saved.get(run) ?? run.lineup;
+      const lineup = lineupNow(run);
       setCopyProblem(null);
       setEditing({
         newId: random.newId,
@@ -591,9 +587,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     (plan: BuildPlan, draft: ChannelDraft) => {
       if (editing === null || saving.current) return;
       if (plan.kind === "refused") {
-        setCopyProblem(
-          refusalLine(plan.reason, draft, saved.get(run) ?? run.lineup),
-        );
+        setCopyProblem(refusalLine(plan.reason, draft, lineupNow(run)));
         return;
       }
       store(plan.edit, draft, () => {
@@ -616,11 +610,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     };
     copyRandom().then(
       ({ seed }) => {
-        const plan = reshufflePlan(
-          saved.get(run) ?? run.lineup,
-          editing.id,
-          seed,
-        );
+        const plan = reshufflePlan(lineupNow(run), editing.id, seed);
         if (plan.kind === "refused") {
           failed(refusalLine(plan.reason, editing.draft));
           return;
@@ -679,7 +669,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       </>
     );
   if (editing !== null) {
-    const lineup = () => saved.get(run) ?? run.lineup;
+    const lineup = () => lineupNow(run);
     return (
       <View style={styles.screen}>
         {cover}
