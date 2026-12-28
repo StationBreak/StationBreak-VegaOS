@@ -278,6 +278,8 @@ const REVIEWED: Record<string, string> = {
     "a load phase (enum) and an item count",
   '"load:failed", result.error.kind.toLowerCase()': "an error kind (enum)",
   '"load:done", undefined, result.value.channels.length': "a channel count",
+  '"load:skipped", undefined, skips.count':
+    "a count of items that did not decode",
   '"load:failed", "thrown"': "a fixed word",
   '"load:failed", "timeout"': "a fixed word",
   '"launch", "stored", run.channels.length': "a fixed word and a channel count",

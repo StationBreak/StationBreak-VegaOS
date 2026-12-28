@@ -142,15 +142,19 @@ export const MAX_PLAN_ATTEMPTS = 3;
 // Fixed errors: nothing the server sent goes into either.
 const TOO_BIG = failure({ kind: "ServerError", causes: [] } as const);
 const CANCELLED = failure({ kind: "Unknown", causes: [] } as const);
+const SHORT = failure({ kind: "ServerError", causes: [] } as const);
 
 /** The most items and series of one load skipped for not decoding (Fire `MAX_SKIPPED_ITEMS`). */
 export const MAX_SKIPPED_ITEMS = 20;
 
 class Skips {
-  private taken = 0;
+  /** How many were skipped. */
+  count = 0;
 
   take(): boolean {
-    return this.taken++ < MAX_SKIPPED_ITEMS;
+    if (this.count >= MAX_SKIPPED_ITEMS) return false;
+    this.count++;
+    return true;
   }
 }
 
@@ -188,11 +192,14 @@ async function pageAll<T>(
   budget: Budget,
   maxRows: number = MAX_ROWS_PER_WALK,
   skips?: Skips,
+  // Set for a fetch behind a lineup that plays: a list that ends short of the total the server gave is refused.
+  whole: boolean = false,
 ): Promise<ServerResult<readonly T[]>> {
   const all: T[] = [];
   const seen = new Set<string>();
   let total: number | null = null;
   let start = 0;
+  const skippedBefore = skips?.count ?? 0;
   // The page size in force, and the size this page alone is asked at (see `smaller`).
   let size = MAX_PAGE_SIZE;
   let asking = size;
@@ -242,6 +249,10 @@ async function pageAll<T>(
       added === 0 ||
       (total !== null && start >= total)
     ) {
+      // Fire's reconcile: a list whose size does not match what the server said changes nothing (a server still scanning,
+      // or a drive that is away, must not empty the lineup that plays).
+      const given = all.length + (skips?.count ?? 0) - skippedBefore;
+      if (whole && total !== null && given < total) return SHORT;
       return ok(all);
     }
   }
@@ -515,6 +526,7 @@ export class ServerLineupSource implements LineupSource {
         budget,
         Math.min(MAX_ROWS_PER_WALK, MAX_ITEMS_TOTAL - itemsBefore),
         skips,
+        args.background,
       );
       if (items.kind === "failure") return items;
       itemsBefore = progress.items;
@@ -545,19 +557,24 @@ export class ServerLineupSource implements LineupSource {
         budget,
         Math.min(MAX_ROWS_PER_WALK, MAX_SERIES_TOTAL - seriesBefore),
         skips,
+        args.background,
       );
       if (series.kind === "failure") return series;
       seriesBefore = progress.series;
       content.push({ library, items: items.value, series: series.value });
     }
 
+    // Debug builds only: how many items and series would not decode.
+    if (skips.count > 0) trace("load:skipped", undefined, skips.count);
+
     // Collections are soft: a server that cannot list them still gives a lineup, with the engine told it never saw
     // them (`collectionsSynced` false). A token that has gone bad would have failed the item calls above already.
     report("collections");
     // Nothing chosen is still on the server: nothing is read, not even its collections.
-    const listed = selectionEmpty
-      ? []
+    const read = selectionEmpty
+      ? { collections: [], complete: true }
       : await this.collections(progress, report, live, budget);
+    const listed = read?.collections ?? null;
     // With a selection, a collection is a collection OF THE CHOSEN LIBRARIES: only members among what was just fetched from them
     // (`presentIds`, not the built snapshot) count, and one left with none is dropped, so a box set that sits in an unchosen library
     // makes no collection and lends its name to nothing. (The server lists boxsets across the whole library tree. The engine
@@ -573,7 +590,8 @@ export class ServerLineupSource implements LineupSource {
       ...buildSnapshot({
         libraries: content,
         collections: collections ?? [],
-        collectionsSynced: collections !== null,
+        // Not synced when one could not be read: the stored lineup keeps its channel, and the kept library stays.
+        collectionsSynced: read?.complete === true,
       }),
       // Which fetch this is: the snapshot kept and the days kept from it carry it, so one is never read with the other's.
       stamp: args.nowMs.toString(),
@@ -1006,7 +1024,11 @@ export class ServerLineupSource implements LineupSource {
     report: (phase: LoadProgress["phase"]) => void,
     live: () => boolean,
     budget: Budget,
-  ): Promise<readonly CollectionContent[] | null> {
+  ): Promise<{
+    readonly collections: readonly CollectionContent[];
+    /** False when a collection's members could not be read: the rest are here. */
+    readonly complete: boolean;
+  } | null> {
     const { server, session } = this;
     if (session === null) return null;
     const infos = await pageAll<CollectionInfo>(
@@ -1028,10 +1050,11 @@ export class ServerLineupSource implements LineupSource {
     // Too many (or a failed call) leaves the collections out, not the lineup.
     if (infos.kind === "failure") return null;
     let done = 0;
+    let failed = 0;
     const result = await mapBounded(
       infos.value,
       COLLECTION_CONCURRENCY,
-      async (info): Promise<CollectionContent | false> => {
+      async (info): Promise<CollectionContent | null | false> => {
         if (!live()) return false;
         const members = await pageAll<CollectionMember>(
           async (start) => {
@@ -1053,16 +1076,25 @@ export class ServerLineupSource implements LineupSource {
           live,
           budget,
         );
-        if (members.kind === "failure") return false;
+        if (members.kind === "failure") {
+          // Fire's collection pass: a collection the server cannot list is skipped and the rest are read. Anything else (a
+          // refused token, no connection, a cap) ends the pass.
+          if (members === TOO_BIG || members.error.kind !== "ServerError") {
+            return false;
+          }
+          failed++;
+          return null;
+        }
         progress.collections = ++done;
         report("collections");
         return { info, members: members.value };
       },
     );
     if (result === false) return null;
+    const read = result.filter((c): c is CollectionContent => c !== null);
     let memberRows = 0;
-    for (const c of result) memberRows += c.members.length;
+    for (const c of read) memberRows += c.members.length;
     if (memberRows > MAX_COLLECTION_MEMBERS_TOTAL) return null;
-    return result;
+    return { collections: read, complete: failed === 0 };
   }
 }
