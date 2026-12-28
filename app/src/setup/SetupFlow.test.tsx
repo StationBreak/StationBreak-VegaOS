@@ -331,7 +331,7 @@ describe("the sign-in screen's notice", () => {
   it("stays through Show, and does not come back after Edit address", async () => {
     const back = captureBack();
     const tree = await open();
-    press(tree, "Show");
+    press(tree, "Show password");
     expect(drawn(tree)).toContain(LINE);
     act(() => {
       back.pressBack();
