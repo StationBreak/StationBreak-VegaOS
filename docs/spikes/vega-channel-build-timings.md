@@ -23,7 +23,7 @@ from it.
 An empty cell was not recorded. Planning and channel days include the pauses between steps (`app/src/data/plan.ts`).
 2cbd4df adds #1007 and #1010 (kept rating reads and studio keys), among other merges. On desktop Hermes with a
 synthetic 5,000-item set, #1007 took channel days from 478 to 377 ms and the first plan from 548 to 483 ms, and #1010
-took the first plan from 517 to 419 ms. On the stick, load done did not change and channel days was slower in this one run.
+took the first plan from 517 to 419 ms. Those figures are in the two pull requests. On the stick, load done did not change and channel days was slower in this one run.
 
 ## Restart from the stored lineup
 
