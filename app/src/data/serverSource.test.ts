@@ -23,6 +23,7 @@ import {
   USER_ID,
   hex,
   syntheticContent,
+  type FakeContent,
 } from "./testing/fakeJellyfin";
 
 // 2026-11-11T20:00:00Z, a Wednesday evening.
@@ -73,19 +74,22 @@ async function signedIn(
  */
 class AwkwardJellyfin extends FakeJellyfin {
   readonly limits: number[] = [];
+  readonly starts: number[] = [];
 
   constructor(
     private readonly biggest: number,
     private readonly broken: number = 0,
     private readonly kind: "Movie" | "Series" = "Movie",
     private readonly down: boolean = false,
+    // The broken rows are the ones from here on.
+    private readonly from: number = 0,
+    // Rows the server claims beyond the ones it gives.
+    private readonly missing: number = 0,
+    content: FakeContent = kind === "Movie"
+      ? syntheticContent(60, 0, 0)
+      : syntheticContent(0, 60, 1),
   ) {
-    super({
-      content:
-        kind === "Movie"
-          ? syntheticContent(60, 0, 0)
-          : syntheticContent(0, 60, 1),
-    });
+    super({ content });
   }
 
   override async send(request: RawRequest): Promise<RawResponse> {
@@ -100,15 +104,23 @@ class AwkwardJellyfin extends FakeJellyfin {
       return answer;
     }
     this.limits.push(Number(limit));
+    this.starts.push(Number(url.searchParams.get("startIndex")));
     if (this.down) return { ...answer, status: 500, body: "" };
     if (Number(limit) > this.biggest) {
       return { kind: "tooLarge", status: 200 };
     }
-    const body = JSON.parse(answer.body) as { Items: { Id?: unknown }[] };
+    const body = JSON.parse(answer.body) as {
+      Items: { Id?: unknown }[];
+      TotalRecordCount?: number;
+    };
     const first = Number(url.searchParams.get("startIndex"));
     body.Items.forEach((item, i) => {
-      if (first + i < this.broken) item.Id = 7;
+      const at = first + i;
+      if (at >= this.from && at < this.from + this.broken) item.Id = 7;
     });
+    if (first === 0 && body.TotalRecordCount !== undefined) {
+      body.TotalRecordCount += this.missing;
+    }
     return { ...answer, body: JSON.stringify(body) };
   }
 }
@@ -140,6 +152,93 @@ describe("ServerLineupSource: a page the server cannot give as asked", () => {
       error: { kind: "ServerError" },
     });
     expect(fake.limits).toEqual([200]);
+  });
+
+  it("skips a series that will not decode", async () => {
+    const result = await (
+      await signedIn(new AwkwardJellyfin(200, 1, "Series"))
+    ).load(args());
+    if (result.kind !== "ok") throw new Error(result.error.kind);
+    expect(result.value.counts.series).toBe(59);
+  });
+
+  it("shares the skip budget between libraries", async () => {
+    const two = syntheticContent(60, 2, 30);
+    const skipping = (broken: number) =>
+      new AwkwardJellyfin(200, broken, "Movie", false, 0, 0, two);
+    const under = await (await signedIn(skipping(10))).load(args());
+    expect(under.kind).toBe("ok");
+    const over = await (await signedIn(skipping(11))).load(args());
+    expect(over).toMatchObject({
+      kind: "failure",
+      error: { kind: "NotJellyfin" },
+    });
+  });
+
+  it("drops the broken items and keeps their neighbours", async () => {
+    const fake = new AwkwardJellyfin(200, 2, "Movie", false, 10);
+    const result = await (await signedIn(fake)).load(args());
+    if (result.kind !== "ok") throw new Error(result.error.kind);
+    expect(result.value.counts.items).toBe(58);
+    // Asked at the broken rows, then on from the one after the last of them.
+    expect(fake.starts).toContain(12);
+  });
+
+  it("refuses a short list only behind a lineup that plays", async () => {
+    const short = () => new AwkwardJellyfin(200, 0, "Movie", false, 0, 5);
+    const first = await (await signedIn(short())).load(args());
+    expect(first.kind).toBe("ok");
+    const behind = await (
+      await signedIn(short())
+    ).load({ ...args(), background: true });
+    expect(behind).toMatchObject({
+      kind: "failure",
+      error: { kind: "ServerError" },
+    });
+    // A skipped item is not a short list.
+    const skipped = await (
+      await signedIn(new AwkwardJellyfin(200, 1))
+    ).load({ ...args(), background: true });
+    expect(skipped.kind).toBe("ok");
+  });
+
+  it("reads the other collections when one cannot be listed", async () => {
+    const base = syntheticContent();
+    const content = {
+      ...base,
+      collections: [
+        ...base.collections,
+        { ...base.collections[0], id: hex(900), name: "Synthetic Second" },
+      ],
+    };
+    const whole = await (
+      await signedIn(new FakeJellyfin({ content }))
+    ).load(args());
+    if (whole.kind !== "ok") throw new Error("setup");
+    expect(whole.value.counts.collections).toBe(2);
+    class OneBroken extends FakeJellyfin {
+      private broken: string | null = null;
+
+      constructor() {
+        super({ content });
+      }
+
+      override async send(request: RawRequest): Promise<RawResponse> {
+        const answer = await super.send(request);
+        const url = new URL(request.url);
+        const parent = url.searchParams.get("parentId");
+        if (url.searchParams.get("includeItemTypes") !== null) return answer;
+        if (parent === null || answer.kind !== "response") return answer;
+        this.broken ??= parent;
+        return parent === this.broken
+          ? { ...answer, status: 500, body: "" }
+          : answer;
+      }
+    }
+    const result = await (await signedIn(new OneBroken())).load(args());
+    if (result.kind !== "ok") throw new Error(result.error.kind);
+    expect(result.value.counts.collections).toBe(1);
+    expect(result.value.counts.collectionsSynced).toBe(false);
   });
 
   it("skips an item that will not decode, at most MAX_SKIPPED_ITEMS of them", async () => {

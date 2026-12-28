@@ -479,7 +479,7 @@ describe("the collections are read concurrently", () => {
     expect(peak.max).toBe(4);
   });
 
-  it("leaves the collections out, but still plans, when one fails", async () => {
+  it("leaves only the one that fails out, as Fire's pass, and says it is not synced", async () => {
     const peak = { live: 0, max: 0 };
     const three = boxes(3);
     const { result } = await load({
@@ -488,6 +488,6 @@ describe("the collections are read concurrently", () => {
     });
     if (result.kind !== "ok") throw new Error(result.error.kind);
     expect(result.value.counts.collectionsSynced).toBe(false);
-    expect(result.value.counts.collections).toBe(0);
+    expect(result.value.counts.collections).toBe(2);
   });
 });
