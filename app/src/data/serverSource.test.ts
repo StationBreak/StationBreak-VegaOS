@@ -77,8 +77,15 @@ class AwkwardJellyfin extends FakeJellyfin {
   constructor(
     private readonly biggest: number,
     private readonly broken: number = 0,
+    private readonly kind: "Movie" | "Series" = "Movie",
+    private readonly down: boolean = false,
   ) {
-    super({ content: syntheticContent(60, 0, 0) });
+    super({
+      content:
+        kind === "Movie"
+          ? syntheticContent(60, 0, 0)
+          : syntheticContent(0, 60, 1),
+    });
   }
 
   override async send(request: RawRequest): Promise<RawResponse> {
@@ -88,11 +95,12 @@ class AwkwardJellyfin extends FakeJellyfin {
     if (
       answer.kind !== "response" ||
       limit === null ||
-      !url.searchParams.get("includeItemTypes")?.includes("Movie")
+      !url.searchParams.get("includeItemTypes")?.includes(this.kind)
     ) {
       return answer;
     }
     this.limits.push(Number(limit));
+    if (this.down) return { ...answer, status: 500, body: "" };
     if (Number(limit) > this.biggest) {
       return { kind: "tooLarge", status: 200 };
     }
@@ -114,6 +122,24 @@ describe("ServerLineupSource: a page the server cannot give as asked", () => {
     if (result.kind !== "ok") throw new Error(result.error.kind);
     expect(result.value.counts.items).toBe(60);
     expect(fake.limits.slice(0, 6)).toEqual([200, 100, 50, 25, 25, 25]);
+  });
+
+  it("does the same for the series of a library", async () => {
+    const fake = new AwkwardJellyfin(25, 0, "Series");
+    const result = await (await signedIn(fake)).load(args());
+    if (result.kind !== "ok") throw new Error(result.error.kind);
+    expect(result.value.counts.series).toBe(60);
+    expect(fake.limits.slice(0, 4)).toEqual([200, 100, 50, 25]);
+  });
+
+  it("does not ask again for a server that is failing", async () => {
+    const fake = new AwkwardJellyfin(200, 0, "Movie", true);
+    const result = await (await signedIn(fake)).load(args());
+    expect(result).toMatchObject({
+      kind: "failure",
+      error: { kind: "ServerError" },
+    });
+    expect(fake.limits).toEqual([200]);
   });
 
   it("skips an item that will not decode, at most MAX_SKIPPED_ITEMS of them", async () => {

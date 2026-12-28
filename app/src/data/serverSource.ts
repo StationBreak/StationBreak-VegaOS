@@ -7,6 +7,7 @@ import {
   type ServerResult,
   type Session,
 } from "@stationbreak/core";
+import { TOO_LARGE_CAUSE } from "@stationbreak/jellyfin";
 import type {
   CollectionInfo,
   CollectionMember,
@@ -142,7 +143,6 @@ export const MAX_PLAN_ATTEMPTS = 3;
 const TOO_BIG = failure({ kind: "ServerError", causes: [] } as const);
 const CANCELLED = failure({ kind: "Unknown", causes: [] } as const);
 
-/** What one load may still spend: a count of requests and a deadline. Shared by every walk of the load. */
 /** The most items and series of one load skipped for not decoding (Fire `MAX_SKIPPED_ITEMS`). */
 export const MAX_SKIPPED_ITEMS = 20;
 
@@ -154,6 +154,7 @@ class Skips {
   }
 }
 
+/** What one load may still spend: a count of requests and a deadline. Shared by every walk of the load. */
 class Budget {
   private requests = 0;
   constructor(
@@ -205,9 +206,9 @@ async function pageAll<T>(
     if (page.kind === "failure") {
       // Fire `fetchPage`: a page refused as too large (over the client's 1 MiB) is asked again at half the size, kept
       // for the rest of the walk; one that will not decode is halved down to the item that breaks it, which is skipped.
-      const { kind } = page.error;
+      const { kind, causes } = page.error;
       if (skips === undefined) return page;
-      if (kind === "ServerError" && asking > 1) {
+      if (causes.includes(TOO_LARGE_CAUSE) && asking > 1) {
         size = Math.max(1, Math.floor(asking / 2));
         asking = size;
       } else if (kind === "NotJellyfin" && asking > 1) {
