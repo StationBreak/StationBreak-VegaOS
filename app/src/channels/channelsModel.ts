@@ -775,6 +775,16 @@ export function openChannels(
   };
 }
 
+/** The focus once channel `id` is deleted (Fire `mended`): the row that takes its place, the last one, else Reset. */
+export function focusAfterDelete(
+  rows: readonly ChannelRow[],
+  id: string,
+): string {
+  const rest = rows.filter((row) => row.id !== id);
+  const at = rows.findIndex((row) => row.id === id);
+  return rest[Math.min(at, rest.length - 1)]?.id ?? "reset";
+}
+
 // The actions of row `id` that may be taken now: a read-only screen offers only those that change nothing.
 function offered(screen: ChannelsScreen, id: string): ChannelAction[] {
   const row = rowById(screen.rows, id);
