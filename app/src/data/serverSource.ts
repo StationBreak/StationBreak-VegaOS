@@ -144,6 +144,25 @@ const TOO_BIG = failure({ kind: "ServerError", causes: [] } as const);
 const CANCELLED = failure({ kind: "Unknown", causes: [] } as const);
 const SHORT = failure({ kind: "ServerError", causes: [] } as const);
 
+// The libraries the kept library had items in, per store and account, for the fetches behind live TV to be held against. Every
+// load makes its own source, so it is kept here and not on one. Filled by a read or a save of the kept library.
+const heldLibraries = new WeakMap<
+  StoredSnapshots,
+  { readonly account: string; readonly ids: ReadonlySet<string> }
+>();
+
+function noteHeld(
+  store: StoredSnapshots,
+  server: string,
+  user: string,
+  built: BuiltSnapshot,
+): void {
+  heldLibraries.set(store, {
+    account: `${server}/${user}`,
+    ids: new Set(built.snapshot.items.map((i) => i.libraryId)),
+  });
+}
+
 /** The most items and series of one load skipped for not decoding (Fire `MAX_SKIPPED_ITEMS`). */
 export const MAX_SKIPPED_ITEMS = 20;
 
@@ -432,6 +451,7 @@ export class ServerLineupSource implements LineupSource {
       return word("failed");
     }
     if (read.kind !== "present") return word(read.kind);
+    noteHeld(snapshots, server, user, read.snapshot.built);
     // Only the libraries the viewer chose now: a snapshot of other libraries would plan the wrong lineup.
     if (selection.kind !== "chosen") return word("selection");
     const wanted = new Set(selection.ids);
@@ -441,6 +461,18 @@ export class ServerLineupSource implements LineupSource {
     if (!same) return word("selection");
     trace("snapshot:read", "present");
     return read.snapshot;
+  }
+
+  // Whether the kept library had items in `id`. Read here when nothing in this process has read or saved it yet.
+  private async hadItems(id: string, live: () => boolean): Promise<boolean> {
+    const { session, snapshots } = this;
+    if (snapshots === undefined || session === null) return false;
+    const account = `${plannerId(session.server.id.value)}/${plannerId(session.userId.value)}`;
+    if (heldLibraries.get(snapshots)?.account !== account) {
+      await this.storedSnapshot(live);
+    }
+    const held = heldLibraries.get(snapshots);
+    return held?.account === account && held.ids.has(id);
   }
 
   async load(args: LoadArgs): Promise<ServerResult<LineupResult>> {
@@ -529,6 +561,12 @@ export class ServerLineupSource implements LineupSource {
         args.background,
       );
       if (items.kind === "failure") return items;
+      // Fire's reconcile: a library that had items and now lists none changes nothing behind live TV (rescanning, or a drive
+      // that is away). Unticking it in Libraries is how a library emptied on purpose is dropped.
+      if (args.background && items.value.length === 0) {
+        // The same refusal as a list that ends short (`SHORT`).
+        if (await this.hadItems(library.id, live)) return SHORT;
+      }
       itemsBefore = progress.items;
       totalBefore =
         libraryTotal === null || totalBefore === null
@@ -956,6 +994,9 @@ export class ServerLineupSource implements LineupSource {
         backgroundYield,
       );
       trace("snapshot:save", kept === true ? "saved" : "failed");
+      if (kept === true && this.snapshots !== undefined) {
+        noteHeld(this.snapshots, server, user, built);
+      }
       return kept === true;
     } catch {
       // Nothing to do: the next start fetches again.

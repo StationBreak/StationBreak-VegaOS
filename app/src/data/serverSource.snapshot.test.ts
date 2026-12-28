@@ -20,6 +20,7 @@ import { ServerLineupSource } from "./serverSource";
 import {
   FakeJellyfin,
   SERVER_ID,
+  syntheticContent,
   SYNTHETIC_TOKEN,
   USER_ID,
 } from "./testing/fakeJellyfin";
@@ -57,6 +58,7 @@ async function source(
   selection: LibrarySelection,
   fake = new FakeJellyfin(),
   lineups?: LineupKeeper,
+  keeper = new SnapshotKeeper(slottedFileKeyValueStore(files), pacing),
 ) {
   const media = new JellyfinMediaServer(
     fake,
@@ -74,7 +76,6 @@ async function source(
     ),
   );
   if (resumed.kind !== "ok") throw new Error("setup");
-  const keeper = new SnapshotKeeper(slottedFileKeyValueStore(files), pacing);
   let t = 0;
   const src = new ServerLineupSource(
     media,
@@ -85,11 +86,12 @@ async function source(
     lineups,
     keeper,
   );
-  const load = () =>
+  const load = (background?: boolean) =>
     src.load({
       nowMs: 1_794_427_200_000n,
       offsetMinutes: 0,
       clock: () => (t += 5),
+      background,
     });
   return { src, load, keeper };
 }
@@ -156,6 +158,59 @@ describe("ServerLineupSource with a kept library snapshot", () => {
     await first.load();
     await first.src.afterShown(() => false);
     expect(files.files.size).toBe(0);
+  });
+});
+
+describe("a library that had items and now lists none", () => {
+  const base = syntheticContent();
+  const libs = base.libraries.map((l) => l.id);
+  const all: LibrarySelection = { kind: "chosen", ids: new Set(libs) };
+  // The second library answers with nothing and a total of 0, as a server that is scanning it does.
+  const emptied = () =>
+    new FakeJellyfin({
+      content: {
+        ...base,
+        libraries: base.libraries.map((l, n) =>
+          n === 1 ? { ...l, items: [], series: [] } : l,
+        ),
+      },
+    });
+  const keep = async (files: FakeFiles) => {
+    const first = await source(files, all, new FakeJellyfin({ content: base }));
+    await first.load();
+    await first.src.afterShown(() => true);
+    return first.keeper;
+  };
+  const at = (files: FakeFiles, keeper: SnapshotKeeper) =>
+    source(files, all, emptied(), undefined, keeper);
+
+  it("changes nothing behind live TV, and is taken by a load the viewer waits on", async () => {
+    const files = new FakeFiles();
+    const keeper = await keep(files);
+    expect(await (await at(files, keeper)).load(true)).toMatchObject({
+      kind: "failure",
+      error: { kind: "ServerError" },
+    });
+    expect((await (await at(files, keeper)).load()).kind).toBe("ok");
+  });
+
+  it("is held against the kept library when nothing has read it yet", async () => {
+    const files = new FakeFiles();
+    await keep(files);
+    const next = await source(files, all, emptied());
+    expect((await next.load(true)).kind).toBe("failure");
+  });
+
+  it("is taken when it never had items, with nothing kept or a kept library without them", async () => {
+    const files = new FakeFiles();
+    const kept = await source(files, all, emptied());
+    await kept.load();
+    await kept.src.afterShown(() => true);
+    expect((await (await at(files, kept.keeper)).load(true)).kind).toBe("ok");
+    files.files.clear();
+    expect((await (await source(files, all, emptied())).load(true)).kind).toBe(
+      "ok",
+    );
   });
 });
 
