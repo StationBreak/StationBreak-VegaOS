@@ -80,6 +80,32 @@ describe("NarrowScreen", () => {
     expect(onChange.mock.lastCall![0].maxRating).toBe("TV-Y7");
   });
 
+  it("stays on a genre when the library comes back with fewer", () => {
+    const page = (library: typeof RUN.library) => (
+      <NarrowScreen
+        library={library}
+        filters={FILTERS}
+        tier={null}
+        onChange={jest.fn()}
+        onDone={jest.fn()}
+      />
+    );
+    act(() => {
+      tree = create(page(RUN.library));
+    });
+    const genres = () => tree!.root.findAllByType(TurnRow)[0];
+    act(() => genres().props.onTurn(1));
+    act(() =>
+      tree!.update(
+        page({
+          ...RUN.library,
+          snapshot: { ...RUN.library.snapshot, items: [], series: new Map() },
+        }),
+      ),
+    );
+    expect(genres().props.label).toBe("Genres: Gone (On)");
+  });
+
   it("steps a value with Left and Right without going round", () => {
     const last = { ...FILTERS, yearFrom: 2020, yearTo: 2029 };
     expect(yearsTurned(last, 1)).toEqual(last);

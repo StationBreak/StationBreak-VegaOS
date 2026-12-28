@@ -45,7 +45,9 @@ export function NarrowScreen(props: {
     return [...unlistedRows(held.map(genre), listed), ...listed];
   }, [library, held]);
   const [cursor, setCursor] = useState(0);
-  const at = rows[cursor];
+  // The library can be read again under the page, with fewer genres.
+  const shown = Math.max(0, Math.min(cursor, rows.length - 1));
+  const at = rows[shown];
   const ticked = filters.genres.map(genre);
   const genresText =
     at === undefined
@@ -66,7 +68,7 @@ export function NarrowScreen(props: {
             });
         }}
         onTurn={(by) =>
-          setCursor(Math.max(0, Math.min(rows.length - 1, cursor + by)))
+          setCursor(Math.max(0, Math.min(rows.length - 1, shown + by)))
         }
       />
       <TurnRow
