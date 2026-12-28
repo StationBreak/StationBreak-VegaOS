@@ -23,6 +23,7 @@ import {
 import { withAdultMark } from "@stationbreak/core/src/rules/adultMark";
 import { StarterCatalog } from "@stationbreak/core/src/engine/lineup/starterCatalog";
 import type { ChannelRules } from "@stationbreak/core/src/rules/types";
+import { LineupEdits } from "@stationbreak/core/src/engine/lineup/lineupEdits";
 import { RecipeResolver } from "@stationbreak/core/src/engine/lineup/recipeResolver";
 import {
   NO_LIBRARY,
@@ -44,8 +45,8 @@ import {
   lastOnText,
   needsText,
   noNumberText,
-  openChannels,
   focusAfterDelete,
+  openChannels,
   optInText,
   panelChoices,
   pickerKey,
@@ -69,6 +70,7 @@ import {
   type Picker,
   stripeBandOf,
 } from "./channelsModel";
+import { deletePlan } from "./channelEdit";
 import { formatClock } from "../guide/guideDetails";
 
 // Synthetic data only: made-up leftovers channel IDs and numbers, never anything from a real library. A starter channel
@@ -1684,6 +1686,47 @@ describe("custom channels in a lineup without Pro", () => {
 
 describe("focusAfterDelete (Fire `mended`)", () => {
   const rows = ["a", "b", "c"].map((id) => ({ id })) as never;
+
+  const mine = (id: string, number: number) =>
+    createLineupChannel({
+      id: channelId(id),
+      defaultNumber: number,
+      numberOverride: null,
+      nameOverride: null,
+      state: "on",
+      source: customSource(rulesOf(kidRecipe())),
+      onSinceMs: NOW_MS - 3_600_000n,
+      chosenByViewer: true,
+    });
+
+  it("lands on the neighbouring row once the core's delete is in", () => {
+    const lineup = lineupOf([
+      mine("custom:one", 10),
+      mine("custom:two", 11),
+      mine("custom:three", 12),
+    ]);
+    const plan = deletePlan(lineup, channelId("custom:two"));
+    if (plan.kind !== "edit") throw new Error("The delete was refused");
+    const outcome = LineupEdits.apply(
+      lineup,
+      plan.edit,
+      NOW_MS,
+      BOUNDARY_MS,
+      StarterCatalog,
+    );
+    if (outcome.kind === "refused") throw new Error("The delete did not apply");
+    const focus = focusAfterDelete(
+      rowsOf(lineup, context(lineup)),
+      "custom:two",
+    );
+    const after = context(outcome.lineup);
+    const screen = openChannels(after, [], false, null, focus);
+    expect(screen.rows.map((row) => row.id)).toEqual([
+      "custom:one",
+      "custom:three",
+    ]);
+    expect(screen.focus).toBe("custom:three");
+  });
 
   it("takes the row that moves into its place, the last one, else Reset", () => {
     expect(focusAfterDelete(rows, "b")).toBe("c");
