@@ -5,6 +5,8 @@
 // the ADR, never the platform's idea of whitespace, control, format, letter or case, so every JavaScript runtime
 // gives the same key. The tables are frozen: a change is a new fold version.
 
+import { memoByString } from "../primitives/memoByString";
+
 const ZWNJ = 0x200c;
 const ZWJ = 0x200d;
 const FIRST_SUPPLEMENTARY = 0x10000;
@@ -191,21 +193,7 @@ export function isLatinForStudioKey2(cp: number): boolean {
   );
 }
 
-/**
- * The studio fold 2 key of [text] (ADR-0026, "The pass"): two studio names match when their keys are equal code point
- * for code point. One pass by code point, keeping the last kept code point and a gap flag:
- * 1. a surrogate that is not half of a pair is removed;
- * 2. a code point of the removed set R (spaces, blanks and breaks, default-ignorables, U+2800) is removed, and sets
- *    the gap flag when it is in the gap set G;
- * 3. U+200C or U+200D is removed when nothing is kept yet, the last kept code point is Latin (U+0000 to U+024F, U+0300
- *    to U+036F) or the gap flag is on, and kept otherwise;
- * 4. anything else is kept, `A` to `Z` written as `a` to `z`.
- *
- * Every keep clears the gap flag. No trim, no collapse, no normalisation, no locale. Idempotent, and the key of studio
- * fold 1's result ([cleanStudioName] then [foldNameAscii]) is the key of the raw name. An empty key is possible (a
- * name of spaces or blanks only). [cleanStudioName] is studio fold 1 and is unchanged.
- */
-export function studioKey2(text: string): string {
+function studioKey2Uncached(text: string): string {
   const pass = new StudioKey2Pass();
   let i = 0;
   while (i < text.length) {
@@ -225,6 +213,22 @@ export function studioKey2(text: string): string {
   }
   return pass.key();
 }
+
+/**
+ * The studio fold 2 key of [text] (ADR-0026, "The pass"): two studio names match when their keys are equal code point
+ * for code point. One pass by code point, keeping the last kept code point and a gap flag:
+ * 1. a surrogate that is not half of a pair is removed;
+ * 2. a code point of the removed set R (spaces, blanks and breaks, default-ignorables, U+2800) is removed, and sets
+ *    the gap flag when it is in the gap set G;
+ * 3. U+200C or U+200D is removed when nothing is kept yet, the last kept code point is Latin (U+0000 to U+024F, U+0300
+ *    to U+036F) or the gap flag is on, and kept otherwise;
+ * 4. anything else is kept, `A` to `Z` written as `a` to `z`.
+ *
+ * Every keep clears the gap flag. No trim, no collapse, no normalisation, no locale. Idempotent, and the key of studio
+ * fold 1's result ([cleanStudioName] then [foldNameAscii]) is the key of the raw name. An empty key is possible (a
+ * name of spaces or blanks only). [cleanStudioName] is studio fold 1 and is unchanged.
+ */
+export const studioKey2 = memoByString(studioKey2Uncached);
 
 /** The state of one [studioKey2] pass: the key so far, the last kept code point (-1 for none) and the gap flag. */
 class StudioKey2Pass {
