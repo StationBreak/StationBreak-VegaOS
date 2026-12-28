@@ -9,6 +9,7 @@ import {
 } from "./countryRatingTables";
 import { explicitAfterPrefix } from "./explicitLabels";
 import { tidy } from "./noiseTidy";
+import { memoByString } from "../primitives/memoByString";
 
 // Ported from RatingMap.kt. The rating map of the tier holds (ADR-0028, #987): a free-form rating string to a level of
 // one shared age ladder, or null for unknown or unrated, which the holds read as adult. The levels are `RATING_LEVELS`, in
@@ -188,11 +189,13 @@ function levelOfClean(key: string | null): number | null {
     : null;
 }
 
-/** The level (0 to 7) of `raw`, or null when it is absent, unrated or unknown. */
-export function ratingLevelOf(raw: string | null | undefined): number | null {
+function ratingLevelUncached(raw: string | null | undefined): number | null {
   if (raw === null || raw === undefined) return null;
   return levelOfClean(clean(raw));
 }
+
+/** The level (0 to 7) of `raw`, or null when it is absent, unrated or unknown. */
+export const ratingLevelOf = memoByString(ratingLevelUncached);
 
 // `key` without a leading system prefix, or `key` itself when it has none: the one prefix rule of the level (`-`, `:` or `/`).
 function withoutCountry(key: string): string {
@@ -227,14 +230,7 @@ function explicitPart(key: string): boolean {
   return explicitKey(key) || spaced || explicitAfterPrefix(key);
 }
 
-/**
- * Whether `raw` is a rating of the Explicit tier (`kid-hold-8`, #1078): level 7, or in `EXPLICIT` once cleaned as
- * `ratingLevelOf` cleans it, as it is or with a country prefix taken off (`GB-`, `AU:`, `DE/`, `GB - `: the prefix rule of
- * `ratingLevelOf`). Since `kid-hold-9` (#1088) a tab, no-break space or other white space counts as a space here, so
- * `"\tNC-17"` is Explicit (fail up). A combined rating (split on `/`, as `ratingLevelOf` splits a list) is Explicit when
- * any part is: `R/NC-17`, `GB-R18/AU-X18+`.
- */
-export function isExplicit(raw: string | null | undefined): boolean {
+function isExplicitUncached(raw: string | null | undefined): boolean {
   if (raw === null || raw === undefined) return false;
   const key = clean(raw, true);
   return (
@@ -243,3 +239,12 @@ export function isExplicit(raw: string | null | undefined): boolean {
       key.split("/").some((part) => explicitPart(trimSpaces(part))))
   );
 }
+
+/**
+ * Whether `raw` is a rating of the Explicit tier (`kid-hold-8`, #1078): level 7, or in `EXPLICIT` once cleaned as
+ * `ratingLevelOf` cleans it, as it is or with a country prefix taken off (`GB-`, `AU:`, `DE/`, `GB - `: the prefix rule of
+ * `ratingLevelOf`). Since `kid-hold-9` (#1088) a tab, no-break space or other white space counts as a space here, so
+ * `"\tNC-17"` is Explicit (fail up). A combined rating (split on `/`, as `ratingLevelOf` splits a list) is Explicit when
+ * any part is: `R/NC-17`, `GB-R18/AU-X18+`.
+ */
+export const isExplicit = memoByString(isExplicitUncached);
