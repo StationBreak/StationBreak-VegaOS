@@ -17,6 +17,8 @@ export function TurnRow(props: {
   readonly onTurn: (by: -1 | 1) => void;
   readonly preferred?: boolean;
   readonly hint?: string;
+  /** What the log calls the row when its label names library content. */
+  readonly logAs?: string;
 }): React.JSX.Element {
   const focused = useRef(false);
   useTVEventHandler(
@@ -33,6 +35,7 @@ export function TurnRow(props: {
         label={props.label}
         preferred={props.preferred}
         hint={props.hint}
+        logAs={props.logAs}
         onPress={props.onPress}
         onFocused={(now) => {
           focused.current = now;

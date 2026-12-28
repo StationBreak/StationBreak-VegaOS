@@ -2,15 +2,16 @@
 
 // The Only include page over the synthetic library.
 
-import React, * as mockReact from "react";
+import React from "react";
 import { View } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { DraftFilters } from "@stationbreak/core";
 import { runEngine } from "../runEngine";
-import { SetupButton, SetupRow } from "../setup/SetupFrame";
+import { SetupButton } from "../setup/SetupFrame";
 import { sourceRows } from "./channelSources";
 import { ratingTurned, yearsTurned } from "./narrowChoices";
 import { NarrowScreen } from "./NarrowScreen";
+import { TurnRow } from "./TurnRow";
 
 jest.mock("@amazon-devices/react-native-kepler", () => ({
   TVFocusGuideView: "TVFocusGuideView",
@@ -18,20 +19,7 @@ jest.mock("@amazon-devices/react-native-kepler", () => ({
 }));
 jest.mock("../setup/SetupFrame", () => ({
   SetupButton: () => null,
-  SetupRow: () => null,
 }));
-jest.mock("@shopify/flash-list", () => ({
-  FlashList: (props: {
-    data: readonly unknown[];
-    renderItem: (entry: { item: unknown }) => React.JSX.Element;
-  }) =>
-    props.data.map((item, i) => (
-      <mockReact.Fragment key={i}>
-        {props.renderItem({ item })}
-      </mockReact.Fragment>
-    )),
-}));
-
 const RUN = runEngine({
   librarySize: 400,
   nowMs: BigInt(Date.UTC(2026, 10, 12, 20, 0, 0)),
@@ -52,8 +40,6 @@ const FILTERS: DraftFilters = {
 describe("NarrowScreen", () => {
   let tree: ReactTestRenderer | null = null;
   afterEach(() => act(() => tree?.unmount()));
-  const row = (label: string) =>
-    tree!.root.findAllByType(SetupRow).find((r) => r.props.label === label)!;
   const button = (label: string) =>
     tree!.root.findAllByType(SetupButton).find((b) => b.props.label === label)!;
 
@@ -74,15 +60,21 @@ describe("NarrowScreen", () => {
     expect(tree!.root.findAllByType(View)[0].props.style).toMatchObject({
       width: "50%",
     });
+    // One row, on the genre the library lost first, so it can be unticked (Fire `genresText`).
     const genre = sourceRows(RUN.library, "genre", "")[0];
-    expect(row(genre.text).props.checked).toBe(false);
-    act(() => row(genre.text).props.onPress());
+    const genres = () => tree!.root.findAllByType(TurnRow)[0];
+    expect(genres().props.label).toBe("Genres: Gone (On)");
+    expect(genres().props.logAs).toBe("genres");
+    act(() => genres().props.onPress());
+    expect(onChange).toHaveBeenLastCalledWith({ ...FILTERS, genres: [] });
+    act(() => genres().props.onTurn(-1));
+    act(() => genres().props.onTurn(1));
+    expect(genres().props.label).toBe(`Genres: ${genre.text} (Off)`);
+    act(() => genres().props.onPress());
     expect(onChange).toHaveBeenLastCalledWith({
       ...FILTERS,
       genres: ["Gone", genre.source.key],
     });
-    act(() => row("Gone").props.onPress());
-    expect(onChange).toHaveBeenLastCalledWith({ ...FILTERS, genres: [] });
     act(() => button("Rating limit: G").props.onPress());
     // The next of the kids ladder, not of the grown-up one.
     expect(onChange.mock.lastCall![0].maxRating).toBe("TV-Y7");
