@@ -159,6 +159,10 @@ export type Mode =
 
 export interface FakeOptions {
   readonly content?: FakeContent;
+  /** The series `Items/{id}` answers with; any other id is not found. */
+  readonly lookups?: readonly Record<string, unknown>[];
+  /** Answer every `Items/{id}` call with this status instead. */
+  readonly lookupStatus?: number;
   readonly mode?: Mode;
   /** Whether the transport says it refuses redirects (false on Vega's `fetch`, true for the contract's happy path). */
   readonly refusesRedirects?: boolean;
@@ -264,7 +268,17 @@ export class FakeJellyfin implements RawTransport {
       });
     }
     if (path === "/Items") return this.items(url.searchParams);
+    if (path.startsWith("/Items/")) return this.item(path.slice(7));
     return reply(404, "");
+  }
+
+  // One series by its own id, as the server answers for a series its library listing leaves out.
+  private item(id: string): RawResponse {
+    if (this.options.lookupStatus !== undefined) {
+      return reply(this.options.lookupStatus, "");
+    }
+    const found = this.options.lookups?.find((l) => l.Id === id);
+    return found === undefined ? reply(404, "") : reply(200, found);
   }
 
   private page(

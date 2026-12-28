@@ -214,6 +214,57 @@ describe("a library that had items and now lists none", () => {
   });
 });
 
+describe("a series the library listing leaves out", () => {
+  const base = syntheticContent();
+  const libs = base.libraries.map((l) => l.id);
+  const all: LibrarySelection = { kind: "chosen", ids: new Set(libs) };
+  const show = base.libraries[1]!.series[0]!;
+  const content = {
+    ...base,
+    libraries: base.libraries.map((l) => ({
+      ...l,
+      series: l.series.filter((x) => x.Id !== show.Id),
+    })),
+  };
+  const load = async (options: {
+    lookups?: (typeof show)[];
+    lookupStatus?: number;
+  }) => {
+    const fake = new FakeJellyfin({ content, ...options });
+    const s = await source(new FakeFiles(), all, fake);
+    const result = await s.load();
+    await s.src.afterShown(() => true);
+    const kept = await s.keeper.read(server, user);
+    return {
+      result,
+      asked: fake.paths.filter((p) => p === `/Items/${show.Id}`).length,
+      has:
+        kept.kind === "present" &&
+        [...kept.snapshot.built.snapshot.series.keys()].includes(
+          show.Id as never,
+        ),
+    };
+  };
+
+  it("is read once by its own id and kept", async () => {
+    const got = await load({ lookups: [show] });
+    expect(got.asked).toBe(1);
+    expect(got.has).toBe(true);
+  });
+
+  it("is left out, and the load goes on, when it is gone or the server fails on it", async () => {
+    for (const options of [{}, { lookupStatus: 500 }]) {
+      const got = await load(options);
+      expect(got.result.kind).toBe("ok");
+      expect(got.has).toBe(false);
+    }
+  });
+
+  it("fails the load when the session is refused", async () => {
+    expect((await load({ lookupStatus: 401 })).result.kind).toBe("failure");
+  });
+});
+
 describe("ServerLineupSource.loadStored", () => {
   const ARGS = {
     nowMs: 1_794_427_200_000n,
