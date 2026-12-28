@@ -2,6 +2,8 @@
 
 Measured 2026-12-28 on the Vega 4K stick, debug builds, against a throwaway server with a synthetic library of 5,000
 items (2,000 films, about a third of them 5 h long). One run of each, so differences of a second or two may be noise.
+The figures were read from the device during the two runs. The logs are not in this repository, so they cannot be checked
+from it.
 
 ## First load, from Continue
 
@@ -19,8 +21,9 @@ items (2,000 films, about a third of them 5 h long). One run of each, so differe
 | First picture | 29.7 s | 28.9 s |
 
 An empty cell was not recorded. Planning and channel days include the pauses between steps (`app/src/data/plan.ts`).
-2cbd4df adds #1007 and #1010 (kept rating reads and studio keys) and unrelated UI fixes. On desktop Hermes they made
-planning and days faster; on the stick the load did not change.
+2cbd4df adds #1007 and #1010 (kept rating reads and studio keys), among other merges. On desktop Hermes with a
+synthetic 5,000-item set, #1007 took channel days from 478 to 377 ms and the first plan from 548 to 483 ms, and #1010
+took the first plan from 517 to 419 ms. On the stick, load done did not change and channel days was slower in this one run.
 
 ## Restart from the stored lineup
 
