@@ -1045,7 +1045,8 @@ export function LiveScreen(props: LiveScreenProps) {
 
   useEffect(() => {
     if (guideOpen) clearEntry();
-    else clearPadHold();
+    // Not when leaving for the background closed it: a PIN pad's keys stay held, as with the pad still up.
+    else if (!gate.current?.inBackground) clearPadHold();
   }, [guideOpen, clearEntry]);
   // A card (a failure, nothing to play, a slate) ends it: the timer must not tune over the card.
   useEffect(() => {
@@ -1250,6 +1251,9 @@ export function LiveScreen(props: LiveScreenProps) {
   // to the live picture.
   // Held in a ref, like the controller and the settler: it has state, and the settler's first-render `tune` reads it.
   const gate = useRef<BackgroundGate | null>(null);
+  // Whether the app's screen over the guide (Channels, About, Libraries) is up, for the gate made once below.
+  const slotUp = useRef(false);
+  slotUp.current = channelsSlot != null;
   if (gate.current === null) {
     gate.current = new BackgroundGate({
       dropTune: () => {
@@ -1258,6 +1262,12 @@ export function LiveScreen(props: LiveScreenProps) {
         dropTune();
         // Before this returns: Vega ends an app that still holds its player shortly after it leaves (#921).
         controller.current?.releaseNow();
+        // Fire `CloseGuideOnPause`: the return shows the picture, not the guide or what was open in it. Kept while a sign-out runs
+        // (its "server couldn't be told" step is in the guide) and under the app's own screen, which only the app can close.
+        if (!signingOut.current && !slotUp.current) {
+          guideOpenRef.current = false;
+          setGuideOpen(false);
+        }
       },
       releaseSource: () => latest.current.playback.release?.(),
       // Asleep past the day built ahead (#872): that day is built paced before anything tunes, not on the spot by the tune.
