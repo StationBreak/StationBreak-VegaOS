@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 // The builder's Sources page (Fire `SourceTabs` and `SourceList`): a tab of the library's collections, tags, genres or
-// a title search, each row ticked while it is chosen, and at the foot of the page its one way on (Fire `Footer`). "Leave out" turns the ticks from what the channel draws from to
-// what it leaves out (Fire `NarrowRowKind.LeaveOut`). Done and Back return with what is ticked.
+// a title search, each row ticked while it is chosen, and at the foot of the page its one way on (Fire `Footer`). "Only
+// include", at the head of the list, opens its rows in place (Fire `linesOf`); their "Leave out" turns the ticks from
+// what the channel draws from to what it leaves out. Done and Back return with what is set.
 
 import React, { useMemo, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
-import type { DraftSource } from "@stationbreak/core";
+import type { DraftFilters, DraftSource, FamilyTier } from "@stationbreak/core";
 import { Text } from "../layout/Text";
 import { SetupButton, SetupField } from "../setup/SetupFrame";
 import type { GuideColors } from "../layout/guideTheme";
@@ -18,6 +19,7 @@ import {
   type ChannelLibrary,
   type SourceTab,
 } from "./channelSources";
+import { NarrowRows } from "./NarrowRows";
 import { TickList } from "./TickList";
 
 const tabOf = (kind: DraftSource["kind"]): SourceTab =>
@@ -31,8 +33,11 @@ export function SourcesScreen(props: {
   readonly library: ChannelLibrary;
   readonly sources: readonly DraftSource[];
   readonly leaveOut: readonly DraftSource[];
+  readonly filters: DraftFilters;
+  readonly tier: FamilyTier | null;
   readonly onChange: (
     picked:
+      | { readonly filters: DraftFilters }
       | { readonly sources: readonly DraftSource[] }
       | { readonly leaveOut: readonly DraftSource[] },
   ) => void;
@@ -43,14 +48,19 @@ export function SourcesScreen(props: {
   readonly blocked?: string;
   /** What stands between the lists and the button. */
   readonly children?: React.ReactNode;
-  /** Opens Only include from this page, where it is a step of a new channel. */
-  readonly onNarrow?: () => void;
+  /** Whether Only include's rows are open; the screen holds it, for Back. */
+  readonly narrowOpen: boolean;
+  readonly onNarrowOpen: (open: boolean) => void;
 }): React.JSX.Element {
   const styles = useScaledStyles(stylesFor);
   const [tab, setTab] = useState<SourceTab>("collection");
   const [search, setSearch] = useState("");
   const [leaving, setLeaving] = useState(false);
-  const { library } = props;
+  const { library, narrowOpen } = props;
+  // The page opened from the sheet's Only include starts on it, and closing the rows returns to it.
+  const [arrivedOpen] = useState(narrowOpen);
+  const [opened, setOpened] = useState(narrowOpen);
+  if (narrowOpen && !opened) setOpened(true);
   const ticked = leaving ? props.leaveOut : props.sources;
   // What the channel held on arrival and its tab does not list is listed first, so it can be unticked. A source from
   // a whole library has no tab of its own (it goes with the collections); the shows and films it holds are listed above the title search's results.
@@ -77,29 +87,41 @@ export function SourcesScreen(props: {
               key={key}
               label={label}
               emphasis={key === tab}
-              preferred={key === "collection"}
+              preferred={!arrivedOpen && key === "collection"}
               onPress={() => setTab(key)}
             />
           ))}
-          <SetupButton
-            label={`Leave out: ${leaving ? "On" : "Off"}`}
-            onPress={() => setLeaving((was) => !was)}
-          />
         </ScrollView>
         <View style={styles.entries}>
-          {/* At the head of the list, whichever tab is open (Fire `SourceLine.Narrow`). */}
-          {props.onNarrow === undefined ? null : (
-            <SetupButton label="Only include" onPress={props.onNarrow} />
-          )}
-          {tab === "title" ? (
-            <SetupField
-              label="Search"
-              hint="Type part of a name (2 to 64 characters)"
-              value={search}
-              onChangeText={setSearch}
-            />
-          ) : null}
           <TickList
+            // The rows of Only include, then the search, head the list and scroll with it, whichever tab is open.
+            header={
+              <View style={styles.head}>
+                <SetupButton
+                  label="Only include"
+                  preferred={opened && (arrivedOpen || !narrowOpen)}
+                  onPress={() => props.onNarrowOpen(!narrowOpen)}
+                />
+                {narrowOpen ? (
+                  <NarrowRows
+                    library={library}
+                    filters={props.filters}
+                    tier={props.tier}
+                    onChange={(filters) => props.onChange({ filters })}
+                    leaving={leaving}
+                    onLeaving={() => setLeaving((was) => !was)}
+                  />
+                ) : null}
+                {tab === "title" ? (
+                  <SetupField
+                    label="Search"
+                    hint="Type part of a name (2 to 64 characters)"
+                    value={search}
+                    onChangeText={setSearch}
+                  />
+                ) : null}
+              </View>
+            }
             rows={rows}
             ticked={ticked}
             onChange={(picked) =>
@@ -133,7 +155,8 @@ const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
     // Wider than Fire's 168 dp: a setup button's padding left "Collections" breaking mid-word.
     tabs: { width: dp(192), flexGrow: 0 },
     tabList: { rowGap: dp(4) },
-    entries: { flex: 1, rowGap: dp(8) },
+    entries: { flex: 1 },
+    head: { rowGap: dp(8), paddingBottom: dp(8) },
     text: { color: c.textPrimary, fontSize: dp(16) },
     why: { color: c.textSecondary, fontSize: dp(14) },
   });

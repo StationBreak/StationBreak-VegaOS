@@ -16,7 +16,23 @@ import {
   toggled,
   unlistedRows,
 } from "./channelSources";
+import { NarrowRows } from "./NarrowRows";
 import { SourcesScreen } from "./SourcesScreen";
+
+const NARROW = {
+  filters: {
+    genres: [],
+    yearFrom: null,
+    yearTo: null,
+    minMinutes: null,
+    maxMinutes: null,
+    only: null,
+    maxRating: null,
+  },
+  tier: null,
+  narrowOpen: false,
+  onNarrowOpen: () => undefined,
+};
 
 jest.mock("../setup/SetupFrame", () => ({
   SetupButton: () => null,
@@ -27,13 +43,19 @@ jest.mock("@shopify/flash-list", () => ({
   FlashList: (props: {
     data: readonly unknown[];
     renderItem: (entry: { item: unknown }) => React.JSX.Element;
-  }) =>
-    props.data.map((item, i) => (
+    ListHeaderComponent: React.ReactElement;
+  }) => [
+    <mockReact.Fragment key="head">
+      {props.ListHeaderComponent}
+    </mockReact.Fragment>,
+    ...props.data.map((item, i) => (
       <mockReact.Fragment key={i}>
         {props.renderItem({ item })}
       </mockReact.Fragment>
     )),
+  ],
 }));
+jest.mock("./NarrowRows", () => ({ NarrowRows: () => null }));
 
 const RUN = runEngine({
   librarySize: 400,
@@ -101,6 +123,7 @@ describe("SourcesScreen", () => {
     act(() => {
       tree = create(
         <SourcesScreen
+          {...NARROW}
           library={RUN.library}
           leaveOut={[]}
           sources={[first.source]}
@@ -139,6 +162,7 @@ describe("SourcesScreen", () => {
     act(() => {
       tree = create(
         <SourcesScreen
+          {...NARROW}
           leaveOut={[]}
           library={named}
           sources={[library]}
@@ -176,6 +200,7 @@ describe("SourcesScreen", () => {
     act(() => {
       tree = create(
         <SourcesScreen
+          {...NARROW}
           leaveOut={[]}
           library={films}
           sources={[]}
@@ -215,6 +240,7 @@ describe("SourcesScreen", () => {
     act(() => {
       tree = create(
         <SourcesScreen
+          {...NARROW}
           library={RUN.library}
           leaveOut={[]}
           sources={held}
@@ -248,6 +274,7 @@ describe("SourcesScreen", () => {
     act(() => {
       tree = create(
         <SourcesScreen
+          {...NARROW}
           library={RUN.library}
           sources={[first.source]}
           leaveOut={[second.source]}
@@ -257,8 +284,41 @@ describe("SourcesScreen", () => {
       );
     });
     act(() => button("Genres").props.onPress());
-    act(() => button("Leave out: Off").props.onPress());
-    expect(button("Leave out: On")).toBeDefined();
+    // Leave out is one of Only include's rows.
+    act(() =>
+      tree!.update(
+        <SourcesScreen
+          {...NARROW}
+          narrowOpen
+          library={RUN.library}
+          sources={[first.source]}
+          leaveOut={[second.source]}
+          onChange={onChange}
+          onDone={jest.fn()}
+        />,
+      ),
+    );
+    act(() => tree!.root.findByType(NarrowRows).props.onLeaving());
+    expect(tree!.root.findByType(NarrowRows).props.leaving).toBe(true);
+    // With the rows closed again, the page's heading still says what the ticks mean.
+    act(() =>
+      tree!.update(
+        <SourcesScreen
+          {...NARROW}
+          library={RUN.library}
+          sources={[first.source]}
+          leaveOut={[second.source]}
+          onChange={onChange}
+          onDone={jest.fn()}
+        />,
+      ),
+    );
+    expect(
+      tree!.root.findAll(
+        (n) =>
+          (n.type as unknown) === "Text" && n.props.children === "Leave out",
+      ),
+    ).toHaveLength(1);
     expect(row(`${first.text}, Updates itself`).props.checked).toBe(false);
     expect(row(`${second.text}, Updates itself`).props.checked).toBe(true);
     act(() => row(`${first.text}, Updates itself`).props.onPress());
@@ -267,29 +327,29 @@ describe("SourcesScreen", () => {
     });
   });
 
-  it("is a step with Only include and Next where the page makes a new channel", () => {
-    const onNarrow = jest.fn();
+  it("opens Only include's rows at the head of the list, and is left by Next", () => {
+    const onNarrowOpen = jest.fn();
+    const onChange = jest.fn();
     const onDone = jest.fn();
-    act(() => {
-      tree = create(
-        <SourcesScreen
-          library={RUN.library}
-          sources={[]}
-          leaveOut={[]}
-          onChange={jest.fn()}
-          onNarrow={onNarrow}
-          doneLabel="Next"
-          onDone={onDone}
-        />,
-      );
-    });
-    // After the tabs and Leave out, at the head of the list (Fire `linesOf`).
-    const labels = tree!.root
-      .findAllByType(SetupButton)
-      .map((b) => b.props.label);
-    expect(labels.indexOf("Only include")).toBe(
-      labels.indexOf("Leave out: Off") + 1,
+    const page = (narrowOpen: boolean) => (
+      <SourcesScreen
+        {...NARROW}
+        library={RUN.library}
+        sources={[]}
+        leaveOut={[]}
+        narrowOpen={narrowOpen}
+        onNarrowOpen={onNarrowOpen}
+        onChange={onChange}
+        doneLabel="Next"
+        onDone={onDone}
+      />
     );
+    act(() => {
+      tree = create(page(false));
+    });
+    expect(tree!.root.findAllByType(NarrowRows)).toHaveLength(0);
+    expect(button("Collections").props.preferred).toBe(true);
+    // Not among the tabs.
     expect(
       tree!.root
         .findByType(ScrollView)
@@ -297,8 +357,16 @@ describe("SourcesScreen", () => {
         .map((b) => b.props.label),
     ).not.toContain("Only include");
     act(() => button("Only include").props.onPress());
+    expect(onNarrowOpen).toHaveBeenLastCalledWith(true);
+    act(() => tree!.update(page(true)));
+    act(() => tree!.root.findByType(NarrowRows).props.onChange(NARROW.filters));
+    expect(onChange).toHaveBeenLastCalledWith({ filters: NARROW.filters });
+    act(() => button("Only include").props.onPress());
+    expect(onNarrowOpen).toHaveBeenLastCalledWith(false);
+    // Closed again, the focus comes back to the row that opened them.
+    act(() => tree!.update(page(false)));
+    expect(button("Only include").props.preferred).toBe(true);
     act(() => button("Next").props.onPress());
-    expect(onNarrow).toHaveBeenCalled();
     expect(onDone).toHaveBeenCalled();
     expect(button("Done")).toBeUndefined();
   });
@@ -308,6 +376,7 @@ describe("SourcesScreen", () => {
     act(() => {
       tree = create(
         <SourcesScreen
+          {...NARROW}
           library={RUN.library}
           sources={[]}
           leaveOut={[]}
@@ -338,6 +407,7 @@ describe("the Sources page on a TV 960 wide", () => {
     act(() => {
       tree = create(
         <SourcesScreen
+          {...NARROW}
           library={RUN.library}
           sources={[]}
           leaveOut={[]}

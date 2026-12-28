@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The Only include page over the synthetic library.
+// Only include's rows over the synthetic library.
 
 import React from "react";
-import { View } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { DraftFilters } from "@stationbreak/core";
 import { runEngine } from "../runEngine";
 import { SetupButton } from "../setup/SetupFrame";
 import { sourceRows } from "./channelSources";
 import { ratingTurned, yearsTurned } from "./narrowChoices";
-import { NarrowScreen } from "./NarrowScreen";
+import { NarrowRows } from "./NarrowRows";
 import { TurnRow } from "./TurnRow";
 
 jest.mock("@amazon-devices/react-native-kepler", () => ({
@@ -37,7 +36,7 @@ const FILTERS: DraftFilters = {
   maxRating: "G",
 };
 
-describe("NarrowScreen", () => {
+describe("NarrowRows", () => {
   let tree: ReactTestRenderer | null = null;
   afterEach(() => act(() => tree?.unmount()));
   const button = (label: string) =>
@@ -47,18 +46,15 @@ describe("NarrowScreen", () => {
     const onChange = jest.fn();
     act(() => {
       tree = create(
-        <NarrowScreen
+        <NarrowRows
           library={RUN.library}
           filters={FILTERS}
           tier="kids"
           onChange={onChange}
-          onDone={jest.fn()}
+          leaving={false}
+          onLeaving={jest.fn()}
         />,
       );
-    });
-    // Left of the picture's hole, so the rows never cross it.
-    expect(tree!.root.findAllByType(View)[0].props.style).toMatchObject({
-      width: "50%",
     });
     // One row, on the genre the library lost first, so it can be unticked (Fire `genresText`).
     const genre = sourceRows(RUN.library, "genre", "")[0];
@@ -80,14 +76,36 @@ describe("NarrowScreen", () => {
     expect(onChange.mock.lastCall![0].maxRating).toBe("TV-Y7");
   });
 
+  it("says whether it is leaving out, and turns that", () => {
+    const onLeaving = jest.fn();
+    const page = (leaving: boolean) => (
+      <NarrowRows
+        library={RUN.library}
+        filters={FILTERS}
+        tier={null}
+        onChange={jest.fn()}
+        leaving={leaving}
+        onLeaving={onLeaving}
+      />
+    );
+    act(() => {
+      tree = create(page(false));
+    });
+    act(() => button("Leave out: Off").props.onPress());
+    expect(onLeaving).toHaveBeenCalled();
+    act(() => tree!.update(page(true)));
+    expect(button("Leave out: On")).toBeDefined();
+  });
+
   it("stays on a genre when the library comes back with fewer", () => {
     const page = (library: typeof RUN.library) => (
-      <NarrowScreen
+      <NarrowRows
         library={library}
         filters={FILTERS}
         tier={null}
         onChange={jest.fn()}
-        onDone={jest.fn()}
+        leaving={false}
+        onLeaving={jest.fn()}
       />
     );
     act(() => {

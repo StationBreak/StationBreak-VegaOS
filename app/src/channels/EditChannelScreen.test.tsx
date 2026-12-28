@@ -10,8 +10,6 @@ import { SetupButton, SetupField } from "../setup/SetupFrame";
 import { EditChannelScreen } from "./EditChannelScreen";
 import { TurnRow } from "./TurnRow";
 import { SourcesScreen } from "./SourcesScreen";
-import { NarrowScreen } from "./NarrowScreen";
-jest.mock("./NarrowScreen", () => ({ NarrowScreen: () => null }));
 
 let mockBack: (() => boolean) | null = null;
 jest.mock("../stan/openingGate", () => ({
@@ -392,9 +390,11 @@ describe("the edit sheet", () => {
       );
     });
     press("Only include");
-    const narrow = tree!.root.findByType(NarrowScreen);
+    // The Sources page, with Only include open.
+    const narrow = tree!.root.findByType(SourcesScreen);
+    expect(narrow.props.narrowOpen).toBe(true);
     const filters = { ...DRAFT.filters, yearFrom: 1980, yearTo: 1989 };
-    act(() => narrow.props.onChange(filters));
+    act(() => narrow.props.onChange({ filters }));
     act(() => void mockBack!());
     expect(labels()).toContain("Only include");
     expect(labels().join()).not.toContain("Leave out");
@@ -404,6 +404,7 @@ describe("the edit sheet", () => {
     press("Keep editing");
     press(/^Sources/);
     const page = tree!.root.findByType(SourcesScreen);
+    expect(page.props.narrowOpen).toBe(false);
     act(() => page.props.onChange({ leaveOut: [UNCAPPED.sources[0]] }));
     act(() => page.props.onDone());
     press("Save");

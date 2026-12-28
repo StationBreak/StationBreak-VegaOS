@@ -22,7 +22,6 @@ import { sourcesText, type ChannelLibrary } from "./channelSources";
 import { SourcesScreen } from "./SourcesScreen";
 import type { NumbersOf } from "./FamilyRows";
 import { KeptRows } from "./KeptRows";
-import { NarrowScreen } from "./NarrowScreen";
 import { NumberRow } from "./NumberRow";
 import { PlayRows } from "./PlayRows";
 
@@ -52,7 +51,9 @@ export function EditChannelScreen(props: {
   const [picking, setPicking] = useState<Page | null>(null);
   // The sheet comes back with the focus on the row that opened the page or the question (Fire).
   const [from, setFrom] = useState<Page | "delete" | null>(null);
+  const [narrowOpen, setNarrowOpen] = useState(false);
   const open = (page: Page) => {
+    setNarrowOpen(page === "narrow");
     setFrom(page);
     setPicking(page);
   };
@@ -91,19 +92,15 @@ export function EditChannelScreen(props: {
 
   return (
     <View style={[styles.screen, padding]}>
-      {picking === "narrow" && library !== undefined ? (
-        <NarrowScreen
-          library={library}
-          filters={draft.filters}
-          tier={draft.tier}
-          onChange={(filters) => change({ filters })}
-          onDone={() => setPicking(null)}
-        />
-      ) : picking !== null && library !== undefined ? (
+      {picking !== null && library !== undefined ? (
         <SourcesScreen
           library={library}
           sources={draft.sources}
           leaveOut={draft.leaveOut}
+          filters={draft.filters}
+          tier={draft.tier}
+          narrowOpen={narrowOpen}
+          onNarrowOpen={setNarrowOpen}
           onChange={change}
           onDone={() => setPicking(null)}
         />
