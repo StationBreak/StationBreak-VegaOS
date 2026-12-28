@@ -34,6 +34,7 @@ import {
   type LibrarySelection,
 } from "../libraries/librarySelection";
 import { mapBounded } from "./mapBounded";
+import { stopsSync } from "../libraries/updateLine";
 import { decodeRepairs, repairedRun } from "./removedLibraries";
 import { backgroundYield } from "./yieldNow";
 import {
@@ -176,6 +177,9 @@ class Skips {
     return true;
   }
 }
+
+/** The most series of one library read by their own id, for episodes the series list did not cover (Fire `HIDDEN_LOOKUPS_PER_PASS`). */
+export const MAX_HIDDEN_LOOKUPS = 200;
 
 /** What one load may still spend: a count of requests and a deadline. Shared by every walk of the load. */
 class Budget {
@@ -463,6 +467,42 @@ export class ServerLineupSource implements LineupSource {
     return read.snapshot;
   }
 
+  // The series that episodes name and no series list returned (a show split over folders, Fire `readHiddenSeries`, #604):
+  // without it the show's rating, genres and studios are unknown to the channel rules. One request per show, in order of id.
+  private async hiddenSeries(
+    items: readonly MediaItem[],
+    listed: readonly (readonly SeriesInfo[])[],
+    live: () => boolean,
+    budget: Budget,
+  ): Promise<ServerResult<readonly SeriesInfo[]>> {
+    const known = new Set(listed.flatMap((l) => l.map((s) => s.id)));
+    const wanted = new Set<CanonicalId>();
+    for (const item of items) {
+      const id = item.seriesId;
+      if (item.kind === "Episode" && id !== null && !known.has(id)) {
+        wanted.add(id);
+      }
+    }
+    const found: SeriesInfo[] = [];
+    let timeouts = 0;
+    for (const id of [...wanted].sort().slice(0, MAX_HIDDEN_LOOKUPS)) {
+      if (!live() || this.session === null) return CANCELLED;
+      // Best effort: with the load's requests or time spent, the rest stay unread.
+      if (!budget.take()) break;
+      const read = await this.server.seriesById(this.session, itemId(id));
+      if (read.kind === "ok") {
+        timeouts = 0;
+        if (read.value !== null) found.push(read.value);
+        continue;
+      }
+      const { kind } = read.error;
+      // One slow read is that show's problem; a second in a row says the server is not answering.
+      timeouts = kind === "Timeout" ? timeouts + 1 : 0;
+      if (stopsSync(kind) && timeouts !== 1) return read;
+    }
+    return ok(found);
+  }
+
   // Whether the kept library had items in `id`. Read here when nothing in this process has read or saved it yet.
   private async hadItems(id: string, live: () => boolean): Promise<boolean> {
     const { session, snapshots } = this;
@@ -599,7 +639,18 @@ export class ServerLineupSource implements LineupSource {
       );
       if (series.kind === "failure") return series;
       seriesBefore = progress.series;
-      content.push({ library, items: items.value, series: series.value });
+      const hidden = await this.hiddenSeries(
+        items.value,
+        [...content.map((c) => c.series), series.value],
+        live,
+        budget,
+      );
+      if (hidden.kind === "failure") return hidden;
+      content.push({
+        library,
+        items: items.value,
+        series: [...series.value, ...hidden.value],
+      });
     }
 
     // Debug builds only: how many items and series would not decode.

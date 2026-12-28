@@ -29,6 +29,11 @@ const NETWORK = new Set<string>([
   "NotTls",
 ]);
 
+/** An error about the session or the connection, not about the one thing asked for (Fire `toSyncFailure`). */
+export function stopsSync(kind: string): boolean {
+  return SESSION.has(kind) || NETWORK.has(kind);
+}
+
 export function updateFailedLine(why: UpdateWhy): string {
   // An empty listing is not believed (Fire `SyncFailure.Suspect`).
   if (why === "noneListed") {
