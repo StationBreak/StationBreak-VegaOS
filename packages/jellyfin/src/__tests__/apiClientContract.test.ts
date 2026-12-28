@@ -19,6 +19,7 @@ import {
   passwordSignInEndpoint,
   postEndpoint,
   quickConnectSignInEndpoint,
+  TOO_LARGE_CAUSE,
   type Endpoint,
 } from "../apiClient";
 import { Authenticator } from "../authenticator";
@@ -466,7 +467,7 @@ describe("an over-size answer to a call still gets the redirect, origin and stat
     });
   });
 
-  test("a 200 or a 5xx past the cap is a ServerError and the binding is kept", async () => {
+  test("a 200 or a 5xx past the cap is a ServerError, only the 200 says it was the size, and the binding is kept", async () => {
     const t = new Recording(undefined, true);
     const { api } = client(t);
     const s = session();
@@ -476,7 +477,7 @@ describe("an over-size answer to a call still gets the redirect, origin and stat
       const result = await api.sendAuthorized(s, AUTH_HEADER);
       expect(kindOf(result)).toBe("ServerError");
       expect(result.kind === "failure" ? result.error.causes : null).toEqual(
-        [],
+        status === 200 ? [TOO_LARGE_CAUSE] : [],
       );
     }
     expect(api.isCleared(s)).toBe(true);
