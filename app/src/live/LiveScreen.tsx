@@ -386,6 +386,9 @@ interface Screen {
   readonly player: PlayerController<VideoPlayer>;
 }
 
+/** `statusCode` while a picture is up. */
+const PICTURE_UP = 1;
+
 /** `playerToken` for a held player kept up only for its frozen frame (#821): it is no tune's. */
 const KEPT_FOR_FRAME = -2;
 
@@ -536,7 +539,7 @@ export function LiveScreen(props: LiveScreenProps) {
   // Debug builds only: the screen's own fields for the periodic `live:tick` line, and the stamps for the first-frame line.
   const statusCode = useRef(0);
   statusCode.current =
-    status.kind === "loading" ? 0 : status.kind === "playing" ? 1 : 2;
+    status.kind === "loading" ? 0 : status.kind === "playing" ? PICTURE_UP : 2;
   // When the last flip key went down, and when the tune that followed was asked for (`flip:first-frame`).
   const keyAt = useRef(0);
   const tuneAskAt = useRef(0);
@@ -1751,7 +1754,8 @@ export function LiveScreen(props: LiveScreenProps) {
               // The fallback of a failed copy is the only describe that forces a transcode, and (without `REUSE_PLAYER_ACROSS_TUNES`) the
               // only tune that keeps the player and replaces its engine (`fallbackRef` dropped it); a seek or a tune never forces one.
               // With the switch on, every tune keeps the player: the engine was dropped at the ask (or is dropped now).
-              if (cut === true && statusCode.current === 1) cutToNext();
+              if (cut === true && statusCode.current === PICTURE_UP)
+                cutToNext();
               if (options?.forceTranscode === true || reuseAcrossRef.current) {
                 controller.current?.start(target, { keepPlayer: true });
               } else {

@@ -586,7 +586,7 @@ describe("createShakaEngine", () => {
     const old = fakeFeederFetch();
     const next = fakeFeederFetch();
     const at = (item: string) => `https://media.example/Videos/${item}/`;
-    createShakaEngine(MEDIA_ELEMENT, {
+    const first = createShakaEngine(MEDIA_ELEMENT, {
       ...sourceWith(old.fetch),
       playlistUrl: `${at("old")}master.m3u8`,
     });
@@ -604,6 +604,13 @@ describe("createShakaEngine", () => {
 
     expect(old.calls.map((c) => c.url)).toEqual([`${at("old")}0.ts`]);
     expect(next.calls.map((c) => c.url)).toEqual([`${at("next")}0.ts`]);
+
+    // Once the old one is destroyed its plugin is out: even its own folder goes to the one left.
+    await first.destroy();
+    const late = `${at("old")}1.ts`;
+    await pluginFor("http")(late, { uris: [late] }, 1).promise;
+    expect(old.calls).toHaveLength(1);
+    expect(next.calls.map((c) => c.url)).toContain(late);
   });
 
   it("fetches through the app's own fetch and headers", async () => {
