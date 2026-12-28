@@ -8,12 +8,14 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { draftProblem, type ChannelDraft } from "@stationbreak/core";
 import { SetupButton, SetupField } from "../setup/SetupFrame";
 import { EditChannelScreen } from "./EditChannelScreen";
+import { TurnRow } from "./TurnRow";
 import { SourcesScreen } from "./SourcesScreen";
 import { NarrowScreen } from "./NarrowScreen";
 jest.mock("./NarrowScreen", () => ({ NarrowScreen: () => null }));
 
 let mockBack: (() => boolean) | null = null;
 jest.mock("../stan/openingGate", () => ({
+  unlessOpening: (handler: unknown) => handler,
   addBackListener: (listener: () => boolean) => {
     mockBack = listener;
     return { remove: () => undefined };
@@ -22,6 +24,7 @@ jest.mock("../stan/openingGate", () => ({
 jest.mock("./SourcesScreen", () => ({ SourcesScreen: () => null }));
 jest.mock("@amazon-devices/react-native-kepler", () => ({
   TVFocusGuideView: "TVFocusGuideView",
+  useTVEventHandler: () => undefined,
 }));
 jest.mock("../setup/SetupFrame", () => ({
   CoveredContext: { Provider: "Covered" },
@@ -71,7 +74,8 @@ describe("the edit sheet", () => {
     );
   const asked = () =>
     tree!.root
-      .findByType("TVFocusGuideView" as never)
+      // The question holds the focus on all sides; a value row only left and right.
+      .find((n) => String(n.type) === "TVFocusGuideView" && n.props.trapFocusUp)
       .findAllByType(SetupButton)
       .map((b) => b.props.label);
   const open = (
@@ -164,6 +168,56 @@ describe("the edit sheet", () => {
       "Save",
       "Delete channel",
     ]);
+  });
+
+  it("steps the order, caps and number with Left and Right, stopping at the ends", () => {
+    open();
+    const turn = (label: RegExp, by: -1 | 1) =>
+      act(() =>
+        tree!.root
+          .findAllByType(TurnRow)
+          .find((r) => label.test(r.props.label))!
+          .props.onTurn(by),
+      );
+    turn(/^Play order/, -1);
+    turn(/^Episodes/, -1);
+    turn(/^Episodes/, -1);
+    turn(/^Episodes/, -1);
+    turn(/^Films/, -1);
+    turn(/^Number/, -1);
+    expect(labels()).toEqual(
+      expect.arrayContaining([
+        "Play order: Shuffle",
+        "Episodes in a row: 1",
+        "Films of a collection in a row: 1",
+        "Number: 600",
+      ]),
+    );
+    turn(/^Number/, 1);
+    turn(/^Number/, 1);
+    expect(labels()).toContain("Number: 601");
+  });
+
+  it("gives caps with no limit their defaults on Right, not on Left", () => {
+    // A copied channel's uncapped Shuffle, which shows as No limit.
+    open({
+      ...DRAFT,
+      seriesCap: null,
+      filmCap: null,
+      kept: [{ kind: "noCaps" }],
+    });
+    const turn = (by: -1 | 1) =>
+      act(() =>
+        tree!.root
+          .findAllByType(TurnRow)
+          .find((r) => r.props.label.startsWith("Episodes"))!
+          .props.onTurn(by),
+      );
+    turn(-1);
+    expect(labels()).toContain("Episodes in a row: No limit");
+    turn(1);
+    expect(labels()).toContain("Episodes in a row: 3");
+    expect(labels()).toContain("Films of a collection in a row: 1");
   });
 
   it("counts a new number as a change to save", () => {

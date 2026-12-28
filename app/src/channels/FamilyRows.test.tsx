@@ -9,10 +9,12 @@ import type { ChannelDraft, FamilyTier } from "@stationbreak/core";
 import { Text } from "../layout/Text";
 import { SetupButton } from "../setup/SetupFrame";
 import { BuilderQuestion, type Question } from "./BuilderQuestion";
+import { TurnRow } from "./TurnRow";
 import { FamilyRows } from "./FamilyRows";
 
 jest.mock("@amazon-devices/react-native-kepler", () => ({
   TVFocusGuideView: "TVFocusGuideView",
+  useTVEventHandler: () => undefined,
 }));
 jest.mock("../setup/SetupFrame", () => ({ SetupButton: () => null }));
 
@@ -123,5 +125,20 @@ describe("the family rows", () => {
     press("Turn off");
     expect(held).toMatchObject({ tier: null, number: 100 });
     expect(labels()).toEqual(["Family channel: Off"]);
+  });
+
+  it("steps the cap with Left and Right, stopping at Tots and Teens", () => {
+    open({ ...FREE, teens: [50] });
+    press("Family channel: Off");
+    const turn = (by: -1 | 1) =>
+      act(() => tree.root.findByType(TurnRow).props.onTurn(by));
+    turn(-1);
+    expect(held.tier).toBe("tots");
+    turn(1);
+    turn(1);
+    turn(1);
+    expect(held).toMatchObject({ tier: "teens", number: 50 });
+    turn(-1);
+    expect(held.tier).toBe("kids");
   });
 });

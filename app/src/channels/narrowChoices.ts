@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The value rows of the builder's Only include page (Fire `BuilderChoices`): each turn takes the next choice, and past
-// the last is "Any" again.
+// The value rows of the builder's Only include page (Fire `BuilderChoices`): OK takes the next choice, and past the last
+// is "Any" again; Left and Right take one step and stop at the ends.
 
 import {
   ratingCeilings,
@@ -26,40 +26,53 @@ const RUNTIMES: readonly (readonly [number | null, number | null])[] = [
 
 const ONLY: readonly OnlyKind[] = ["films", "shows"];
 
-// -1 is "Any"; a stored value the list does not have turns from there.
-const after = <T>(list: readonly T[], at: number): T | undefined =>
-  list[at + 1];
+// -1 is "Any"; a stored value the list does not have turns from there. With no `by` it is OK's turn, which goes round.
+function stepped<T>(
+  list: readonly T[],
+  at: number,
+  by?: -1 | 1,
+): T | undefined {
+  const to = at + (by ?? 1);
+  if (to < list.length) return list[to];
+  return by === undefined ? undefined : list[list.length - 1];
+}
 
-export function yearsTurned(f: DraftFilters): DraftFilters {
-  const next = after(
+export function yearsTurned(f: DraftFilters, by?: -1 | 1): DraftFilters {
+  const next = stepped(
     YEARS,
     YEARS.findIndex(([a, b]) => a === f.yearFrom && b === f.yearTo),
+    by,
   );
   return { ...f, yearFrom: next?.[0] ?? null, yearTo: next?.[1] ?? null };
 }
 
-export function runtimeTurned(f: DraftFilters): DraftFilters {
-  const next = after(
+export function runtimeTurned(f: DraftFilters, by?: -1 | 1): DraftFilters {
+  const next = stepped(
     RUNTIMES,
     RUNTIMES.findIndex(([a, b]) => a === f.minMinutes && b === f.maxMinutes),
+    by,
   );
   return { ...f, minMinutes: next?.[0] ?? null, maxMinutes: next?.[1] ?? null };
 }
 
-export function onlyTurned(f: DraftFilters): DraftFilters {
-  const next = after(ONLY, f.only === null ? -1 : ONLY.indexOf(f.only));
+export function onlyTurned(f: DraftFilters, by?: -1 | 1): DraftFilters {
+  const next = stepped(ONLY, f.only === null ? -1 : ONLY.indexOf(f.only), by);
   return { ...f, only: next ?? null };
 }
 
-/** The ladder's tiers, lowest first, then no ceiling for a grown-up channel; a family channel always keeps one. */
+/** The ladder's tiers, lowest first, then no ceiling for a grown-up channel; a family channel always keeps one. Left
+ * never goes round to it. */
 export function ratingTurned(
   f: DraftFilters,
   tier: FamilyTier | null,
+  by?: -1 | 1,
 ): DraftFilters {
   const tiers = ratingCeilings(tier);
   const at = ratingTier(f.maxRating, tier) ?? tiers.length;
   const last = tier === null ? tiers.length : tiers.length - 1;
-  return { ...f, maxRating: tiers[at + 1 > last ? 0 : at + 1] ?? null };
+  const to = at + (by ?? 1);
+  const past = by === undefined ? 0 : last;
+  return { ...f, maxRating: tiers[to > last ? past : Math.max(0, to)] ?? null };
 }
 
 export function yearsText(f: DraftFilters): string {

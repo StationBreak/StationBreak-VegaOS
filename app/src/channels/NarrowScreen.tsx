@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The builder's Only include page (Fire `NarrowRowKind`): the library's genres first, then years, runtime, films or
-// shows and rating limit, beside them as a row cannot be turned left and right here. Done and Back return with what is
-// set.
+// The builder's Only include page (Fire `NarrowRowKind`): the library's genres first, then, under them, years, runtime,
+// films or shows and rating limit. Done and Back return with what is set.
 
 import React, { useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -23,6 +22,7 @@ import {
   yearsTurned,
 } from "./narrowChoices";
 import { TickList } from "./TickList";
+import { TurnRow } from "./TurnRow";
 import type { GuideColors } from "../layout/guideTheme";
 import { useScaledStyles } from "../layout/useScaledStyles";
 
@@ -58,22 +58,26 @@ export function NarrowScreen(props: {
         />
       </View>
       <View style={styles.values}>
-        <SetupButton
+        <TurnRow
           label={`Years: ${yearsText(filters)}`}
           preferred
           onPress={() => onChange(yearsTurned(filters))}
+          onTurn={(by) => onChange(yearsTurned(filters, by))}
         />
-        <SetupButton
+        <TurnRow
           label={`Runtime in minutes: ${runtimeText(filters)}`}
           onPress={() => onChange(runtimeTurned(filters))}
+          onTurn={(by) => onChange(runtimeTurned(filters, by))}
         />
-        <SetupButton
+        <TurnRow
           label={`Only: ${onlyText(filters)}`}
           onPress={() => onChange(onlyTurned(filters))}
+          onTurn={(by) => onChange(onlyTurned(filters, by))}
         />
-        <SetupButton
+        <TurnRow
           label={`Rating limit: ${filters.maxRating ?? "Any"}`}
           onPress={() => onChange(ratingTurned(filters, tier))}
+          onTurn={(by) => onChange(ratingTurned(filters, tier, by))}
         />
         <SetupButton label="Done" onPress={props.onDone} />
       </View>
@@ -84,7 +88,7 @@ export function NarrowScreen(props: {
 const stylesFor = (_: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
     // Left of the picture's hole, as the sheet is (Fire `BuilderSteps`).
-    page: { flex: 1, width: "50%", flexDirection: "row", columnGap: dp(16) },
+    page: { flex: 1, width: "50%", rowGap: dp(8) },
     genres: { flex: 1 },
-    values: { width: dp(220), rowGap: dp(8) },
+    values: { rowGap: dp(8) },
   });

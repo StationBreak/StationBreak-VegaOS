@@ -9,8 +9,13 @@ import type { DraftFilters } from "@stationbreak/core";
 import { runEngine } from "../runEngine";
 import { SetupButton, SetupRow } from "../setup/SetupFrame";
 import { sourceRows } from "./channelSources";
+import { ratingTurned, yearsTurned } from "./narrowChoices";
 import { NarrowScreen } from "./NarrowScreen";
 
+jest.mock("@amazon-devices/react-native-kepler", () => ({
+  TVFocusGuideView: "TVFocusGuideView",
+  useTVEventHandler: () => undefined,
+}));
 jest.mock("../setup/SetupFrame", () => ({
   SetupButton: () => null,
   SetupRow: () => null,
@@ -81,5 +86,17 @@ describe("NarrowScreen", () => {
     act(() => button("Rating limit: G").props.onPress());
     // The next of the kids ladder, not of the grown-up one.
     expect(onChange.mock.lastCall![0].maxRating).toBe("TV-Y7");
+  });
+
+  it("steps a value with Left and Right without going round", () => {
+    const last = { ...FILTERS, yearFrom: 2020, yearTo: 2029 };
+    expect(yearsTurned(last, 1)).toEqual(last);
+    expect(yearsTurned(FILTERS, -1)).toEqual(FILTERS);
+    expect(yearsTurned(FILTERS, 1).yearFrom).toBe(1920);
+    // Left never reaches "no ceiling", and Right stops at it.
+    const any = { ...FILTERS, maxRating: null };
+    expect(ratingTurned(any, null, 1).maxRating).toBeNull();
+    expect(ratingTurned(any, null, -1).maxRating).not.toBeNull();
+    expect(ratingTurned(FILTERS, null, -1).maxRating).not.toBeNull();
   });
 });

@@ -15,33 +15,36 @@ import {
   type PlayOrder,
 } from "@stationbreak/core";
 import { Text } from "../layout/Text";
-import { SetupButton } from "../setup/SetupFrame";
 import type { GuideColors } from "../layout/guideTheme";
 import { useScaledStyles } from "../layout/useScaledStyles";
 import { ORDER_NAMES } from "./channelSheetText";
 import type { Question } from "./BuilderQuestion";
 import { FamilyRows, type NumbersOf } from "./FamilyRows";
+import { TurnRow } from "./TurnRow";
 
-const NEXT_ORDER: Record<PlayOrder, PlayOrder> = {
-  shuffle: "rotation",
-  rotation: "inOrder",
-  inOrder: "shuffle",
-};
+const ORDERS: readonly PlayOrder[] = ["shuffle", "rotation", "inOrder"];
 
-// Caps run 1 to 10 and round again (core `shownCap`). A turn gives both a value (Fire `capsTurned`): one without the
-// other cannot be saved. From "No limit" it gives both their defaults.
+// Caps run 1 to 10 (core `shownCap`): OK goes round, Left and Right stop at the ends. A turn gives both a value (Fire
+// `capsTurned`): one without the other cannot be saved. From "No limit" OK and Right give both their defaults.
 function capsTurned(
   draft: ChannelDraft,
   knob: "seriesCap" | "filmCap",
+  by?: -1 | 1,
 ): Partial<ChannelDraft> {
   const shown = shownSeriesCap(draft);
   const both = {
     seriesCap: draft.seriesCap ?? DEFAULT_SERIES_CAP,
     filmCap: draft.filmCap ?? DEFAULT_FILM_CAP,
   };
-  return shown === null
-    ? { seriesCap: DEFAULT_SERIES_CAP, filmCap: DEFAULT_FILM_CAP }
-    : { ...both, [knob]: (both[knob] % 10) + 1 };
+  if (shown === null)
+    return by === -1
+      ? {}
+      : { seriesCap: DEFAULT_SERIES_CAP, filmCap: DEFAULT_FILM_CAP };
+  const next =
+    by === undefined
+      ? (both[knob] % 10) + 1
+      : Math.min(10, Math.max(1, both[knob] + by));
+  return { ...both, [knob]: next };
 }
 
 // Fire's `orderHint`: what each order does, under its row.
@@ -76,27 +79,33 @@ export function PlayRows(props: {
   const { draft, onChange } = props;
   const styles = useScaledStyles(stylesFor);
   const hint = orderHint(draft);
+  const at = ORDERS.indexOf(draft.order ?? "shuffle");
   return (
     <>
-      <SetupButton
+      <TurnRow
         label={`Play order: ${orderName(draft)}`}
         preferred={props.preferred}
         hint={hint}
-        onPress={() =>
-          // A kept order turns from Shuffle, as Fire's.
-          onChange({ order: NEXT_ORDER[draft.order ?? "shuffle"] })
+        // A kept order turns from Shuffle, as Fire's.
+        onPress={() => onChange({ order: ORDERS[(at + 1) % ORDERS.length] })}
+        onTurn={(by) =>
+          onChange({
+            order: ORDERS[Math.min(2, Math.max(0, at + by))],
+          })
         }
       />
       {hint === undefined ? null : <Text style={styles.hint}>{hint}</Text>}
       {showsCaps(draft) ? (
         <>
-          <SetupButton
+          <TurnRow
             label={`Episodes in a row: ${shownSeriesCap(draft) ?? "No limit"}`}
             onPress={() => onChange(capsTurned(draft, "seriesCap"))}
+            onTurn={(by) => onChange(capsTurned(draft, "seriesCap", by))}
           />
-          <SetupButton
+          <TurnRow
             label={`Films of a collection in a row: ${shownFilmCap(draft) ?? "No limit"}`}
             onPress={() => onChange(capsTurned(draft, "filmCap"))}
+            onTurn={(by) => onChange(capsTurned(draft, "filmCap", by))}
           />
         </>
       ) : null}
