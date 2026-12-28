@@ -23,7 +23,6 @@ import { usePreviewLine, type PreviewOf } from "./channelPreview";
 import type { ChannelLibrary } from "./channelSources";
 import type { NumbersOf } from "./FamilyRows";
 import { KeptRows } from "./KeptRows";
-import { NarrowScreen } from "./NarrowScreen";
 import { NumberRow } from "./NumberRow";
 import { PlayRows } from "./PlayRows";
 import { SourcesScreen } from "./SourcesScreen";
@@ -121,17 +120,7 @@ export function NewChannelScreen(props: {
     );
 
   let body: React.JSX.Element;
-  if (narrowing) {
-    body = (
-      <NarrowScreen
-        library={library}
-        filters={draft.filters}
-        tier={draft.tier}
-        onChange={(filters) => change({ filters })}
-        onDone={() => setNarrowing(false)}
-      />
-    );
-  } else if (step === "sources") {
+  if (step === "sources") {
     body = (
       <>
         {head}
@@ -140,12 +129,18 @@ export function NewChannelScreen(props: {
           sources={draft.sources}
           leaveOut={draft.leaveOut}
           onChange={change}
-          onNarrow={() => setNarrowing(true)}
+          filters={draft.filters}
+          tier={draft.tier}
+          narrowOpen={narrowing}
+          onNarrowOpen={setNarrowing}
           doneLabel="Next"
           blocked={
             chosen ? undefined : "Choose at least one source to continue."
           }
-          onDone={() => setStep("play")}
+          onDone={() => {
+            setNarrowing(false);
+            setStep("play");
+          }}
         >
           {chosen ? previewed : null}
         </SourcesScreen>

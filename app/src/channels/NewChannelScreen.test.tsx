@@ -8,7 +8,6 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { ChannelDraft } from "@stationbreak/core";
 import { SetupButton, SetupField } from "../setup/SetupFrame";
 import { SAVING, suggestedName } from "./channelEdit";
-import { NarrowScreen } from "./NarrowScreen";
 import { NewChannelScreen } from "./NewChannelScreen";
 import { SourcesScreen } from "./SourcesScreen";
 
@@ -24,7 +23,6 @@ jest.mock("./SourcesScreen", () => ({
   SourcesScreen: (props: { children?: React.ReactNode }) =>
     props.children ?? null,
 }));
-jest.mock("./NarrowScreen", () => ({ NarrowScreen: () => null }));
 jest.mock("@amazon-devices/react-native-kepler", () => ({
   TVFocusGuideView: "TVFocusGuideView",
   useTVEventHandler: () => undefined,
@@ -291,14 +289,14 @@ describe("a new channel", () => {
     expect(said()).not.toContain("Choose at least one source");
   });
 
-  it("opens Only include from the sources step and comes back to it", () => {
-    act(() => sources().props.onNarrow());
-    const narrow = tree.root.findByType(NarrowScreen);
-    act(() =>
-      narrow.props.onChange({ ...DRAFT.filters, yearFrom: 1980, yearTo: 1989 }),
-    );
+  it("opens Only include on the sources step, and closes it on Back", () => {
+    act(() => sources().props.onNarrowOpen(true));
+    expect(sources().props.narrowOpen).toBe(true);
+    const filters = { ...DRAFT.filters, yearFrom: 1980, yearTo: 1989 };
+    act(() => sources().props.onChange({ filters }));
     back();
-    expect(sources()).toBeDefined();
+    expect(sources().props.narrowOpen).toBe(false);
+    expect(sources().props.filters).toEqual(filters);
     expect(onBack).not.toHaveBeenCalled();
   });
 

@@ -19,47 +19,50 @@ export function TickList(props: {
   readonly rows: ReturnType<typeof sourceRows>;
   readonly ticked: readonly DraftSource[];
   readonly onChange: (ticked: readonly DraftSource[]) => void;
+  /** What scrolls with the rows, above them. */
+  readonly header: React.ReactElement;
   /** Says there is nothing to list when there are no rows. */
   readonly sayEmpty: boolean;
 }): React.JSX.Element {
   const styles = useScaledStyles(stylesFor);
   const { rows, ticked } = props;
   return (
-    <>
-      {rows.length === 0 && props.sayEmpty ? (
-        <Text style={styles.text}>Nothing here yet</Text>
-      ) : null}
-      <FlashList
-        style={styles.list}
-        data={rows}
-        // The ticks are not in the rows.
-        extraData={ticked}
-        keyExtractor={(row) => `${row.source.kind}:${row.source.key}`}
-        renderItem={({ item }) => {
-          const on = ticked.some((s) => sameSource(s, item.source));
-          const live = item.source.kind !== "pick";
-          return (
-            // It carries the name and the tick itself, so the marks are not read out, and nothing of it is logged.
-            <SetupRow
-              role="checkbox"
-              checked={on}
-              label={live ? `${item.text}, ${UPDATES}` : item.text}
-              hint="Select to tick or untick"
-              onPress={() => props.onChange(toggled(ticked, item.source))}
-            >
-              <View style={styles.line}>
-                <Text style={[styles.text, styles.mark]}>{on ? "✓" : "○"}</Text>
-                {/* The marker is under the name: beside it, the narrow column broke names mid-word. */}
-                <View style={styles.name}>
-                  <Text style={styles.text}>{item.text}</Text>
-                  {live ? <Text style={styles.marker}>{UPDATES}</Text> : null}
-                </View>
+    <FlashList
+      ListHeaderComponent={props.header}
+      ListEmptyComponent={
+        props.sayEmpty ? (
+          <Text style={styles.text}>Nothing here yet</Text>
+        ) : null
+      }
+      style={styles.list}
+      data={rows}
+      // The ticks are not in the rows.
+      extraData={ticked}
+      keyExtractor={(row) => `${row.source.kind}:${row.source.key}`}
+      renderItem={({ item }) => {
+        const on = ticked.some((s) => sameSource(s, item.source));
+        const live = item.source.kind !== "pick";
+        return (
+          // It carries the name and the tick itself, so the marks are not read out, and nothing of it is logged.
+          <SetupRow
+            role="checkbox"
+            checked={on}
+            label={live ? `${item.text}, ${UPDATES}` : item.text}
+            hint="Select to tick or untick"
+            onPress={() => props.onChange(toggled(ticked, item.source))}
+          >
+            <View style={styles.line}>
+              <Text style={[styles.text, styles.mark]}>{on ? "✓" : "○"}</Text>
+              {/* The marker is under the name: beside it, the narrow column broke names mid-word. */}
+              <View style={styles.name}>
+                <Text style={styles.text}>{item.text}</Text>
+                {live ? <Text style={styles.marker}>{UPDATES}</Text> : null}
               </View>
-            </SetupRow>
-          );
-        }}
-      />
-    </>
+            </View>
+          </SetupRow>
+        );
+      }}
+    />
   );
 }
 

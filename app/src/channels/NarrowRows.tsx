@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The builder's Only include page (Fire `NarrowRowKind`): a row for the library's genres, one at a time (Fire
-// `genresText`), then years, runtime, films or shows and rating limit. Done and Back return with what is set.
+// The rows Only include opens at the head of the Sources page's list (Fire `NarrowRowKind`): a row for the library's
+// genres, one at a time (Fire `genresText`), then years, runtime, films or shows, rating limit and Leave out.
 
 import React, { useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -29,12 +29,14 @@ import { useScaledStyles } from "../layout/useScaledStyles";
 
 const genre = (key: string) => ({ kind: "genre" as const, key, label: key });
 
-export function NarrowScreen(props: {
+export function NarrowRows(props: {
   readonly library: ChannelLibrary;
   readonly filters: DraftFilters;
   readonly tier: FamilyTier | null;
   readonly onChange: (filters: DraftFilters) => void;
-  readonly onDone: () => void;
+  /** Whether the list's ticks say what the channel leaves out. */
+  readonly leaving: boolean;
+  readonly onLeaving: () => void;
 }): React.JSX.Element {
   const { library, filters, tier, onChange } = props;
   const styles = useScaledStyles(stylesFor);
@@ -55,11 +57,10 @@ export function NarrowScreen(props: {
       : `${at.text} (${ticked.some((s) => sameSource(s, at.source)) ? "On" : "Off"})`;
 
   return (
-    <View style={styles.page}>
+    <View style={styles.rows}>
       <TurnRow
         label={`Genres: ${genresText}`}
         logAs="genres"
-        preferred
         onPress={() => {
           if (at !== undefined)
             onChange({
@@ -91,13 +92,15 @@ export function NarrowScreen(props: {
         onPress={() => onChange(ratingTurned(filters, tier))}
         onTurn={(by) => onChange(ratingTurned(filters, tier, by))}
       />
-      <SetupButton label="Done" onPress={props.onDone} />
+      <SetupButton
+        label={`Leave out: ${props.leaving ? "On" : "Off"}`}
+        onPress={props.onLeaving}
+      />
     </View>
   );
 }
 
 const stylesFor = (_: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
-    // Left of the picture's hole, as the sheet is (Fire `BuilderSteps`).
-    page: { flex: 1, width: "50%", rowGap: dp(8) },
+    rows: { rowGap: dp(8) },
   });
