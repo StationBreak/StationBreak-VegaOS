@@ -2171,6 +2171,18 @@ describe("LiveScreen", () => {
           expect(traced()).toEqual([]);
         });
 
+        it("backgrounding with the pad open closes it, so the return shows the picture", async () => {
+          const pinPad = host();
+          await withPad(pinPad);
+          app.send("background");
+          app.send("active");
+          expect(mockGuideMounted).toBe(false);
+          expect(mockSheetProps).toBeNull();
+          expect(pinPad.onClose).toHaveBeenCalled();
+          for (const d of "1234") raw(d);
+          expect(pinPad.submit).not.toHaveBeenCalled();
+        });
+
         it("backgrounding with the pad open keeps the held keys: the release after the pad closes is quiet", async () => {
           const pad = await closable();
           down("4");
