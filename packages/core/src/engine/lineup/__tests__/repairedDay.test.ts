@@ -5,11 +5,7 @@ import { NO_EXTRAS, type ChannelRules } from "../../../rules/types";
 import { SERVER, USER } from "../../../testing/catalogFixtures";
 import { idOf, movie, snapshot } from "../../../testing/snapshots";
 import { channelDays, type ChannelDay } from "../channelDays";
-import {
-  createLineup,
-  createLineupChannel,
-  customSource,
-} from "../lineup";
+import { createLineup, createLineupChannel, customSource } from "../lineup";
 import { repairedDay } from "../repairedDay";
 import { StarterCatalog } from "../starterCatalog";
 
@@ -65,12 +61,9 @@ function day(formatVersion: number): ChannelDay {
     movie(idOf(n), { genres: ["Comedy"], rating: "G" }),
   );
   const library = snapshot({ items });
-  return channelDays(
-    lineup,
-    AT,
-    (cutoffMs) => ({ ...library, cutoffMs }),
-    { extrasFromMs: null },
-  )[0];
+  return channelDays(lineup, AT, (cutoffMs) => ({ ...library, cutoffMs }), {
+    extrasFromMs: null,
+  })[0];
 }
 
 const programme = (b: ScheduleBlock): CanonicalId | null =>
@@ -83,7 +76,10 @@ describe.each([1, 5])("repairedDay, rules format %i", (format) => {
   const pin = on(before, AT);
   // Everything goes but two titles, the one on air among the removed.
   const onAir = programme(pin)!;
-  const stay = before.pool.map((i) => i.id).filter((id) => id !== onAir).slice(0, 2);
+  const stay = before.pool
+    .map((i) => i.id)
+    .filter((id) => id !== onAir)
+    .slice(0, 2);
   const gone = new Set(
     before.pool.map((i) => i.id).filter((id) => !stay.includes(id)),
   );
@@ -127,6 +123,16 @@ describe.each([1, 5])("repairedDay, rules format %i", (format) => {
     for (let i = 1; i < blocks.length; i++) {
       expect(blocks[i].startMs).toBe(blocks[i - 1].endMs);
     }
+  });
+
+  it("does not lay out a day with nothing gone", () => {
+    const lazy = {
+      ...day(format),
+      get day(): ChannelDay["day"] {
+        throw new Error("laid out");
+      },
+    };
+    expect(repairedDay(lazy, AT, new Set())).toBe(lazy);
   });
 
   it("is the same day when nothing of it is gone, or the moment is outside it", () => {
