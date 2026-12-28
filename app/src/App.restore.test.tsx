@@ -3121,8 +3121,14 @@ describe("App launch", () => {
         },
       ]);
       expect(mockLive.props?.run?.nowMs).toBe(3n);
+      const keeper = kept.mock.calls[0]![3];
+      await keeper.write("while wanted");
+      expect(await keeper.read()).toBe("while wanted");
       kept.mockRestore();
       act(() => tree.unmount());
+      // The screen is gone: a repair finishing late stores nothing.
+      await keeper.write("too late");
+      expect(await keeper.read()).toBe("while wanted");
     });
 
     it("the fetch's result replaces the lineup in use under the same live screen, and the library is kept after", async () => {

@@ -1177,6 +1177,7 @@ const AppScreens = ({
         }
         // Programmes the server no longer lists leave today's days without moving the rest (Fire `LostRepair`).
         const playing = screenNow.current;
+        const repairs = deviceRepairs();
         const fresh =
           playing.kind === "channels" && session !== null
             ? await keptOverRefresh(
@@ -1186,7 +1187,13 @@ const AppScreens = ({
                   server: session.server.id.value,
                   user: session.userId.value,
                 },
-                deviceRepairs(),
+                {
+                  read: () => repairs.read(),
+                  // A library change while this ran: that load's record stands.
+                  write: async (text) => {
+                    if (wanted()) await repairs.write(text);
+                  },
+                },
                 BigInt(Date.now()),
               )
             : result.value;

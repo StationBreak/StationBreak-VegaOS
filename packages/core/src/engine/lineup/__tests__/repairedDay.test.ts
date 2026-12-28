@@ -5,7 +5,11 @@ import { NO_EXTRAS, type ChannelRules } from "../../../rules/types";
 import { SERVER, USER } from "../../../testing/catalogFixtures";
 import { idOf, movie, snapshot } from "../../../testing/snapshots";
 import { channelDays, type ChannelDay } from "../channelDays";
-import { createLineup, createLineupChannel, customSource } from "../lineup";
+import {
+  createLineup,
+  createLineupChannel,
+  customSource,
+} from "../lineup";
 import { repairedDay } from "../repairedDay";
 import { StarterCatalog } from "../starterCatalog";
 
@@ -61,9 +65,12 @@ function day(formatVersion: number): ChannelDay {
     movie(idOf(n), { genres: ["Comedy"], rating: "G" }),
   );
   const library = snapshot({ items });
-  return channelDays(lineup, AT, (cutoffMs) => ({ ...library, cutoffMs }), {
-    extrasFromMs: null,
-  })[0];
+  return channelDays(
+    lineup,
+    AT,
+    (cutoffMs) => ({ ...library, cutoffMs }),
+    { extrasFromMs: null },
+  )[0];
 }
 
 const programme = (b: ScheduleBlock): CanonicalId | null =>
@@ -76,10 +83,7 @@ describe.each([1, 5])("repairedDay, rules format %i", (format) => {
   const pin = on(before, AT);
   // Everything goes but two titles, the one on air among the removed.
   const onAir = programme(pin)!;
-  const stay = before.pool
-    .map((i) => i.id)
-    .filter((id) => id !== onAir)
-    .slice(0, 2);
+  const stay = before.pool.map((i) => i.id).filter((id) => id !== onAir).slice(0, 2);
   const gone = new Set(
     before.pool.map((i) => i.id).filter((id) => !stay.includes(id)),
   );
