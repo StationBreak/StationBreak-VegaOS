@@ -300,6 +300,25 @@ describe("SourcesScreen", () => {
     );
     act(() => tree!.root.findByType(NarrowRows).props.onLeaving());
     expect(tree!.root.findByType(NarrowRows).props.leaving).toBe(true);
+    // With the rows closed again, the page's heading still says what the ticks mean.
+    act(() =>
+      tree!.update(
+        <SourcesScreen
+          {...NARROW}
+          library={RUN.library}
+          sources={[first.source]}
+          leaveOut={[second.source]}
+          onChange={onChange}
+          onDone={jest.fn()}
+        />,
+      ),
+    );
+    expect(
+      tree!.root.findAll(
+        (n) =>
+          (n.type as unknown) === "Text" && n.props.children === "Leave out",
+      ),
+    ).toHaveLength(1);
     expect(row(`${first.text}, Updates itself`).props.checked).toBe(false);
     expect(row(`${second.text}, Updates itself`).props.checked).toBe(true);
     act(() => row(`${first.text}, Updates itself`).props.onPress());

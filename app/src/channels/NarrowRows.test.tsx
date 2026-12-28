@@ -76,6 +76,27 @@ describe("NarrowRows", () => {
     expect(onChange.mock.lastCall![0].maxRating).toBe("TV-Y7");
   });
 
+  it("says whether it is leaving out, and turns that", () => {
+    const onLeaving = jest.fn();
+    const page = (leaving: boolean) => (
+      <NarrowRows
+        library={RUN.library}
+        filters={FILTERS}
+        tier={null}
+        onChange={jest.fn()}
+        leaving={leaving}
+        onLeaving={onLeaving}
+      />
+    );
+    act(() => {
+      tree = create(page(false));
+    });
+    act(() => button("Leave out: Off").props.onPress());
+    expect(onLeaving).toHaveBeenCalled();
+    act(() => tree!.update(page(true)));
+    expect(button("Leave out: On")).toBeDefined();
+  });
+
   it("stays on a genre when the library comes back with fewer", () => {
     const page = (library: typeof RUN.library) => (
       <NarrowRows
