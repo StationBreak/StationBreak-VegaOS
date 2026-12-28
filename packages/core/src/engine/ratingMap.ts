@@ -189,13 +189,13 @@ function levelOfClean(key: string | null): number | null {
     : null;
 }
 
-function levelOf(raw: string | null | undefined): number | null {
+function ratingLevelUncached(raw: string | null | undefined): number | null {
   if (raw === null || raw === undefined) return null;
   return levelOfClean(clean(raw));
 }
 
 /** The level (0 to 7) of `raw`, or null when it is absent, unrated or unknown. */
-export const ratingLevelOf = memoByString(levelOf);
+export const ratingLevelOf = memoByString(ratingLevelUncached);
 
 // `key` without a leading system prefix, or `key` itself when it has none: the one prefix rule of the level (`-`, `:` or `/`).
 function withoutCountry(key: string): string {
@@ -230,7 +230,7 @@ function explicitPart(key: string): boolean {
   return explicitKey(key) || spaced || explicitAfterPrefix(key);
 }
 
-function readExplicit(raw: string | null | undefined): boolean {
+function isExplicitUncached(raw: string | null | undefined): boolean {
   if (raw === null || raw === undefined) return false;
   const key = clean(raw, true);
   return (
@@ -247,4 +247,4 @@ function readExplicit(raw: string | null | undefined): boolean {
  * `"\tNC-17"` is Explicit (fail up). A combined rating (split on `/`, as `ratingLevelOf` splits a list) is Explicit when
  * any part is: `R/NC-17`, `GB-R18/AU-X18+`.
  */
-export const isExplicit = memoByString(readExplicit);
+export const isExplicit = memoByString(isExplicitUncached);

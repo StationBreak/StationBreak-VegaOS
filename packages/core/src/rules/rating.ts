@@ -84,7 +84,7 @@ function isDescriptorGroup(group: string, allowed: string): boolean {
   return true;
 }
 
-function lookUp(input: string): LadderEntry | null {
+function lookupUncached(input: string): LadderEntry | null {
   const upper = upperAscii(trimSpaces(input));
 
   const direct = LADDER_BY_KEY.get(upper);
@@ -105,7 +105,7 @@ function lookUp(input: string): LadderEntry | null {
 }
 
 /** Resolve an input to its ladder entry, or null when it has no rank. */
-const lookup = memoByString(lookUp);
+const lookup = memoByString(lookupUncached);
 
 /**
  * The ladder spelling of `input`, or null when the input has no rank.

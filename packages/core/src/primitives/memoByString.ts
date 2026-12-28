@@ -5,11 +5,13 @@ export const MEMO_LIMIT = 4096;
 
 /**
  * `of`, keeping its answer per input (#464). Only for a pure function whose inputs repeat: a library of thousands of
- * items holds a few dozen rating strings, and planning asks about each item over and over.
+ * items holds a few dozen rating strings, and planning asks about each item over and over. Past `MEMO_LIMIT` inputs the
+ * first ones stay kept and later ones are not. `V` leaves out `undefined`, which is how a miss reads.
  */
-export function memoByString<K extends string | null | undefined, V>(
-  of: (key: K) => V,
-): (key: K) => V {
+export function memoByString<
+  K extends string | null | undefined,
+  V extends boolean | number | object | string | null,
+>(of: (key: K) => V): (key: K) => V {
   const kept = new Map<K, V>();
   return (key) => {
     let value = kept.get(key);
