@@ -19,8 +19,6 @@ export function TickList(props: {
   readonly rows: ReturnType<typeof sourceRows>;
   readonly ticked: readonly DraftSource[];
   readonly onChange: (ticked: readonly DraftSource[]) => void;
-  /** False where the rows are not sources, so none is marked as updating itself. */
-  readonly live?: boolean;
   /** Says there is nothing to list when there are no rows. */
   readonly sayEmpty: boolean;
 }): React.JSX.Element {
@@ -39,8 +37,7 @@ export function TickList(props: {
         keyExtractor={(row) => `${row.source.kind}:${row.source.key}`}
         renderItem={({ item }) => {
           const on = ticked.some((s) => sameSource(s, item.source));
-          // Genres on the Only include page are a filter, not a source.
-          const live = props.live !== false && item.source.kind !== "pick";
+          const live = item.source.kind !== "pick";
           return (
             // It carries the name and the tick itself, so the marks are not read out, and nothing of it is logged.
             <SetupRow
