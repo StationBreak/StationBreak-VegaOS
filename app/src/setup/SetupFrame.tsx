@@ -194,6 +194,8 @@ export const SetupButton = (props: {
   readonly label: string;
   readonly onPress: () => void;
   readonly hint?: string;
+  /** What a screen reader says instead of a short label. */
+  readonly spoken?: string;
   /** The choice that carries the weight: an outline at rest (Fire `emphasis`). */
   readonly emphasis?: boolean;
   readonly preferred?: boolean;
@@ -212,7 +214,7 @@ export const SetupButton = (props: {
     <Pressable
       focusable={!covered}
       role="button"
-      aria-label={props.label}
+      aria-label={props.spoken ?? props.label}
       accessibilityHint={props.hint}
       aria-disabled={props.disabled === true}
       testID={props.testID}

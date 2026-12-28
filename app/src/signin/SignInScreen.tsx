@@ -15,6 +15,7 @@ import type {
   SignInInput,
   SignInOutcome,
 } from "../session";
+import { SpokenFocus } from "../layout/SpokenFocus";
 import {
   BodyText,
   DetailText,
@@ -398,6 +399,8 @@ export const SignInScreen = ({
         <NotEncryptedNotice text={SERVER_TEXT.notEncrypted} />
       )}
       {notKept !== null && <DetailText>{notKept}</DetailText>}
+      {/* Said once signed in (Fire `SignedInStatus`, a polite live region). */}
+      <SpokenFocus words={signedIn ? SIGNIN_TEXT.signedIn : ""} />
       {signedIn ? (
         <BodyText>{SIGNIN_TEXT.signedIn}</BodyText>
       ) : (
@@ -478,7 +481,8 @@ export const SignInScreen = ({
                 </View>
                 <SetupButton
                   label={showPassword ? SIGNIN_TEXT.hide : SIGNIN_TEXT.show}
-                  hint={
+                  // Read as "Show password" / "Hide password", as Fire.
+                  spoken={
                     showPassword
                       ? SIGNIN_TEXT.hideDescription
                       : SIGNIN_TEXT.showDescription

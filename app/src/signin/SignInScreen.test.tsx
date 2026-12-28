@@ -103,7 +103,7 @@ describe("the sign-in step", () => {
         .map((n) => n.props.returnKeyType)[0];
     expect(keyOf("signin-username")).toBe("next");
     expect(keyOf("signin-password")).toBe("done");
-    press(tree, "Show");
+    press(tree, "Show password");
     expect(keyOf("signin-password")).toBe("done");
     act(() => tree.unmount());
   });
@@ -130,14 +130,18 @@ describe("the sign-in step", () => {
   it("orders the buttons Show, Sign in, Quick Connect (then the debug demo), with Username focused first", () => {
     const tree = mount(element());
     expect(buttons(tree)).toEqual([
-      "Show",
+      "Show password",
       "Sign in",
       "Quick Connect",
       "Use demo data",
     ]);
     expect(preferred(tree)).toEqual(["Username"]);
     const release = mount(element({ demo: false }));
-    expect(buttons(release)).toEqual(["Show", "Sign in", "Quick Connect"]);
+    expect(buttons(release)).toEqual([
+      "Show password",
+      "Sign in",
+      "Quick Connect",
+    ]);
     act(() => tree.unmount());
     act(() => release.unmount());
   });
@@ -160,10 +164,10 @@ describe("the sign-in step", () => {
           n.props.placeholder !== undefined,
       ).props.secureTextEntry;
     expect(masked()).toBe(true);
-    press(tree, "Show");
+    press(tree, "Show password");
     expect(masked()).toBe(false);
-    expect(buttons(tree)).toContain("Hide");
-    press(tree, "Hide");
+    expect(buttons(tree)).toContain("Hide password");
+    press(tree, "Hide password");
     expect(masked()).toBe(true);
     act(() => tree.unmount());
   });
@@ -239,6 +243,10 @@ describe("the sign-in step", () => {
       expect(drawn(tree)).toContain("ONE SEC…");
       await act(async () => answer({ ok: true }));
       expect(drawn(tree)).toContain("Signed in.");
+      // And said, as Fire's live region.
+      expect(
+        tree.root.findAll((n) => n.props["aria-label"] === "Signed in.").length,
+      ).toBeGreaterThan(0);
       expect(drawn(tree)).not.toContain("type with your phone");
       act(() => tree.unmount());
     });
@@ -411,7 +419,11 @@ describe("the sign-in step", () => {
       const tree = mount(
         element({ availability: { ...BOTH, quickConnect: false } }),
       );
-      expect(buttons(tree)).toEqual(["Show", "Sign in", "Use demo data"]);
+      expect(buttons(tree)).toEqual([
+        "Show password",
+        "Sign in",
+        "Use demo data",
+      ]);
       act(() => tree.unmount());
     });
   });
