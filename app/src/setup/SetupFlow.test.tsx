@@ -40,6 +40,7 @@ function flow(
     start?: SetupStart;
     probe?: (typed: string) => Promise<ProbeOutcome>;
     notice?: string | null;
+    accepted?: ReturnType<typeof serverAddress>;
   } = {},
 ) {
   const probe = jest.fn(o.probe ?? (() => Promise.resolve(FOUND)));
@@ -61,6 +62,7 @@ function flow(
       initialAddress={o.initialAddress ?? null}
       start={o.start}
       notice={o.notice}
+      accepted={o.accepted}
     />,
   );
   return { tree, probe, onSignIn, onFirstRun, remember };
@@ -263,6 +265,36 @@ describe("the setup flow", () => {
       await settle();
       expect(reachable(tree)).toEqual(["Cancel", "Connect anyway"]);
       expect(preferred(tree)).toEqual(["Cancel"]);
+      act(() => tree.unmount());
+    });
+
+    it.each([
+      ["the accepted address goes to sign-in", "media.example", 8096, true],
+      ["another host still asks", "other.example", 8096, false],
+      ["another port still asks", "media.example", 8097, false],
+    ])("after Switch user, %s", async (_name, host, port, skips) => {
+      const cleartext = {
+        address: serverAddress("Http", "media.example", 8096),
+        label: "http://media.example:8096",
+      };
+      const { tree, onSignIn } = flow({
+        initialAddress: "http://media.example:8096",
+        accepted: serverAddress("Http", host, port),
+        probe: () => Promise.resolve({ ...FOUND, cleartext } as ProbeOutcome),
+      });
+      await settle();
+      if (!skips) {
+        expect(reachable(tree)).toEqual(["Cancel", "Connect anyway"]);
+      } else {
+        expect(drawn(tree)).toContain("Not encrypted (http)");
+        typeInto(tree, "Username", "tester");
+        await act(async () => {
+          press(tree, "Sign in");
+        });
+        expect((onSignIn.mock.calls[0] as unknown[])[0]).toMatchObject({
+          cleartextConfirmation: cleartext,
+        });
+      }
       act(() => tree.unmount());
     });
 

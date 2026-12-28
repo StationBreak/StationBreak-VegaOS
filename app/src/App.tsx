@@ -14,6 +14,7 @@ import {
   isStepsCancelled,
   type KidsLockState,
   type MediaServerError,
+  type ServerAddress,
   type Session,
 } from "@stationbreak/core";
 import { kidsLockActive } from "@stationbreak/core";
@@ -1269,7 +1270,11 @@ const AppScreens = ({
 
   // `start`: where setup opens. After a sign-out it is the server step (Fire `afterSignOut`); Switch user asks the stored server and goes
   // to sign-in (Fire replaces the stack with the sign-in route).
-  const leave = (kind: LineupKind, start: SetupStart = "serverScreen") => {
+  const leave = (
+    kind: LineupKind,
+    start: SetupStart = "serverScreen",
+    accepted?: ServerAddress,
+  ) => {
     stopWatchdog();
     signOutHeld.current = false;
     // Any sign-in still in flight is no longer wanted.
@@ -1279,7 +1284,7 @@ const AppScreens = ({
     // After a sign-out the holder's own notice does this; with no session left to clear (an expired token already
     // signed out, demo data) nothing else would.
     loadId.current++;
-    showNow({ kind: "signin", start });
+    showNow({ kind: "signin", start, accepted });
   };
 
   // Family Mode switches off what could undo or sidestep it: the library picker, the saved-libraries screens and channel management (they
@@ -1359,6 +1364,7 @@ const AppScreens = ({
     return (
       <SetupFlow
         start={screen.start}
+        accepted={screen.accepted}
         onFirstRun={setFirstRun}
         probe={(typed) => service.probe(typed)}
         remember={(typed) => {
@@ -1465,7 +1471,7 @@ const AppScreens = ({
             clearTimeout(timer);
             switchingUser.current = false;
             if (mounted.current && screenNow.current === screen)
-              leave("server", "launch");
+              leave("server", "launch", held.acknowledgement?.address);
           });
         }}
       />

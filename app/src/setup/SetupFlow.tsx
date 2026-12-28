@@ -2,7 +2,11 @@
 
 import { addBackListener } from "../stan/openingGate";
 import React, { useEffect, useRef, useState } from "react";
-import type { MediaServerError } from "@stationbreak/core";
+import {
+  serverAddressesEqual,
+  type MediaServerError,
+  type ServerAddress,
+} from "@stationbreak/core";
 import type { ProbeOutcome } from "../session";
 import { SignInScreen, type SignInScreenProps } from "../signin/SignInScreen";
 import type { DebugPreset } from "../signin/debugPreset";
@@ -36,6 +40,8 @@ export interface SetupFlowProps extends Pick<
   /** The last chosen server's address, or null when none is stored (then Welcome comes first). */
   readonly initialAddress: string | null;
   readonly start?: SetupStart;
+  /** Switch user: the address the signed-out session's yes to plain http was for. That address is not asked about again. */
+  readonly accepted?: ServerAddress;
   /** Told whether the flow on screen began at Welcome: the library picker after it shows its step line only then. */
   readonly onFirstRun?: (firstRun: boolean) => void;
   /** Debug builds only: fills the server address and, for that address, the sign-in fields. */
@@ -70,7 +76,7 @@ function firstStep(props: SetupFlowProps): Step {
 }
 
 export const SetupFlow = (props: SetupFlowProps) => {
-  const { probe, initialAddress, preset = null, onFirstRun } = props;
+  const { probe, initialAddress, accepted, preset = null, onFirstRun } = props;
   const [step, setStep] = useState<Step>(() => firstStep(props));
   // The notice the viewer has moved on from; a later, different one still shows.
   const [doneNotice, setDoneNotice] = useState<string | null>(null);
@@ -91,13 +97,25 @@ export const SetupFlow = (props: SetupFlowProps) => {
     const settle = (outcome: ProbeOutcome) => {
       if (!live) return;
       const phase = phaseForProbe(outcome);
-      if (phase.kind === "Connected") {
+      // The yes the viewer just gave, if the server still answers at exactly that address (Fire's hand-off on Switch user).
+      const yes =
+        phase.kind === "ConfirmCleartext" &&
+        accepted !== undefined &&
+        phase.found.cleartext !== undefined &&
+        serverAddressesEqual(accepted, phase.found.cleartext.address)
+          ? phase.found.cleartext
+          : undefined;
+      if (
+        phase.kind === "Connected" ||
+        (phase.kind === "ConfirmCleartext" && yes !== undefined)
+      ) {
         setStep({
           kind: "signin",
           firstRun: false,
           server: {
             address: initialAddress,
             name: displayName(phase.found.name),
+            cleartext: yes,
           },
         });
       } else if (phase.kind === "Failed") {
@@ -120,7 +138,7 @@ export const SetupFlow = (props: SetupFlowProps) => {
     return () => {
       live = false;
     };
-  }, [step.kind, initialAddress]);
+  }, [step.kind, initialAddress, accepted]);
 
   // Back from the server step of a flow that began at Welcome returns there; anywhere else the platform's Back applies.
   useEffect(() => {
