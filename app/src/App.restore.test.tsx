@@ -269,6 +269,7 @@ const mockSignInRenders: {
     onDemo?: () => void;
     onLeave?: () => void;
     start?: string;
+    accepted?: unknown;
     onFirstRun?: (firstRun: boolean) => void;
     onSignIn?: (input: {
       address: string;
@@ -1623,6 +1624,22 @@ describe("App launch", () => {
         expect(texts(tree)).toContain("sign-in screen");
         // Fire replaces the stack with sign-in for the stored server (not the server step).
         expect(mockSignInRenders.props.start).toBe("launch");
+        act(() => tree.unmount());
+      });
+
+      it.each([
+        ["hands sign-in the yes the session held", { address: "accepted" }],
+        ["hands sign-in no yes when the session held none", null],
+      ])("Switch user %s", async (_name, acknowledgement) => {
+        const tree = await picker();
+        await back();
+        Object.assign(mockHolder.current.current()!, { acknowledgement });
+        // The yes is read from the session on screen, so draw it again.
+        act(() => tree.update(<App />));
+        await act(async () => {
+          mockSigned.props.onSwitchUser?.();
+        });
+        expect(mockSignInRenders.props.accepted).toBe(acknowledgement?.address);
         act(() => tree.unmount());
       });
 

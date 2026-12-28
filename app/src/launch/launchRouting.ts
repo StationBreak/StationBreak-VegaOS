@@ -5,6 +5,7 @@
 // applies it. The screens of the lineup itself (loading, failed, live TV) are the App's.
 
 import type { MediaServerError } from "@stationbreak/core";
+import type { ServerAddress } from "@stationbreak/core";
 import type { SetupStart } from "../setup";
 import type { LineupResult, LoadProgress } from "../data";
 import type { LineupKind } from "../leave";
@@ -13,7 +14,12 @@ import { refusalText } from "../session/errorText";
 import type { RestoreResult } from "../session/sessionService";
 
 export type Screen =
-  | { readonly kind: "signin"; readonly start?: SetupStart }
+  | {
+      readonly kind: "signin";
+      readonly start?: SetupStart;
+      /** Switch user only: see `SetupFlowProps.accepted`. Held in memory, never stored. */
+      readonly accepted?: ServerAddress;
+    }
   // The library picker (the Fire app's Libraries screen): shown when a held session has no stored selection. The held session is
   // the holder's; the screens below carry none.
   | { readonly kind: "libraries" }
