@@ -484,7 +484,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 
   // One stored change of the name step, after every earlier one: `done` once it is in, else why not on the step.
   const store = useCallback(
-    (edit: LineupEdit, tier: ChannelDraft["tier"], done: () => void) => {
+    (edit: LineupEdit, draft: ChannelDraft, done: () => void) => {
       const save = run.edit;
       if (save === undefined) return;
       saving.current = true;
@@ -508,12 +508,12 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
             // The store's refusal is worded as the builder's own (Fire `messageOf`); anything else did not save.
             const why =
               outcome.kind === "refused"
-                ? buildRefusalOf(outcome.refusal, tier)
+                ? buildRefusalOf(outcome.refusal, draft.tier)
                 : null;
             failed(
               why === null
                 ? "Couldn't save the channel. Try again."
-                : refusalLine(why, { tier, number: null }),
+                : refusalLine(why, draft, saved.get(run) ?? run.lineup),
             );
             return;
           }
@@ -557,15 +557,17 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     (plan: BuildPlan, draft: ChannelDraft) => {
       if (editing === null || saving.current) return;
       if (plan.kind === "refused") {
-        setCopyProblem(refusalLine(plan.reason, draft));
+        setCopyProblem(
+          refusalLine(plan.reason, draft, saved.get(run) ?? run.lineup),
+        );
         return;
       }
-      store(plan.edit, draft.tier, () => {
+      store(plan.edit, draft, () => {
         saving.current = false;
         setEditing(null);
       });
     },
-    [editing, store],
+    [editing, run, store],
   );
 
   const onNew = useCallback(() => {
@@ -589,15 +591,17 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     (plan: BuildPlan, draft: ChannelDraft) => {
       if (editing === null || saving.current) return;
       if (plan.kind === "refused") {
-        setCopyProblem(refusalLine(plan.reason, draft));
+        setCopyProblem(
+          refusalLine(plan.reason, draft, saved.get(run) ?? run.lineup),
+        );
         return;
       }
-      store(plan.edit, draft.tier, () => {
+      store(plan.edit, draft, () => {
         watchId.current = plan.id.value;
         onClose();
       });
     },
-    [editing, store, onClose],
+    [editing, run, store, onClose],
   );
 
   // The new seed is stored at once, and the sheet stays (Fire).
@@ -621,7 +625,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
           failed(refusalLine(plan.reason, editing.draft));
           return;
         }
-        store(plan.edit, editing.draft.tier, () => {
+        store(plan.edit, editing.draft, () => {
           saving.current = false;
           setCopyProblem("Saved");
         });
