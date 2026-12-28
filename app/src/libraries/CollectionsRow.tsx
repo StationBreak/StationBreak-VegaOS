@@ -33,7 +33,8 @@ export const CollectionsRow = (props: {
     <>
       <SetupRow
         role="switch"
-        label={COLLECTIONS_TEXT.label}
+        // Read with what collections are, as Fire's merged row is.
+        label={`${COLLECTIONS_TEXT.label}. ${COLLECTIONS_TEXT.body}`}
         checked={props.on}
         hint="Turns collections on or off"
         onPress={props.onPress}
