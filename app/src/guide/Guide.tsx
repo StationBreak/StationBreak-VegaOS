@@ -82,13 +82,13 @@ import {
   cellSpokenLabel,
   dayTimeText,
   detailsOf,
-  spokenDetails,
   formatClock,
   GUIDE_CLOCK,
   GUIDE_PANEL_WORDING,
   GUIDE_PLAYING_MARKER,
   tickText,
   NOW,
+  spokenDetails,
   wordsOf,
   type GuideWords,
   type PanelWording,
@@ -106,8 +106,8 @@ import {
   numberBandOf,
   stripeBandOf,
 } from "../channels/channelsModel";
-import { PanelTitle } from "./PanelTitle";
 import { SpokenFocus } from "../layout/SpokenFocus";
+import { PanelTitle } from "./PanelTitle";
 import { PanelBody, type PanelSlot } from "./PanelBody";
 import { ProgressLine } from "./ProgressLine";
 import { TimeRow } from "./TimeRow";

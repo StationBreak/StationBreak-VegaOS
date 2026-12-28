@@ -18,6 +18,8 @@ import {
   keyOf,
   statusOf,
   upNextLine,
+  spokenDetails,
+  type CellDetails,
 } from "./guideDetails";
 import { BREAK_SPEC, dayOf, inputOf, MIN, T0 } from "./testFixtures";
 
@@ -530,6 +532,31 @@ describe("cellSpokenLabel (Fire `cellDescription`, GuideCells.kt)", () => {
     });
     expect(cellSpokenLabel(c, at(8), false)).toBe(
       "Station break \u00b7 Up next at 12:00 PM, 11:50 AM \u2013 12:00 PM",
+    );
+  });
+});
+
+describe("spokenDetails", () => {
+  const details: CellDetails = {
+    channel: "1 · One",
+    title: "Show",
+    episode: "S1 E2  ·  Pilot",
+    time: "8:00 to 8:30",
+    status: "Starts in 5 min",
+    meta: null,
+    overview: "What it is about",
+    onAir: false,
+  };
+
+  it("says the episode, and neither Now, the minutes nor the overview for a later programme", () => {
+    expect(spokenDetails(details)).toBe(
+      "1 · One, Show, S1 E2  ·  Pilot, 8:00 to 8:30",
+    );
+  });
+
+  it("says Now for a programme on air", () => {
+    expect(spokenDetails({ ...details, onAir: true, episode: null })).toBe(
+      "1 · One, Show, Now, 8:00 to 8:30",
     );
   });
 });
