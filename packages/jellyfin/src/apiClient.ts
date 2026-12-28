@@ -40,7 +40,7 @@ export const MAX_SEGMENT_BYTES = 32 << 20;
 /** How long one [ApiClient.sendAuthorizedBytes] call may take, in milliseconds: a segment is bigger than a JSON page. */
 export const BYTES_TIMEOUT_MS = 30_000;
 
-/** The cause a bytes call's `ServerError` carries when the answer was over its cap (so a trace can tell it apart). */
+/** The cause a `ServerError` carries when the answer was over its cap (so a trace can tell it apart). */
 export const TOO_LARGE_CAUSE = "ResponseTooLarge";
 
 const REDIRECT_MIN = 300;
@@ -697,7 +697,7 @@ export class ApiClient {
       return failed(fromStatus(answer.status, token !== null));
     }
     return answer.kind === "tooLarge"
-      ? failed({ kind: "ServerError", causes: [] })
+      ? failed({ kind: "ServerError", causes: [TOO_LARGE_CAUSE] })
       : ok(answer.body);
   }
 }
