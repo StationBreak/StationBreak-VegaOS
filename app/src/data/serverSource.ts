@@ -143,6 +143,17 @@ const TOO_BIG = failure({ kind: "ServerError", causes: [] } as const);
 const CANCELLED = failure({ kind: "Unknown", causes: [] } as const);
 
 /** What one load may still spend: a count of requests and a deadline. Shared by every walk of the load. */
+/** The most items and series of one load skipped for not decoding (Fire `MAX_SKIPPED_ITEMS`). */
+export const MAX_SKIPPED_ITEMS = 20;
+
+class Skips {
+  private taken = 0;
+
+  take(): boolean {
+    return this.taken++ < MAX_SKIPPED_ITEMS;
+  }
+}
+
 class Budget {
   private requests = 0;
   constructor(
@@ -166,23 +177,50 @@ class Budget {
  * before every request and after every answer: false stops the walk with nothing sent.
  */
 async function pageAll<T>(
-  fetchPage: (startIndex: number) => Promise<ServerResult<Page<T>>>,
+  fetchPage: (
+    startIndex: number,
+    limit: number,
+  ) => Promise<ServerResult<Page<T>>>,
   idOf: (row: T) => string,
   onRows: (rows: number, total: number | null) => void,
   live: () => boolean,
   budget: Budget,
   maxRows: number = MAX_ROWS_PER_WALK,
+  skips?: Skips,
 ): Promise<ServerResult<readonly T[]>> {
   const all: T[] = [];
   const seen = new Set<string>();
   let total: number | null = null;
   let start = 0;
+  // The page size in force, and the size this page alone is asked at (see `smaller`).
+  let size = MAX_PAGE_SIZE;
+  let asking = size;
   for (let pages = 0; ; pages++) {
     if (!live()) return CANCELLED;
-    if (pages >= MAX_PAGES_PER_WALK || !budget.take()) return TOO_BIG;
-    const page = await fetchPage(start);
+    // The cap is on the rows asked for, so a walk made to use smaller pages keeps the same reach.
+    const maxPages = MAX_PAGES_PER_WALK * (MAX_PAGE_SIZE / size);
+    if (pages >= maxPages || !budget.take()) return TOO_BIG;
+    const page = await fetchPage(start, asking);
     if (!live()) return CANCELLED;
-    if (page.kind === "failure") return page;
+    if (page.kind === "failure") {
+      // Fire `fetchPage`: a page refused as too large (over the client's 1 MiB) is asked again at half the size, kept
+      // for the rest of the walk; one that will not decode is halved down to the item that breaks it, which is skipped.
+      const { kind } = page.error;
+      if (skips === undefined) return page;
+      if (kind === "ServerError" && asking > 1) {
+        size = Math.max(1, Math.floor(asking / 2));
+        asking = size;
+      } else if (kind === "NotJellyfin" && asking > 1) {
+        asking = Math.floor(asking / 2);
+      } else if (kind === "NotJellyfin" && skips.take()) {
+        start += 1;
+        asking = size;
+      } else {
+        return page;
+      }
+      continue;
+    }
+    asking = size;
     if (start === 0) {
       total = page.value.totalCount;
       if (total !== null && total > maxRows) return TOO_BIG;
@@ -443,6 +481,7 @@ export class ServerLineupSource implements LineupSource {
     progress.libraries = chosen.length;
 
     const content: LibraryContent[] = [];
+    const skips = new Skips();
     let itemsBefore = 0;
     // What the libraries walked so far hold, by the totals the server gave; null once one gave none.
     let totalBefore: number | null = 0;
@@ -452,12 +491,12 @@ export class ServerLineupSource implements LineupSource {
       report("items");
       let libraryTotal: number | null = null;
       const items = await pageAll<MediaItem>(
-        async (start) => {
+        async (start, limit) => {
           const page = await server.libraryItems(
             session,
             library,
             start,
-            MAX_PAGE_SIZE,
+            limit,
           );
           return page.kind === "ok"
             ? ok({ totalCount: page.value.totalCount, rows: page.value.items })
@@ -474,6 +513,7 @@ export class ServerLineupSource implements LineupSource {
         live,
         budget,
         Math.min(MAX_ROWS_PER_WALK, MAX_ITEMS_TOTAL - itemsBefore),
+        skips,
       );
       if (items.kind === "failure") return items;
       itemsBefore = progress.items;
@@ -484,12 +524,12 @@ export class ServerLineupSource implements LineupSource {
 
       report("series");
       const series = await pageAll<SeriesInfo>(
-        async (start) => {
+        async (start, limit) => {
           const page = await server.librarySeries(
             session,
             library,
             start,
-            MAX_PAGE_SIZE,
+            limit,
           );
           return page.kind === "ok"
             ? ok({ totalCount: page.value.totalCount, rows: page.value.series })
@@ -503,6 +543,7 @@ export class ServerLineupSource implements LineupSource {
         live,
         budget,
         Math.min(MAX_ROWS_PER_WALK, MAX_SERIES_TOTAL - seriesBefore),
+        skips,
       );
       if (series.kind === "failure") return series;
       seriesBefore = progress.series;

@@ -6,10 +6,14 @@ import {
   serverId,
   userId,
 } from "@stationbreak/core";
-import { JellyfinMediaServer } from "@stationbreak/jellyfin";
+import {
+  JellyfinMediaServer,
+  type RawRequest,
+  type RawResponse,
+} from "@stationbreak/jellyfin";
 import { clientIdentity, storedSession } from "@stationbreak/core";
 import { CURATION_CHUNK_ITEMS } from "@stationbreak/core/src/engine/lineup/curation/chunking";
-import { ServerLineupSource } from "./serverSource";
+import { MAX_SKIPPED_ITEMS, ServerLineupSource } from "./serverSource";
 import type { LoadProgress } from "./lineupSource";
 import { encodeRepairs, recordOf, withoutLibraries } from "./removedLibraries";
 import {
@@ -62,6 +66,71 @@ async function signedIn(
     repairs,
   );
 }
+
+/**
+ * A server whose item pages are refused as too large over `biggest` rows, and whose items named in `broken` will not
+ * decode.
+ */
+class AwkwardJellyfin extends FakeJellyfin {
+  readonly limits: number[] = [];
+
+  constructor(
+    private readonly biggest: number,
+    private readonly broken: number = 0,
+  ) {
+    super({ content: syntheticContent(60, 0, 0) });
+  }
+
+  override async send(request: RawRequest): Promise<RawResponse> {
+    const answer = await super.send(request);
+    const url = new URL(request.url);
+    const limit = url.searchParams.get("limit");
+    if (
+      answer.kind !== "response" ||
+      limit === null ||
+      !url.searchParams.get("includeItemTypes")?.includes("Movie")
+    ) {
+      return answer;
+    }
+    this.limits.push(Number(limit));
+    if (Number(limit) > this.biggest) {
+      return { kind: "tooLarge", status: 200 };
+    }
+    const body = JSON.parse(answer.body) as { Items: { Id?: unknown }[] };
+    const first = Number(url.searchParams.get("startIndex"));
+    body.Items.forEach((item, i) => {
+      if (first + i < this.broken) item.Id = 7;
+    });
+    return { ...answer, body: JSON.stringify(body) };
+  }
+}
+
+describe("ServerLineupSource: a page the server cannot give as asked", () => {
+  const args = () => ({ nowMs: NOW_MS, offsetMinutes: 0, clock: ticks() });
+
+  it("asks for smaller pages when one is too large, and keeps the size", async () => {
+    const fake = new AwkwardJellyfin(25);
+    const result = await (await signedIn(fake)).load(args());
+    if (result.kind !== "ok") throw new Error(result.error.kind);
+    expect(result.value.counts.items).toBe(60);
+    expect(fake.limits.slice(0, 6)).toEqual([200, 100, 50, 25, 25, 25]);
+  });
+
+  it("skips an item that will not decode, at most MAX_SKIPPED_ITEMS of them", async () => {
+    const some = await (
+      await signedIn(new AwkwardJellyfin(200, 2))
+    ).load(args());
+    if (some.kind !== "ok") throw new Error(some.error.kind);
+    expect(some.value.counts.items).toBe(58);
+    const many = await (
+      await signedIn(new AwkwardJellyfin(200, MAX_SKIPPED_ITEMS + 1))
+    ).load(args());
+    expect(many).toMatchObject({
+      kind: "failure",
+      error: { kind: "NotJellyfin" },
+    });
+  });
+});
 
 describe("ServerLineupSource: the repairs of a removed library", () => {
   it("lays the kept repair over the days a load builds, for its account", async () => {
