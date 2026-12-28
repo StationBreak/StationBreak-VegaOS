@@ -8,6 +8,7 @@
  * ceiling.
  */
 
+import { memoByString } from "../primitives/memoByString";
 import { RATING_TIERS } from "./vocabulary";
 
 interface LadderEntry {
@@ -83,8 +84,7 @@ function isDescriptorGroup(group: string, allowed: string): boolean {
   return true;
 }
 
-/** Resolve an input to its ladder entry, or null when it has no rank. */
-function lookup(input: string): LadderEntry | null {
+function lookUp(input: string): LadderEntry | null {
   const upper = upperAscii(trimSpaces(input));
 
   const direct = LADDER_BY_KEY.get(upper);
@@ -103,6 +103,9 @@ function lookup(input: string): LadderEntry | null {
 
   return null;
 }
+
+/** Resolve an input to its ladder entry, or null when it has no rank. */
+const lookup = memoByString(lookUp);
 
 /**
  * The ladder spelling of `input`, or null when the input has no rank.
