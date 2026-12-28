@@ -3616,6 +3616,70 @@ describe("LiveScreen", () => {
     });
   });
 
+  describe("the guide on the way to the background (Fire CloseGuideOnPause)", () => {
+    const openGuide = async (over: Partial<LiveScreenProps> = {}) => {
+      let pressBack: () => unknown = () => false;
+      const back = jest
+        .spyOn(BackHandler, "addEventListener")
+        .mockImplementation(((
+          _: string,
+          handler: Parameters<typeof BackHandler.addEventListener>[1],
+        ) => {
+          pressBack = handler as () => boolean;
+          return { remove: jest.fn() };
+        }) as typeof BackHandler.addEventListener);
+      const { source, pending } = fakePlayback();
+      mount(source, { startChannel: 2, ...over });
+      await act(async () => pending[0].answer(TARGET));
+      act(() => void pressBack());
+      back.mockRestore();
+      expect(mockGuideMounted).toBe(true);
+    };
+
+    it("closes the guide and Settings, so the return shows the picture", async () => {
+      await openGuide();
+      act(() => {
+        mockGuideProps?.onMenu("settings");
+      });
+      app.send("inactive");
+      expect(mockGuideMounted).toBe(true);
+      app.send("background");
+      app.send("active");
+      expect(mockGuideMounted).toBe(false);
+      expect(mockSheetProps).toBeNull();
+    });
+
+    it("drops a sign-out question nobody answered", async () => {
+      await openGuide({ onSignOut: jest.fn() });
+      act(() => {
+        mockGuideProps?.onMenu("signOut");
+      });
+      app.send("background");
+      app.send("active");
+      expect(mockGuideMounted).toBe(false);
+      expect(mockQuestionProps).toBeNull();
+    });
+
+    it("keeps a sign-out that runs, and its not-told step", async () => {
+      await openGuide({ onSignOut: async () => false });
+      chooseSignOut();
+      app.send("background");
+      await act(async () => {
+        await jest.runOnlyPendingTimersAsync();
+      });
+      app.send("active");
+      expect(mockGuideMounted).toBe(true);
+      expect(mockQuestionProps?.notTold).toBe(true);
+    });
+
+    it("leaves the guide under the app's own screen over it", async () => {
+      await openGuide({ channelsSlot: <View testID="channels-slot" /> });
+      app.send("background");
+      app.send("active");
+      expect(mockGuideMounted).toBe(true);
+    });
+  });
+
   it("stops the player and releases the source on the way to the background, and on return plays the new answer, not the old one", async () => {
     const { source, pending } = fakePlayback();
     mount(source, { startChannel: 2 });
