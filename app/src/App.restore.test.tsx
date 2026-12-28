@@ -362,6 +362,7 @@ const mockLive: {
     startChannel?: number | null;
     onChannels?: (about?: string) => void;
     channelsSlot?: unknown;
+    onCloseSlot?: () => void;
     run?: { nowMs: bigint; channels: unknown[] };
     playback?: unknown;
   } | null;
@@ -2267,6 +2268,18 @@ describe("App launch", () => {
           await act(async () => mockPanel.props.onDone());
           expect(mockLive.props?.run?.nowMs).toBe(5n);
           expect(mockLive.mounts).toBe(mounts);
+          act(() => tree.unmount());
+        });
+
+        it("going to the background closes the panel as Back does, and the change still out lands", async () => {
+          const tree = await asked();
+          await ticked();
+          await act(async () => mockLive.props?.onCloseSlot?.());
+          expect(texts(tree)).not.toContain("libraries panel");
+          expect(mockLive.props?.onCloseSlot).toBeUndefined();
+          await act(async () => mockLoads[1].settle(built(9n)));
+          expect(mockLive.props?.run?.nowMs).toBe(9n);
+          expect(saved()).toEqual([BOTH]);
           act(() => tree.unmount());
         });
 
