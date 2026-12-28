@@ -1,0 +1,46 @@
+# Channel building on the stick: step timings (#464, #462)
+
+Measured 2026-12-28 on the Vega 4K stick, debug builds, against a throwaway server with a synthetic library of 5,000
+items (2,000 films, about a third of them 5 h long). One run of each, so differences of a second or two may be noise.
+The figures were read from the device during the two runs. The logs are not in this repository, so they cannot be checked
+from it.
+
+## First load, from Continue
+
+| Step | ac47d36 | 2cbd4df |
+| --- | --- | --- |
+| Libraries | 0.1 s | |
+| Film items | 1.6 s | |
+| Series items | 2.7 s | |
+| Collections | 0.4 s | |
+| Planning | 6.1 s | 4.8 s |
+| Channel days | 6.7 s | 7.8 s |
+| Save | 1.1 s | |
+| Load done | 18.8 s | 18.7 s |
+| Channels screen | 21.5 s | 21.5 s |
+| First picture | 29.7 s | 28.9 s |
+
+An empty cell was not recorded. Planning and channel days include the pauses between steps (`app/src/data/plan.ts`).
+2cbd4df adds #1007 and #1010 (kept rating reads and studio keys), among other merges. On desktop Hermes with a
+synthetic 5,000-item set, #1007 took channel days from 478 to 377 ms and the first plan from 548 to 483 ms, and #1010
+took the first plan from 517 to 419 ms. Those figures are in the two pull requests. On the stick, load done did not change and channel days was slower in this one run.
+
+## Restart from the stored lineup
+
+| | ac47d36 (4 runs) | 2cbd4df (7 runs) |
+| --- | --- | --- |
+| Channels screen | 4.7 to 5.1 s | 5.1 to 7.0 s |
+| First picture | 12.9 to 16.6 s | 13.1 to 16.8 s |
+
+Both builds had freezes of about 2 s on some restarts.
+
+## Channel flips (#462)
+
+20 flips on each build: the app did not crash. With long films (playlists of megabytes) a flip took 4.3 to 7.0 s on
+ac47d36 and 4.5 to 6.0 s on 2cbd4df; short items took 1.9 to 3.7 s.
+
+## Not measured
+
+- Fire's time on the same library, which #464 needs to be called done.
+- A release build.
+- A real library (#462 asks for one; only Phil's go allows that).
