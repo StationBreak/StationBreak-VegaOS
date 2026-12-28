@@ -691,19 +691,24 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     expect(screen()?.notice).toBeNull();
   });
 
+  let spies: jest.SpyInstance[] = [];
+  afterEach(() => spies.splice(0).forEach((spy) => spy.mockRestore()));
+
   it("comes back from a delete on the row that takes the channel's place (Fire)", async () => {
-    jest
-      .spyOn(channelEdit, "draftEdit")
-      .mockReturnValue({ tier: null } as never);
-    jest
-      .spyOn(channelEdit, "deletePlan")
-      .mockReturnValue({ kind: "edit", edit: change } as never);
-    jest
-      .spyOn(channelsModel, "rowsOf")
-      .mockReturnValue([
-        { id: change.id.value },
-        { id: "starter:example-off" },
-      ] as never);
+    spies = [
+      jest
+        .spyOn(channelEdit, "draftEdit")
+        .mockReturnValue({ tier: null } as never),
+      jest
+        .spyOn(channelEdit, "deletePlan")
+        .mockReturnValue({ kind: "edit", edit: change } as never),
+      jest
+        .spyOn(channelsModel, "rowsOf")
+        .mockReturnValue([
+          { id: change.id.value },
+          { id: "starter:example-off" },
+        ] as never),
+    ];
     await openStored(
       jest.fn(() => Promise.resolve({ kind: "saved", lineup: RUN.lineup })),
     );
@@ -712,7 +717,6 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     await act(async () => mockEdit?.onDelete());
     await settle();
     expect(screen()?.focus).toBe("starter:example-off");
-    jest.restoreAllMocks();
   });
 
   it("resets the stored lineup with no forget, and says one that cannot be stored", async () => {
