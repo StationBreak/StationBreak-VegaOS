@@ -13,6 +13,7 @@ import { FamilyRows } from "./FamilyRows";
 
 jest.mock("@amazon-devices/react-native-kepler", () => ({
   TVFocusGuideView: "TVFocusGuideView",
+  useTVEventHandler: () => undefined,
 }));
 jest.mock("../setup/SetupFrame", () => ({ SetupButton: () => null }));
 

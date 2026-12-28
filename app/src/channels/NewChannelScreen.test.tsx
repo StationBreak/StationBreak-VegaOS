@@ -14,6 +14,7 @@ import { SourcesScreen } from "./SourcesScreen";
 
 let mockBack: (() => boolean) | null = null;
 jest.mock("../stan/openingGate", () => ({
+  unlessOpening: (handler: unknown) => handler,
   addBackListener: (listener: () => boolean) => {
     mockBack = listener;
     return { remove: () => undefined };
@@ -26,6 +27,7 @@ jest.mock("./SourcesScreen", () => ({
 jest.mock("./NarrowScreen", () => ({ NarrowScreen: () => null }));
 jest.mock("@amazon-devices/react-native-kepler", () => ({
   TVFocusGuideView: "TVFocusGuideView",
+  useTVEventHandler: () => undefined,
 }));
 jest.mock("../setup/SetupFrame", () => ({
   CoveredContext: { Provider: "Covered" },

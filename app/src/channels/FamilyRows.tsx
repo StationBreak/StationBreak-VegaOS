@@ -17,12 +17,9 @@ import type { GuideColors } from "../layout/guideTheme";
 import { useScaledStyles } from "../layout/useScaledStyles";
 import type { Question } from "./BuilderQuestion";
 import { bandFullLine, TIER_NAMES } from "./familyText";
+import { TurnRow } from "./TurnRow";
 
-const NEXT_TIER: Record<FamilyTier, FamilyTier> = {
-  tots: "kids",
-  kids: "teens",
-  teens: "tots",
-};
+const TIERS: readonly FamilyTier[] = ["tots", "kids", "teens"];
 
 /** The numbers a channel of a tier's band may take, lowest first. */
 export type NumbersOf = (tier: FamilyTier | null) => readonly number[];
@@ -70,9 +67,15 @@ export function FamilyRows(props: {
           Cap: {Object.values(TIER_NAMES).join(" · ")}
         </Text>
       ) : (
-        <SetupButton
+        <TurnRow
           label={`Cap: ${TIER_NAMES[draft.tier]}`}
-          onPress={() => turn(NEXT_TIER[draft.tier!])}
+          onPress={() =>
+            turn(TIERS[(TIERS.indexOf(draft.tier!) + 1) % TIERS.length])
+          }
+          onTurn={(by) => {
+            const next = TIERS[TIERS.indexOf(draft.tier!) + by];
+            if (next !== undefined) turn(next);
+          }}
         />
       )}
       {full?.draft !== draft ? null : (
