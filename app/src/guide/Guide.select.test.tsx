@@ -6,6 +6,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { Guide } from "./Guide";
 import { dayTimeText, formatRange } from "./guideDetails";
+import { SpokenFocus } from "../layout/SpokenFocus";
 
 // What the hint line says OK does on a later programme, and that OK does it (the Fire's "OK Watch channel", GuideScreen.kt:405-420).
 
@@ -456,5 +457,45 @@ describe("the About entry and its sheet (Fire: About <channel>, first in the men
     key("select");
     expect(onAbout).toHaveBeenCalledWith(expect.any(String));
     expect(onMenu).not.toHaveBeenCalled();
+  });
+});
+
+describe("what a screen reader is told of the panel (Fire's DetailsPanel live region)", () => {
+  const voice = (tree: ReactTestRenderer): string =>
+    tree.root.findByType(SpokenFocus).props.words;
+  const live = (tree: ReactTestRenderer) =>
+    tree.root.find(
+      (n) =>
+        (n.type as unknown) === "View" &&
+        n.props["aria-live"] === "polite" &&
+        n.props["aria-label"] === undefined,
+    );
+
+  it("says a programme without the minutes left, and keeps its lines out of the live region", () => {
+    const { tree } = mount({
+      describe: () => ({
+        title: "Show a",
+        seriesName: null,
+        kind: "Movie",
+        seasonNumber: null,
+        episodeNumber: null,
+        productionYear: 1999,
+        runtimeMs: null,
+      }),
+    });
+    expect(voice(tree)).toContain("1 · Channel 1, Show a, Now, 1999, ");
+    expect(voice(tree)).not.toContain("min");
+    expect(
+      live(tree).findAll((n) => (n.type as unknown) === "Text"),
+    ).toHaveLength(0);
+  });
+
+  it("on the channel column, the box is read out by the live region", () => {
+    const { tree } = mount();
+    key("left");
+    expect(voice(tree)).toBe("");
+    expect(
+      live(tree).findAll((n) => (n.type as unknown) === "Text"),
+    ).not.toHaveLength(0);
   });
 });

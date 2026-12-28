@@ -368,3 +368,20 @@ export function keyOf(eventType: string): GuideKey | null {
       return null;
   }
 }
+
+/**
+ * What a screen reader says of the focused programme (Fire `DetailsPanel`'s live region): not the minutes left, which
+ * change every minute, nor the overview, which arrives later and would have it all said again.
+ */
+export function spokenDetails(details: CellDetails): string {
+  return [
+    details.channel,
+    details.title,
+    details.episode,
+    details.onAir ? NOW : null,
+    details.meta,
+    details.time,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}

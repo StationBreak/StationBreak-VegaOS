@@ -88,6 +88,7 @@ import {
   GUIDE_PLAYING_MARKER,
   tickText,
   NOW,
+  spokenDetails,
   wordsOf,
   type GuideWords,
   type PanelWording,
@@ -105,6 +106,7 @@ import {
   numberBandOf,
   stripeBandOf,
 } from "../channels/channelsModel";
+import { SpokenFocus } from "../layout/SpokenFocus";
 import { PanelTitle } from "./PanelTitle";
 import { PanelBody, type PanelSlot } from "./PanelBody";
 import { ProgressLine } from "./ProgressLine";
@@ -1068,6 +1070,9 @@ export function Guide(props: GuideProps) {
           item,
         )
       : null;
+  // The focused programme's details, when the panel draws them (not the first-visit note or the channel's box).
+  const programme =
+    note || (state.onChannel && focusedRow !== undefined) ? null : details;
 
   const rows = model.rows.slice(state.firstRow, state.firstRow + VISIBLE_ROWS);
   const gridView = {
@@ -1138,57 +1143,60 @@ export function Guide(props: GuideProps) {
               borderColor: palette.ring,
             },
           ]}
-          aria-live="polite"
         >
-          {note ? (
-            <View style={styles.detailsBody}>
-              <Text
-                numberOfLines={1}
-                style={{
-                  fontSize: s(56),
-                  ...guideText("800"),
-                  color: palette.text,
-                }}
-              >
-                {FIRST_VISIT_TITLE}
-              </Text>
-              <Text style={{ fontSize: s(36), color: palette.text }}>
-                {FIRST_VISIT_BODY}
-              </Text>
-            </View>
-          ) : state.onChannel && focusedRow !== undefined ? (
-            <>
+          {/* Always here, so what comes into it is read out. A programme's lines stay outside: `SpokenFocus` below says those. */}
+          <View style={styles.detailsVoice} aria-live="polite">
+            {note ? (
               <View style={styles.detailsBody}>
-                <ChannelBox
-                  row={focusedRow}
-                  identity={identities.get(focusedRow.channelId) ?? null}
-                  plays={
-                    shownPlays !== null && shownPlays.day === boxDay
-                      ? shownPlays.line
-                      : null
-                  }
-                  held={
-                    shownHeld !== null && shownHeld.day === boxDay
-                      ? shownHeld.held
-                      : null
-                  }
-                  nowMs={nowMs}
-                  words={words}
-                  initials={initials.get(focusedRow.channelId) ?? ""}
-                  s={s}
-                  room={bodyRoom}
-                />
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontSize: s(56),
+                    ...guideText("800"),
+                    color: palette.text,
+                  }}
+                >
+                  {FIRST_VISIT_TITLE}
+                </Text>
+                <Text style={{ fontSize: s(36), color: palette.text }}>
+                  {FIRST_VISIT_BODY}
+                </Text>
               </View>
-              {hintRow(channelHint(backLabel, familyMode))}
-            </>
-          ) : details === null ? (
-            <Text style={{ fontSize: s(44), color: palette.text }}>
-              {/* The Fire's guide_empty text for a guide with no channel at all. */}
-              {model.rows.length === 0
-                ? "Nothing on the guide yet"
-                : "Nothing is scheduled"}
-            </Text>
-          ) : (
+            ) : state.onChannel && focusedRow !== undefined ? (
+              <>
+                <View style={styles.detailsBody}>
+                  <ChannelBox
+                    row={focusedRow}
+                    identity={identities.get(focusedRow.channelId) ?? null}
+                    plays={
+                      shownPlays !== null && shownPlays.day === boxDay
+                        ? shownPlays.line
+                        : null
+                    }
+                    held={
+                      shownHeld !== null && shownHeld.day === boxDay
+                        ? shownHeld.held
+                        : null
+                    }
+                    nowMs={nowMs}
+                    words={words}
+                    initials={initials.get(focusedRow.channelId) ?? ""}
+                    s={s}
+                    room={bodyRoom}
+                  />
+                </View>
+                {hintRow(channelHint(backLabel, familyMode))}
+              </>
+            ) : details === null ? (
+              <Text style={{ fontSize: s(44), color: palette.text }}>
+                {/* The Fire's guide_empty text for a guide with no channel at all. */}
+                {model.rows.length === 0
+                  ? "Nothing on the guide yet"
+                  : "Nothing is scheduled"}
+              </Text>
+            ) : null}
+          </View>
+          {programme !== null ? (
             <>
               {/* What yields when the panel is short (Fire's GuidePanel: the title is one line, and the lines below it are dropped from the
                   bottom): this body shrinks and clips, and the hint line under it never does. The overview takes what is left of it, in whole lines. */}
@@ -1200,7 +1208,7 @@ export function Guide(props: GuideProps) {
                       key: "channel",
                       node: (
                         <ChannelLine
-                          line={details.channel}
+                          line={programme.channel}
                           number={focusedRow?.channelNumber ?? null}
                           colors={colors}
                           s={s}
@@ -1217,7 +1225,7 @@ export function Guide(props: GuideProps) {
                               ? focusedCell.itemId
                               : "none"
                           }
-                          title={details.title}
+                          title={programme.title}
                           logo={logo}
                           plated={colors.markTint !== null}
                           s={s}
@@ -1226,7 +1234,7 @@ export function Guide(props: GuideProps) {
                         />
                       ),
                     },
-                    ...(details.episode === null
+                    ...(programme.episode === null
                       ? []
                       : [
                           {
@@ -1237,12 +1245,12 @@ export function Guide(props: GuideProps) {
                                 numberOfLines={1}
                                 style={{ fontSize: s(22), color: palette.dim }}
                               >
-                                {details.episode}
+                                {programme.episode}
                               </Text>
                             ),
                           },
                         ]),
-                    ...(details.meta === null && !details.onAir
+                    ...(programme.meta === null && !programme.onAir
                       ? []
                       : [
                           {
@@ -1250,9 +1258,9 @@ export function Guide(props: GuideProps) {
                             lead: s(PANEL_LINE_GAP),
                             node: (
                               <MetaRow
-                                now={details.onAir}
+                                now={programme.onAir}
                                 nowWord={NOW}
-                                meta={details.meta}
+                                meta={programme.meta}
                                 s={s}
                                 accent={colors.focusFill}
                                 color={palette.dim}
@@ -1276,7 +1284,7 @@ export function Guide(props: GuideProps) {
                             ),
                           },
                         ]),
-                    ...(details.onAir && focusedCell?.kind === "programme"
+                    ...(programme.onAir && focusedCell?.kind === "programme"
                       ? [
                           {
                             key: "progress" as const,
@@ -1299,7 +1307,7 @@ export function Guide(props: GuideProps) {
                       lead: s(PANEL_LINE_GAP),
                       node: (
                         <TimeRow
-                          details={details}
+                          details={programme}
                           cell={focusedCell}
                           nowMs={nowMs}
                           s={s}
@@ -1310,12 +1318,12 @@ export function Guide(props: GuideProps) {
                     },
                   ]}
                   overview={
-                    details.overview === null
+                    programme.overview === null
                       ? null
                       : (left) => (
                           <Overview
-                            key={details.overview}
-                            text={details.overview ?? ""}
+                            key={programme.overview}
+                            text={programme.overview ?? ""}
                             room={left}
                             fontSize={s(22)}
                             lineHeight={s(30)}
@@ -1342,7 +1350,10 @@ export function Guide(props: GuideProps) {
                     ),
               )}
             </>
-          )}
+          ) : null}
+          <SpokenFocus
+            words={programme === null ? "" : spokenDetails(programme)}
+          />
         </View>
       </View>
 
@@ -1735,6 +1746,7 @@ const stylesFor = (c: GuideColors) => {
     top: { flexDirection: "row", flexShrink: 1, overflow: "hidden" },
     details: { backgroundColor: palette.panel },
     detailsBody: { flexShrink: 1, overflow: "hidden" },
+    detailsVoice: { flexShrink: 1 },
     // The hint under the body never shrinks.
     grid: { backgroundColor: palette.scrim },
     header: { flexDirection: "row" },
