@@ -156,6 +156,6 @@ it("tells a screen reader which button is selected", () => {
   const host = tree.root.find(
     (n) => typeof n.type === "string" && n.props.role === "button",
   );
-  expect(host.props["aria-selected"]).toBe(true);
+  expect(host.props.accessibilityState).toMatchObject({ selected: true });
   act(() => tree.unmount());
 });
