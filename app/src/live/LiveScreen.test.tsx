@@ -6250,6 +6250,23 @@ describe("LiveScreen", () => {
       expect(shown()).not.toContain("PROGRAMME CHANGE");
     });
 
+    it("tells the guide a stand-in's words and name, on its way and then playing (#849)", async () => {
+      const { pending } = open(10, AB, pool30);
+      await kill(pending);
+      await wait(SLATE_HOLD_MS);
+      const title = `Stand-in ${pending[1].id.slice(-1)}`;
+      act(() => mockKeyHandler?.({ eventType: "guide", eventKeyAction: 0 }));
+      expect(mockGuideProps).toMatchObject({
+        pictureLead: { label: "fillingIn", title },
+      });
+      await act(async () => pending[1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      await wait(MIN_SNOW_MS + 1);
+      expect(mockGuideProps).toMatchObject({
+        pictureLead: { label: "now", title },
+      });
+    });
+
     it("a slate with a show coming up is the UP NEXT banner for it: its slot, no progress and no minutes left, and no Next line", () => {
       open(70, [
         [0, 60, "a", 0],
@@ -10442,6 +10459,7 @@ describe("LiveScreen", () => {
     const open = async (
       verdict: ChooseVerdict = "applied",
       tracksPlaying: PlayingTracks = playingTracks(),
+      over: Partial<LiveScreenProps> = {},
     ) => {
       backs = [];
       jest
@@ -10461,7 +10479,7 @@ describe("LiveScreen", () => {
         choose: jest.fn(() => chosen),
       };
       const source = Object.assign(base.source, { tracks });
-      mount(source);
+      mount(source, over);
       await act(async () => base.pending[0].answer(TARGET));
       act(() => controller().deps.onPlaying());
       await wait(2 * BANNER_MS);
@@ -10736,6 +10754,30 @@ describe("LiveScreen", () => {
         expect(labelNow()).toBe("NOW");
         expect(chosen.keep).toHaveBeenCalledTimes(1);
         expect(chosen.revert).not.toHaveBeenCalled();
+      });
+
+      it("tells the guide what is being switched until the picture, then Now (#849)", async () => {
+        const described = {
+          title: "Show a",
+          seriesName: null,
+          kind: "Movie",
+          seasonNumber: null,
+          episodeNumber: null,
+          productionYear: null,
+          runtimeMs: 60 * MIN,
+        };
+        const { pending } = await open("applied", playingTracks(), {
+          run: { ...RUN, describe: () => described } as unknown as LineupResult,
+        });
+        choose(0, 1);
+        act(() => mockKeyHandler?.({ eventType: "guide", eventKeyAction: 0 }));
+        expect(mockGuideProps).toMatchObject({
+          pictureLead: { label: "switchingAudio", title: "Show a" },
+        });
+        await picture(pending, 1);
+        expect(mockGuideProps).toMatchObject({
+          pictureLead: { label: "now", title: "Show a" },
+        });
       });
 
       it("a track switch is no seek: the strip shows no arc", async () => {
