@@ -9,7 +9,6 @@ import {
   deleteChannel,
   openChannel,
   reshuffleChannel,
-  sourceLabelsOf,
   saveChannel,
   type BuildPlan,
   type ChannelDraft,
@@ -18,7 +17,7 @@ import {
   type Lineup,
 } from "@stationbreak/core";
 import { PRO_ENTITLED } from "../kids/proGate";
-import type { ChannelLibrary } from "./channelSources";
+import { labelsFor, type ChannelLibrary } from "./channelSources";
 
 /** What the edit and name steps say while a change is stored. */
 export const SAVING = "Saving…";
@@ -66,12 +65,7 @@ export function namedDraft(
 ): ChannelDraft {
   if (library === undefined) return draft;
   const { sources, leaveOut } = draft;
-  const names = sourceLabelsOf(
-    library.snapshot,
-    library.collectionNames,
-    new Map(),
-    [...sources, ...leaveOut],
-  );
+  const names = labelsFor(library, [...sources, ...leaveOut]);
   const named = (list: readonly DraftSource[]) =>
     list.map((s) => ({ ...s, label: names.get(s) ?? s.key }));
   return {

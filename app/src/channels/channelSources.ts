@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 // The builder's source picker as data (Fire `SourcePicker.kt`): what each tab lists from the run's library, and
-// ticking. No Libraries tab: a run holds no library names.
+// ticking.
 
 import {
   foldNameAscii,
@@ -9,6 +9,8 @@ import {
   pickerGenres,
   pickerTags,
   searchTitles,
+  sortedByName,
+  sourceLabelsOf,
   type DraftSource,
   type RuleSnapshot,
   type CollectionNames,
@@ -17,11 +19,27 @@ import {
 export interface ChannelLibrary {
   readonly snapshot: RuleSnapshot;
   readonly collectionNames: CollectionNames;
+  /** The server's names for its libraries, by ID: undefined while they are read, null when they can't be. */
+  readonly libraryNames?: ReadonlyMap<string, string> | null;
 }
 
-export type SourceTab = "collection" | "tag" | "genre" | "title";
+/** The words for `sources` by `library`'s names; one it cannot name gets its key. */
+export function labelsFor<S extends Omit<DraftSource, "label">>(
+  library: ChannelLibrary,
+  sources: readonly S[],
+): ReadonlyMap<S, string> {
+  return sourceLabelsOf(
+    library.snapshot,
+    library.collectionNames,
+    library.libraryNames ?? new Map(),
+    sources,
+  );
+}
+
+export type SourceTab = "library" | "collection" | "tag" | "genre" | "title";
 
 export const SOURCE_TABS: readonly (readonly [SourceTab, string])[] = [
+  ["library", "Libraries"],
   ["collection", "Collections"],
   ["tag", "Tags"],
   ["genre", "Genres"],
@@ -51,11 +69,19 @@ export function sourceRows(
     }));
   }
   const entries =
-    tab === "collection"
-      ? pickerCollections(library.collectionNames)
-      : tab === "tag"
-        ? pickerTags(library.snapshot)
-        : pickerGenres(library.snapshot);
+    tab === "library"
+      ? // The libraries the run loaded, which are those chosen (Fire `libraries`).
+        sortedByName(
+          [...library.snapshot.libraries].flatMap((id) => {
+            const label = library.libraryNames?.get(id);
+            return label === undefined ? [] : [{ key: id, label }];
+          }),
+        )
+      : tab === "collection"
+        ? pickerCollections(library.collectionNames)
+        : tab === "tag"
+          ? pickerTags(library.snapshot)
+          : pickerGenres(library.snapshot);
   return entries.map(({ key, label }) => ({
     source: { kind: tab, key, label },
     text: label,
@@ -80,8 +106,8 @@ export function toggled(
     : [...sources, source];
 }
 
-// What a source with only its ID for a label is called. That says nothing of whether the library still has it: a run
-// holds no library names at all.
+// What a source with only its ID for a label is called. That says nothing of whether the library still has it: its
+// names may not have been read.
 const UNNAMED: Partial<Record<DraftSource["kind"], string>> = {
   library: "A whole library",
   collection: "An unnamed collection",

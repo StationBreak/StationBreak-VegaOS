@@ -87,6 +87,10 @@ export const BUILDER_WAIT_MS = 10_000;
 
 export interface ChannelsRouteProps {
   readonly run: LineupResult;
+  /** The server's libraries, for their names; null when they can't be read. Absent with no server. */
+  readonly libraries?: () => Promise<
+    readonly { readonly id: string; readonly name: string }[] | null
+  >;
   readonly store: ChoicesKeeper | null;
   /** True for a server lineup, whose changes must be stored: with no keeper for one, the screen says so. */
   readonly mustStore: boolean;
@@ -137,6 +141,33 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const { page } = useGuideColors();
   const pictureLeft = pictureRect(useWindowDimensions().width, insets).left;
   const { run, onDone, onReplanning, mustStore } = props;
+  // The library the screens name sources by: the run's, with the server's library names once read (as the screen opens).
+  const [libraryNames, setLibraryNames] = useState<
+    ReadonlyMap<string, string> | null | undefined
+  >(undefined);
+  const readLibraries = useRef(props.libraries);
+  useEffect(() => {
+    let open = true;
+    void readLibraries
+      .current?.()
+      .catch(() => null)
+      .then((list) => {
+        if (open)
+          setLibraryNames(
+            list && new Map(list.map((l) => [l.id, l.name] as const)),
+          );
+      });
+    return () => {
+      open = false;
+    };
+  }, []);
+  const library = useMemo(
+    () =>
+      libraryNames === undefined
+        ? run.library
+        : { ...run.library, libraryNames },
+    [run.library, libraryNames],
+  );
   // Changes go to the stored lineup, so the viewer's choices are neither read nor written.
   const stored = run.edit !== undefined;
   const [opened, setOpened] = useState<ViewerChoices | null>(null);
@@ -508,11 +539,11 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
           newId: copy.newId,
           origin: copy.origin,
           from: copy.from,
-          draft: namedDraft(copy.draft, run.library),
+          draft: namedDraft(copy.draft, library),
         });
       });
     },
-    [run, clearFailed, supersedeClose, awaitBuilder],
+    [run, library, clearFailed, supersedeClose, awaitBuilder],
   );
 
   // One stored change of the name step, after every earlier one: `done` once it is in, else why not on the step.
@@ -569,7 +600,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       // Not before every change is in.
       awaitBuilder(edits, () => {
         const target = channelId(id);
-        const draft = draftEdit(lineupNow(run), target, run.library);
+        const draft = draftEdit(lineupNow(run), target, library);
         if (draft === null) {
           setFailed("open");
           return;
@@ -578,7 +609,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         setEditing({ id: target, draft });
       });
     },
-    [run, clearFailed, supersedeClose, awaitBuilder],
+    [run, library, clearFailed, supersedeClose, awaitBuilder],
   );
 
   // A save or a delete of the channel being edited: the list comes back once it is stored.
@@ -724,7 +755,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         {"id" in editing ? (
           <EditChannelScreen
             draft={editing.draft}
-            library={run.library}
+            library={library}
             preview={{ lineup, editing: editing.id }}
             numbers={(tier) => freeNumbers(lineup(), tier, editing.id)}
             message={copyProblem}
@@ -746,7 +777,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
             draft={editing.draft}
             copy={editing.origin !== undefined}
             keptFrom={editing.from}
-            library={run.library}
+            library={library}
             preview={{ lineup, editing: null, origin: editing.origin }}
             numbers={(tier) => freeNumbers(lineup(), tier)}
             message={copyProblem}
@@ -770,7 +801,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         // Read as the sheet opens: a run kept past its day's end holds that day still.
         days={() => currentDays(run.days, run.daysAt, Date.now())}
         describe={run.describe}
-        library={run.library}
+        library={library}
         choices={opened}
         choosing={choosing}
         gettingReady={waiting}

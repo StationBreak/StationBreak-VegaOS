@@ -2,7 +2,6 @@
 
 import {
   playsRowsOf,
-  sourceLabelsOf,
   type ChannelDay,
   type ChannelProperties,
   type ChannelWords,
@@ -14,7 +13,7 @@ import {
 } from "@stationbreak/core";
 import { displayText } from "../data/titles";
 import type { Describe } from "../guide/holdings";
-import type { ChannelLibrary } from "./channelSources";
+import { labelsFor, type ChannelLibrary } from "./channelSources";
 
 // The words of the properties sheet's "What it plays" and "How it runs" (Fire `ChannelPropertiesRows.kt`).
 
@@ -23,8 +22,8 @@ export type PropertyRow = readonly [label: string, value: string];
 
 /**
  * The library's names for the sources of a channel: genres and tags are their own names; a collection, show or film by
- * `library`, else a film or show as far as the day's programmes tell it. A source neither names (a whole library above
- * all, which no run holds a name for) comes back empty: the sheet counts it, and never shows an ID (docs/parity.md).
+ * `library` (a whole library once its names are read), else a film or show as far as the day's programmes tell it. A
+ * source neither names comes back empty: the sheet counts it, and never shows an ID (docs/parity.md).
  */
 export function sheetWords(
   day: ChannelDay | undefined,
@@ -41,14 +40,7 @@ export function sheetWords(
   };
   return {
     sourceLabels: async (sources) => {
-      const named =
-        library &&
-        sourceLabelsOf(
-          library.snapshot,
-          library.collectionNames,
-          new Map(),
-          sources,
-        );
+      const named = library && labelsFor(library, sources);
       return new Map(
         sources.map((s) => {
           // The core gives a source it cannot name its own key back.

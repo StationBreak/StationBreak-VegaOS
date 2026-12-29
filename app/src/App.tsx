@@ -1576,6 +1576,16 @@ const AppScreens = ({
             live.view === "manage" ? (
               <ChannelsRoute
                 run={run}
+                libraries={
+                  run.source === "server"
+                    ? async () => {
+                        const session = holder.current();
+                        if (session === null) return null;
+                        const read = await service.server.libraries(session);
+                        return read.kind === "failure" ? null : read.value;
+                      }
+                    : undefined
+                }
                 about={live.about}
                 playing={live.playing}
                 leaveRef={leaveChannels}

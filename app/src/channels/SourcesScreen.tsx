@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The builder's Sources page (Fire `SourceTabs` and `SourceList`): a tab of the library's collections, tags, genres or
-// a title search, each row ticked while it is chosen, and at the foot of the page its one way on (Fire `Footer`). "Only
+// The builder's Sources page (Fire `SourceTabs` and `SourceList`): a tab of the server's libraries, its collections,
+// tags, genres or a title search, each row ticked while it is chosen, and at the foot of the page its one way on (Fire `Footer`). "Only
 // include", at the head of the list, opens its rows in place (Fire `linesOf`); their "Leave out" turns the ticks from
 // what the channel draws from to what it leaves out. Done and Back return with what is set.
 
@@ -23,11 +23,16 @@ import { NarrowRows } from "./NarrowRows";
 import { TickList } from "./TickList";
 
 const tabOf = (kind: DraftSource["kind"]): SourceTab =>
-  kind === "library"
-    ? "collection"
-    : kind === "show" || kind === "pick"
-      ? "title"
-      : kind;
+  kind === "show" || kind === "pick" ? "title" : kind;
+
+// What a tab with no rows says; null while there is nothing to say yet.
+function emptyLine(tab: SourceTab, library: ChannelLibrary): string | null {
+  if (tab === "title") return null;
+  if (tab === "library" && library.libraryNames === undefined) return null;
+  return tab === "library" && library.libraryNames === null
+    ? "Library names can't be read right now"
+    : "Nothing here yet";
+}
 
 export function SourcesScreen(props: {
   readonly library: ChannelLibrary;
@@ -53,7 +58,7 @@ export function SourcesScreen(props: {
   readonly onNarrowOpen: (open: boolean) => void;
 }): React.JSX.Element {
   const styles = useScaledStyles(stylesFor);
-  const [tab, setTab] = useState<SourceTab>("collection");
+  const [tab, setTab] = useState<SourceTab>("library");
   const [search, setSearch] = useState("");
   const [leaving, setLeaving] = useState(false);
   const { library, narrowOpen } = props;
@@ -62,8 +67,8 @@ export function SourcesScreen(props: {
   const [opened, setOpened] = useState(narrowOpen);
   if (narrowOpen && !opened) setOpened(true);
   const ticked = leaving ? props.leaveOut : props.sources;
-  // What the channel held on arrival and its tab does not list is listed first, so it can be unticked. A source from
-  // a whole library has no tab of its own (it goes with the collections); the shows and films it holds are listed above the title search's results.
+  // What the channel held on arrival and its tab does not list is listed first, so it can be unticked; the shows and
+  // films it holds are listed above the title search's results.
   const [arrived] = useState(() => ({
     sources: props.sources,
     leaveOut: props.leaveOut,
@@ -87,7 +92,7 @@ export function SourcesScreen(props: {
               key={key}
               label={label}
               emphasis={key === tab}
-              preferred={!arrivedOpen && key === "collection"}
+              preferred={!arrivedOpen && key === "library"}
               onPress={() => setTab(key)}
             />
           ))}
@@ -129,7 +134,7 @@ export function SourcesScreen(props: {
                 leaving ? { leaveOut: picked } : { sources: picked },
               )
             }
-            sayEmpty={tab !== "title"}
+            empty={emptyLine(tab, library)}
           />
         </View>
       </View>
