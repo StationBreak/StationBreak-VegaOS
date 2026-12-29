@@ -519,7 +519,8 @@ function assemble(
         { budgetMs: BACKGROUND_BUDGET_MS, pause: backgroundYield, ...pacing },
       );
       const keep = () => {
-        if (args.port?.superseded?.() !== true) {
+        // A reset is stored here too, as in `replanStored`.
+        if (fromNothing === true || args.port?.superseded?.() !== true) {
           args.onReplanned?.(replanned.lineup, replanned.meta);
         }
       };

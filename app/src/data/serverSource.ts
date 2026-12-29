@@ -152,7 +152,7 @@ const heldLibraries = new WeakMap<
   { readonly account: string; readonly ids: ReadonlySet<string> }
 >();
 
-// The newest load that stored its lineup, per keeper and account. A run from an older load still replans, but from the
+// The newest load that stored its lineup, per keeper and account (a run read from the file stores none). A run from an older load still replans, but from the
 // library that load read, so what it plans is not stored over the newer one. Kept here as `heldLibraries` is.
 let loadsStarted = 0;
 const newestStored = new WeakMap<
