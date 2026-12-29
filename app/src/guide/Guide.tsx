@@ -121,6 +121,7 @@ import { useLogo } from "./useLogo";
 import { useItemDetails, type LoadDetails } from "./useItemDetails";
 import {
   buildGuideModel,
+  type HeldAiring,
   DEFAULT_HOURS,
   floorToSlot,
   HOUR_MS,
@@ -176,6 +177,8 @@ export interface GuideProps {
   readonly nextDays?: readonly ChannelDay[];
   /** The time of the now-line; the caller ticks it (the reference ticks each minute). */
   readonly nowMs: number;
+  /** What the picture is playing, shown as that channel's now cell until it ends. Pass a stable object. */
+  readonly held?: HeldAiring | null;
   readonly describe: (itemId: string) => ProgramInfo | null;
   /** The channel the picture is playing: where the guide opens and where Back first returns. */
   readonly currentChannel?: number | null;
@@ -731,6 +734,9 @@ export function Guide(props: GuideProps) {
 
   // The window starts at the half hour now is in, and moves on with it (Fire `tick`).
   const origin = floorToSlot(nowMs);
+  // Null once it has ended, so the model is rebuilt from the schedule then.
+  const held =
+    props.held != null && nowMs < props.held.blockEndMs ? props.held : null;
   const model: GuideModel = useMemo(
     () =>
       buildGuideModel({
@@ -740,10 +746,11 @@ export function Guide(props: GuideProps) {
         startMs: origin,
         hours: props.hours,
         describe,
+        held,
       }),
     // `nowMs` is left out: all the model takes from it is the window's start, and `origin` carries that.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [days, nextDays, origin, props.hours, describe],
+    [days, nextDays, origin, props.hours, describe, held],
   );
   const catalog = props.catalog ?? StarterCatalog;
   // Every channel's identity, read once per lineup: the box shows it the moment focus reaches the channel.
