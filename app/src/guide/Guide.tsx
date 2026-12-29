@@ -60,6 +60,7 @@ import { sheetEdgeLine } from "../layout/fitLayout";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import {
   GUIDE_COLORS,
+  INERT_ALPHA,
   SHEET_SCRIM,
   type GuideColors,
 } from "../layout/guideTheme";
@@ -1701,8 +1702,9 @@ export function Guide(props: GuideProps) {
                       lineHeight: s(60),
                       fontSize: s(26),
                       color: palette.text,
-                      // Fire `INERT_ALPHA`: a row Family Mode switched off is dimmer, focused or not.
-                      opacity: lockedMenu?.includes(item) === true ? 0.55 : 1,
+                      // A row Family Mode switched off is dimmer, focused or not.
+                      opacity:
+                        lockedMenu?.includes(item) === true ? INERT_ALPHA : 1,
                     },
                   ]}
                 >

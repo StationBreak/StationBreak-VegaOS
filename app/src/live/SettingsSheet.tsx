@@ -23,6 +23,7 @@ import { useScreenFit, useSafeInsets } from "../layout/ScreenFitContext";
 import {
   GUIDE_THEME_LABELS,
   nextTheme,
+  INERT_ALPHA,
   type GuideColors,
   type GuideTheme,
 } from "../layout/guideTheme";
@@ -756,8 +757,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       fontSize: s(40),
       ...guideText("500"),
     },
-    // Fire `INERT_ALPHA`: a row Family Mode has switched off is drawn dimmer.
-    inert: { opacity: 0.55 },
+    inert: { opacity: INERT_ALPHA },
     // Fire `panelFocus`: a 3 dp ring and no fill.
     focused: { borderColor: colors.focusFill },
     // The rows take what the title and the foot leave and scroll (Fire: a weighted, scrolling column), so the well and hints are always on screen.

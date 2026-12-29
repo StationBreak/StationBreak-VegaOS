@@ -166,6 +166,9 @@ export class GuideThemeSetting {
   }
 }
 
+/** Fire `INERT_ALPHA`: a row Family Mode has switched off is drawn dimmer. */
+export const INERT_ALPHA = 0.55;
+
 /** The scrim under a sheet over the guide: black at 55% (Fire `SHEET_SCRIM_ALPHA`), which dims either theme. */
 export const SHEET_SCRIM = "rgba(0, 0, 0, 0.55)";
 
