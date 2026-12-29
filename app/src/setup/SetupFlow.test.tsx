@@ -227,6 +227,26 @@ describe("the setup flow", () => {
       back.restore();
     });
 
+    it("a launch check that throws shows Can't connect, not a check that never ends, and Retry asks again", async () => {
+      let asked = 0;
+      const { tree, probe } = flow({
+        initialAddress: "https://media.example",
+        probe: () =>
+          asked++ === 0
+            ? Promise.reject(new Error("synthetic"))
+            : Promise.resolve(FOUND),
+      });
+      await settle();
+      expect(drawn(tree)).toContain("Can’t connect to your server");
+      expect(drawn(tree)).not.toContain("synthetic");
+      expect(preferred(tree)).toEqual(["Retry"]);
+      press(tree, "Retry");
+      await settle();
+      expect(drawn(tree)).toContain("Sign in to Synthetic");
+      expect(probe).toHaveBeenCalledTimes(2);
+      act(() => tree.unmount());
+    });
+
     it("Change server there opens the server step with the address, and drops the refusal line", async () => {
       const back = captureBack();
       const answers = [unreachable, FOUND];
