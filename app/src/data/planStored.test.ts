@@ -10,6 +10,7 @@ import {
 import {
   channelNumber,
   copyLineupChannel,
+  customSource,
   starterSource,
   type ChannelSource,
 } from "@stationbreak/core/src/engine/lineup/lineup";
@@ -17,6 +18,10 @@ import {
   genre,
   rules,
 } from "@stationbreak/core/src/testing/lineupCodecFixtures";
+import {
+  MovedNotice,
+  movedNotice,
+} from "@stationbreak/core/src/engine/lineup/movedNotice";
 import { refreshMeta } from "@stationbreak/core/src/engine/lineup/refreshMeta";
 import { snapshotOf } from "../runEngine";
 import type { ViewerChoices } from "../channels/viewerChoices";
@@ -193,6 +198,30 @@ describe("planning from the stored lineup", () => {
       });
       const reset = await loaded.replanAsync([], NOW);
       expect(bytes(reset)).toBe(bytes(first));
+    });
+
+    it("Reset channels keeps the moved notice of a channel it keeps", () => {
+      const first = planAndBuild(snapshot, names, ARGS);
+      const mine = first.lineup.channels.find(
+        (c) => c.source.kind === "starter" && c.state === "on",
+      )!;
+      const notice = movedNotice(mine.id, 40, 12, MovedNotice.dayOf(NOW));
+      const replaced = {
+        ...first.lineup,
+        channels: first.lineup.channels.map((c) =>
+          c === mine
+            ? copyLineupChannel(c, {
+                source: customSource(rules("Mine", [genre("Drama")])),
+              })
+            : c,
+        ),
+        movedNotices: [notice],
+      };
+      const reset = planAndBuild(snapshot, names, {
+        ...ARGS,
+        replacedOnReset: replaced,
+      });
+      expect(reset.lineup.movedNotices).toEqual([notice]);
     });
   });
 });
