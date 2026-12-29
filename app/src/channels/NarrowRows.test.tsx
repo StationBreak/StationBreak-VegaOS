@@ -8,7 +8,12 @@ import type { DraftFilters } from "@stationbreak/core";
 import { runEngine } from "../runEngine";
 import { SetupButton } from "../setup/SetupFrame";
 import { sourceRows } from "./channelSources";
-import { ratingTurned, yearsTurned } from "./narrowChoices";
+import {
+  onlyTurned,
+  ratingTurned,
+  runtimeTurned,
+  yearsTurned,
+} from "./narrowChoices";
 import { NarrowRows } from "./NarrowRows";
 import { TurnRow } from "./TurnRow";
 
@@ -122,6 +127,37 @@ describe("NarrowRows", () => {
       ),
     );
     expect(genres().props.label).toBe("Genres: Gone (On)");
+  });
+
+  it("turns each value row with OK, and with Left and Right", () => {
+    const onChange = jest.fn();
+    const filters = { ...FILTERS, maxRating: null };
+    act(() => {
+      tree = create(
+        <NarrowRows
+          library={RUN.library}
+          filters={filters}
+          tier={null}
+          onChange={onChange}
+          leaving={false}
+          onLeaving={jest.fn()}
+        />,
+      );
+    });
+    const [, ...rows] = tree!.root.findAllByType(TurnRow);
+    const turned = [
+      yearsTurned,
+      runtimeTurned,
+      onlyTurned,
+      (f: DraftFilters, by?: -1 | 1) => ratingTurned(f, null, by),
+    ];
+    expect(rows).toHaveLength(turned.length);
+    rows.forEach((row, i) => {
+      for (const by of [undefined, -1, 1] as const) {
+        act(() => (by ? row.props.onTurn(by) : row.props.onPress()));
+        expect(onChange).toHaveBeenLastCalledWith(turned[i](filters, by));
+      }
+    });
   });
 
   it("steps a value with Left and Right without going round", () => {
