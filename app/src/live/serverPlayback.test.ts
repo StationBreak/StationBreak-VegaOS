@@ -4110,3 +4110,45 @@ describe("the time marks (debug trace: server and tunnel time apart from the app
     }
   });
 });
+
+describe("ServerPlaybackSource dropNextUp while it is still being asked for", () => {
+  const NEXT = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+  it("stops the late answer's PlaySession, keeps none of it, and the tune asks again", async () => {
+    const { media, stopped, gates } = gatedMedia();
+    const source = new ServerPlaybackSource(media, () => SESSION);
+    source.prepare(NEXT, 55_000, false, true);
+    await settle();
+    source.dropNextUp();
+    gates[0]();
+    await settle();
+    expect(stopped).toEqual(["play-1"]);
+    const described = source.describe(NEXT, 0);
+    await settle();
+    expect(gates).toHaveLength(2);
+    gates[1]();
+    const target = await described;
+    if (target.kind !== "hlsMse") throw new Error("setup");
+    expect(target.report?.playSessionId?.value).toBe("play-2");
+    source.release();
+  });
+
+  it("sends no request when it is dropped while the capabilities are still being read", async () => {
+    const { media, asked } = stubMedia();
+    let ready: () => void = () => undefined;
+    const capabilities = new Promise<typeof FALLBACK_CAPABILITIES>(
+      (resolve) => {
+        ready = () => resolve(FALLBACK_CAPABILITIES);
+      },
+    );
+    const source = new ServerPlaybackSource(media, () => SESSION, {
+      capabilities: () => capabilities,
+    });
+    source.prepare(NEXT, 55_000, false, true);
+    source.dropNextUp();
+    ready();
+    await settle();
+    expect(asked).toEqual([]);
+    source.release();
+  });
+});
