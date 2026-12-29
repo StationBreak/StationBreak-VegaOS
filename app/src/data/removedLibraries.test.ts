@@ -1,4 +1,4 @@
-import { lostRepairedDay } from "@stationbreak/core";
+import { lostRepairedDay, type CanonicalId } from "@stationbreak/core";
 import { runEngine } from "../runEngine";
 import type { LineupResult } from "./lineupSource";
 import {
@@ -114,6 +114,49 @@ describe("a removed library's programmes", () => {
     expect(
       decodeRepairs(kept.write.mock.calls[0]![0], "server", "user"),
     ).not.toBeNull();
+  });
+
+  it("airs a re-added programme under its new id, where the fetch's channel pool holds it", async () => {
+    const [at, later] = run.days
+      .flatMap((d, n) => d.day.blocks.map((b) => [n, b] as const))
+      .find(([, b]) => b.startMs > NOW_MS && b.content.kind === "Program")!;
+    const old = later.content.kind === "Program" ? later.content.itemId : "";
+    const added = "e".repeat(32) as CanonicalId;
+    const rows = (id: string) =>
+      run.library.snapshot.items.map((e) =>
+        e.item.id === old
+          ? {
+              ...e,
+              item: { ...e.item, id: id as CanonicalId },
+              providerIds: new Map([["tmdb", "5"]]),
+            }
+          : e,
+      );
+    const over = (id: string): LineupResult => ({
+      ...run,
+      library: {
+        ...run.library,
+        snapshot: { ...run.library.snapshot, items: rows(id) },
+      },
+    });
+    const fresh = {
+      ...over(added),
+      days: run.days.map((d) => ({
+        ...d,
+        pool: d.pool.map((i) => (i.id === old ? { ...i, id: added } : i)),
+      })),
+    };
+    const shown = await keptOverRefresh(
+      over(old),
+      fresh,
+      { server: "s", user: "u" },
+      keeper(),
+      NOW_MS,
+    );
+    const block = shown.days[at]!.day.blocks.find(
+      (b) => b.startMs === later.startMs,
+    )!;
+    expect(block.content).toEqual({ ...later.content, itemId: added });
   });
 
   it("is read back as written, by its account only", async () => {

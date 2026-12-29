@@ -212,6 +212,32 @@ describe("buildSnapshot", () => {
     );
   });
 
+  it("keeps an item's engine provider ids, and none for an item with none", () => {
+    const built = buildSnapshot({
+      libraries: [
+        {
+          library: LIB,
+          items: [
+            media(1, {
+              providerIds: new Map([
+                ["tmdb", "5"],
+                ["zap2it", "6"],
+              ]),
+            }),
+            media(2),
+          ],
+          series: [],
+        },
+      ],
+      collections: [],
+      collectionsSynced: true,
+    });
+    expect(built.snapshot.items.map((e) => e.providerIds)).toEqual([
+      new Map([["tmdb", "5"]]),
+      undefined,
+    ]);
+  });
+
   it("groups collection members by kind and names the collections", () => {
     const built = buildSnapshot({
       libraries: [],
