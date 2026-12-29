@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import { CEILING_CHOICES, kidRank, kidsChoiceFor } from "../engine/kidHold";
+import { TEEN_MAX_RATING } from "../engine/lineup/channelCeilings";
 import { ratingLevelOf } from "../engine/ratingMap";
 import { ratingRank } from "../rules/rating";
 import { RATING_TIERS } from "../rules/vocabulary";
@@ -9,7 +10,7 @@ import { keepsKidCeilings, type FamilyTier } from "./familyTier";
 // hold so the two cannot disagree.
 
 // The place of the highest ladder name a Teens channel may have (the PG-13 / TV-14 tier).
-const TEENS_LIMIT = ratingRank("TV-14") as number;
+const TEENS_LIMIT = ratingRank(TEEN_MAX_RATING) as number;
 
 /**
  * The rating ceilings a channel can have, lowest first: one name per tier of the ladder for a grown-up channel (`null`),
