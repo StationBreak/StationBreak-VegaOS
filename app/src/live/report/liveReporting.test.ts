@@ -27,7 +27,7 @@ describe("LiveReporting", () => {
   it("reports a block that plays after the dwell, then Progress, then Stopped on leave", async () => {
     const rig = new Rig();
     const live = new LiveReporting(rig.reporter);
-    live.start();
+    live.newSitting();
     live.tuned(7, 0, ITEM, 120_000);
     live.described(facts());
     live.playing();
@@ -50,7 +50,7 @@ describe("LiveReporting", () => {
   it("reports nothing for a stream without facts (synthetic) or a block that never plays", async () => {
     const rig = new Rig();
     const live = new LiveReporting(rig.reporter);
-    live.start();
+    live.newSitting();
     live.tuned(7, 0, ITEM, 0);
     live.described(undefined);
     live.playing();
@@ -66,7 +66,7 @@ describe("LiveReporting", () => {
   it("gives the open block's watched time to keep, and none for another block", async () => {
     const rig = new Rig();
     const live = new LiveReporting(rig.reporter);
-    live.start();
+    live.newSitting();
     live.tuned(7, 0, ITEM, 0);
     live.described(facts());
     live.playing(0);
@@ -81,7 +81,7 @@ describe("LiveReporting", () => {
   it("a flip before the dwell reports nothing", async () => {
     const rig = new Rig();
     const live = new LiveReporting(rig.reporter);
-    live.start();
+    live.newSitting();
     live.tuned(7, 0, ITEM, 0);
     live.described(facts());
     live.playing();
@@ -97,7 +97,7 @@ describe("LiveReporting", () => {
   it("a failed play and its retry stay one visit", async () => {
     const rig = new Rig();
     const live = new LiveReporting(rig.reporter);
-    live.start();
+    live.newSitting();
     live.tuned(7, 0, ITEM, 0);
     live.described(facts());
     live.playing();
@@ -112,7 +112,7 @@ describe("LiveReporting", () => {
   it("marks an item played once 90% of it is watched", async () => {
     const rig = new Rig();
     const live = new LiveReporting(rig.reporter);
-    live.start();
+    live.newSitting();
     live.tuned(7, 0, ITEM, 0);
     live.described(facts(10 * 60_000));
     live.playing();
@@ -123,7 +123,7 @@ describe("LiveReporting", () => {
   it("close leaves the visit and sends its Stopped", async () => {
     const rig = new Rig();
     const live = new LiveReporting(rig.reporter);
-    live.start();
+    live.newSitting();
     live.tuned(7, 0, ITEM, 0);
     live.described(facts());
     live.playing();
@@ -136,7 +136,7 @@ describe("LiveReporting", () => {
   it("closeAndJoin sends the Stopped before it resolves, so a sign-out after it sends nothing more", async () => {
     const rig = new Rig();
     const live = new LiveReporting(rig.reporter);
-    live.start();
+    live.newSitting();
     live.tuned(7, 0, ITEM, 0);
     live.described(facts());
     live.playing();
@@ -157,14 +157,14 @@ describe("LiveReporting", () => {
   it("an item id that is not one is not reported, and a null reporter does nothing", async () => {
     const rig = new Rig();
     const live = new LiveReporting(rig.reporter);
-    live.start();
+    live.newSitting();
     live.tuned(7, 0, "../not-an-id", 0);
     live.described(facts());
     live.playing();
     await rig.at(100_000);
     expect(rig.kinds()).toEqual([]);
     const none = new LiveReporting(null);
-    none.start();
+    none.newSitting();
     none.tuned(7, 0, ITEM, 0);
     none.described(facts());
     none.playing();
@@ -177,7 +177,7 @@ describe("LiveReporting", () => {
     function started(runtime: number | null = 45 * 60_000) {
       const rig = new Rig();
       const live = new LiveReporting(rig.reporter);
-      live.start();
+      live.newSitting();
       live.tuned(7, 0, ITEM, 0);
       live.described(facts(runtime));
       live.playing();
@@ -286,7 +286,7 @@ describe("LiveReporting", () => {
     it("a seek made before the first picture moves where the block counts from, so the ledger is in the player's coordinates", async () => {
       const rig = new Rig();
       const live = new LiveReporting(rig.reporter);
-      live.start();
+      live.newSitting();
       live.tuned(7, 0, ITEM, 0);
       live.described(facts());
       await rig.at(5_000);
@@ -312,7 +312,7 @@ describe("LiveReporting", () => {
       ) {
         const rig = new Rig();
         const live = new LiveReporting(rig.reporter);
-        live.start();
+        live.newSitting();
         live.tuned(7, 0, ITEM, offsetMs);
         live.described(facts());
         await rig.at(late);
@@ -333,7 +333,7 @@ describe("LiveReporting", () => {
       it("after a seek made before the first picture the span starts at the landing, not ahead of it by the latency", async () => {
         const rig = new Rig();
         const live = new LiveReporting(rig.reporter);
-        live.start();
+        live.newSitting();
         live.tuned(7, 0, ITEM, 0);
         live.described(facts());
         await rig.at(5_000);
@@ -405,7 +405,7 @@ describe("LiveReporting", () => {
     it("pause, seek and resume with no open visit do nothing", async () => {
       const rig = new Rig();
       const live = new LiveReporting(rig.reporter);
-      live.start();
+      live.newSitting();
       live.paused(null);
       live.seeking(null, 0);
       live.seeked(0);

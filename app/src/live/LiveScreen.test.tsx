@@ -59,6 +59,7 @@ import { kidsLockStateOf } from "@stationbreak/core/src/kids/lock/pinKidsLock";
 import { LiveTransport } from "./transport/liveTransport";
 import { LiveReporting } from "./report/liveReporting";
 import { Visiting } from "./report/visiting";
+import { Rig } from "./report/reporterRig";
 import type { ChooseOutcome, TrackChooser } from "./liveTrackChoice";
 import type { ChooseVerdict } from "./playbackSource";
 import {
@@ -8531,6 +8532,45 @@ describe("LiveScreen", () => {
       expect(controller().stop.mock.calls.length).toBe(stopsBefore);
       expect(source.release).not.toHaveBeenCalled();
     });
+  });
+
+  it("a channel flipped to after the first 30 s waits its own 30 s before the server hears of it, as Fire's new sitting", async () => {
+    const ITEM = "aaaaaaaabbbbbbbbccccccccdddddddd";
+    const OTHER = "11111111222222223333333344444444";
+    const days = [
+      dayOf(1, [[0, 24 * 60, ITEM, 0]]),
+      dayOf(2, [[0, 24 * 60, OTHER, 0]]),
+    ];
+    const rig = new Rig();
+    const { source, pending } = fakePlayback();
+    const reported = {
+      ...TARGET,
+      report: {
+        sourceId: mediaSourceId("src"),
+        playSessionId: null,
+        playMethod: "Transcode",
+        runtime: null,
+      },
+    } as unknown as PlaybackTarget;
+    mount(source, {
+      reporter: rig.reporter,
+      run: { ...RUN, days, daysAt: () => days } as unknown as LineupResult,
+    });
+    await act(async () => pending[0].answer(reported));
+    act(() => controller().deps.onPlaying());
+    await act(async () => jest.advanceTimersByTimeAsync(31_000));
+    for (const eventKeyAction of [0, 1]) {
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction }));
+    }
+    act(() => jest.advanceTimersByTime(SETTLE_MS));
+    await act(async () => pending[1].answer(reported));
+    act(() => controller().deps.onPlaying());
+    const started = () =>
+      rig.calls.filter((c) => c.kind === "start").map((c) => c.item);
+    await act(async () => jest.advanceTimersByTimeAsync(20_000));
+    expect(started()).toEqual([ITEM]);
+    await act(async () => jest.advanceTimersByTimeAsync(11_000));
+    expect(started()).toEqual([ITEM, OTHER]);
   });
 
   describe("pause and seek reach the reporter (#87)", () => {
