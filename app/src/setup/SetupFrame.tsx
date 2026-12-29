@@ -198,6 +198,8 @@ export const SetupButton = (props: {
   readonly spoken?: string;
   /** The choice that carries the weight: an outline at rest (Fire `emphasis`). */
   readonly emphasis?: boolean;
+  /** Told to a screen reader as selected: the open one of a set of tabs. */
+  readonly selected?: boolean;
   readonly preferred?: boolean;
   readonly disabled?: boolean;
   readonly testID?: string;
@@ -216,6 +218,7 @@ export const SetupButton = (props: {
       role="button"
       aria-label={props.spoken ?? props.label}
       accessibilityHint={props.hint}
+      aria-selected={props.selected}
       aria-disabled={props.disabled === true}
       testID={props.testID}
       onPress={() => {

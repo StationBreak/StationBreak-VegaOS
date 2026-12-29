@@ -92,6 +92,7 @@ export function SourcesScreen(props: {
               key={key}
               label={label}
               emphasis={key === tab}
+              selected={key === tab}
               preferred={!arrivedOpen && key === "library"}
               onPress={() => setTab(key)}
             />
