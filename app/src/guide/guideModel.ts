@@ -72,6 +72,14 @@ export interface GuideModel {
   readonly endMs: number;
 }
 
+/** The programme the picture is playing on a channel, with its block's true start and end (Fire `PlayingAiring`). */
+export interface HeldAiring {
+  readonly channelId: string;
+  readonly itemId: string;
+  readonly blockStartMs: number;
+  readonly blockEndMs: number;
+}
+
 export interface GuideInput {
   /** Each channel's day containing the window start (from `channelDays`). */
   readonly days: readonly ChannelDay[];
@@ -84,6 +92,8 @@ export interface GuideInput {
   readonly hours?: number;
   /** The programme info of a library item, or null when the item has left the library. */
   readonly describe: (itemId: string) => ProgramInfo | null;
+  /** Shown as its channel's now cell until it ends: after an edit the picture plays on while the day is laid out anew. */
+  readonly held?: HeldAiring | null;
 }
 
 const msOf = (value: bigint): number => Number(value);
@@ -113,16 +123,65 @@ function continues(last: ScheduleBlock, next: ScheduleBlock): boolean {
   );
 }
 
-function mergedBlocks(days: readonly ChannelDay[]): readonly ScheduleBlock[] {
+// `block` from `atMs` on: a programme cut short at its start joins its media where that has reached.
+function startingAt(block: ScheduleBlock, atMs: bigint): ScheduleBlock {
+  if (block.startMs >= atMs) return block;
+  const content = block.content;
+  return {
+    startMs: atMs,
+    endMs: block.endMs,
+    content:
+      content.kind === "Program"
+        ? {
+            ...content,
+            mediaStartOffsetMs:
+              content.mediaStartOffsetMs + (atMs - block.startMs),
+          }
+        : content,
+  };
+}
+
+// The blocks with the held programme over its own time, those around it trimmed (Fire `PlayingAiring.over`). A row that
+// already holds that very block is left as it is, so a programme carried across the day boundary stays one cell.
+function holding(
+  blocks: readonly ScheduleBlock[],
+  held: HeldAiring,
+): readonly ScheduleBlock[] {
+  const start = BigInt(held.blockStartMs);
+  const end = BigInt(held.blockEndMs);
+  const same = (b: ScheduleBlock): boolean =>
+    b.startMs === start &&
+    b.endMs === end &&
+    b.content.kind === "Program" &&
+    b.content.itemId === held.itemId;
+  if (blocks.some(same)) return blocks;
+  return [
+    ...blocks
+      .filter((b) => b.startMs < start)
+      .map((b) => (b.endMs > start ? { ...b, endMs: start } : b)),
+    {
+      startMs: start,
+      endMs: end,
+      content: {
+        kind: "Program",
+        itemId: held.itemId as never,
+        mediaStartOffsetMs: 0n,
+      },
+    },
+    ...blocks.filter((b) => b.endMs > end).map((b) => startingAt(b, end)),
+  ];
+}
+
+function mergedBlocks(
+  blocks: readonly ScheduleBlock[],
+): readonly ScheduleBlock[] {
   const merged: ScheduleBlock[] = [];
-  for (const day of days) {
-    for (const block of day.day.blocks) {
-      const last = merged[merged.length - 1];
-      if (last !== undefined && continues(last, block)) {
-        merged[merged.length - 1] = { ...last, endMs: block.endMs };
-      } else {
-        merged.push(block);
-      }
+  for (const block of blocks) {
+    const last = merged[merged.length - 1];
+    if (last !== undefined && continues(last, block)) {
+      merged[merged.length - 1] = { ...last, endMs: block.endMs };
+    } else {
+      merged.push(block);
     }
   }
   return merged;
@@ -217,10 +276,18 @@ export function buildGuideModel(input: GuideInput): GuideModel {
     if (number === null || day.hidden !== null) {
       continue;
     }
-    const blocks = mergedBlocks([
-      day,
-      ...(later.get(day.channel.id.value) ?? []),
-    ]);
+    const own = [day, ...(later.get(day.channel.id.value) ?? [])].flatMap(
+      (d) => d.day.blocks,
+    );
+    const held = input.held ?? null;
+    // Once the held programme has ended the schedule says what is on, as for every other channel.
+    const blocks = mergedBlocks(
+      held !== null &&
+        held.channelId === day.channel.id.value &&
+        input.nowMs < held.blockEndMs
+        ? holding(own, held)
+        : own,
+    );
     const cells = blocks
       .filter((b) => msOf(b.endMs) > startMs && msOf(b.startMs) < endMs)
       .map((b) => cellOf(b, startMs, endMs, input.describe));

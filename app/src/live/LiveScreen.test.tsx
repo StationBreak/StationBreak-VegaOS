@@ -170,6 +170,7 @@ let mockGuideProps: {
   dayEndMs?: number;
   onNeedNextDay?: () => void;
   firstVisitNote?: boolean;
+  held?: unknown;
 } | null = null;
 // Whether the stood-in guide is mounted now (it renders nothing; its props are kept above).
 let mockGuideMounted = false;
@@ -1633,6 +1634,19 @@ describe("LiveScreen", () => {
         (days ?? []).map(
           (d) => (d as { channel: { id: { value: string } } }).channel.id.value,
         );
+
+      it("the guide is handed the programme on screen once its picture is up", async () => {
+        await open(null, KRUN);
+        openGuideNow();
+        expect(mockGuideProps?.held ?? null).toBeNull();
+        act(() => controllerPlays());
+        expect(mockGuideProps?.held).toMatchObject({
+          channelId: "custom:k41",
+          itemId: expect.any(String),
+          blockStartMs: expect.any(Number),
+          blockEndMs: expect.any(Number),
+        });
+      });
 
       it("the guide's channels are the ones the lock lets through, today and the day after", async () => {
         // The day after is built fresh from the whole lineup, so the lock must filter it too.

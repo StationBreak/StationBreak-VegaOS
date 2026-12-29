@@ -4165,6 +4165,7 @@ export function LiveScreen(props: LiveScreenProps) {
             onNeedNextDay={onNeedNextDay}
             nowMs={nowMs}
             describe={describe}
+            held={status.kind === "playing" ? onAirNow.current : null}
             currentChannel={channel}
             onTune={onGuideTune}
             onClose={onGuideClose}
