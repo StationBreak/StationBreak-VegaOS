@@ -30,7 +30,7 @@ interface Block {
 
 /**
  * The live screen's side of playback reporting (the reference's Sitting.holdReporting, simplified to this port's live
- * screen): one sitting per live screen, one visit per block played from the server. A block's visit opens when its
+ * screen): a new sitting per viewer's tune, one visit per block played from the server. A block's visit opens when its
  * picture first plays, goes on across a failed play and its retry (Visiting), and is left when the screen moves to
  * another block, a slate or off air, or goes. Slates, off-air and the synthetic stream report nothing: they never call
  * `described` with facts. Every method only queues work on the reporter; none waits on the network.
@@ -43,13 +43,19 @@ export class LiveReporting {
   constructor(
     private readonly reporter: PlaybackReporter | null,
     private readonly now: () => number = () => Date.now(),
-    private readonly sittingId = 1,
+    private sittingId = 0,
   ) {
     this.visiting = new Visiting(reporter);
   }
 
-  /** The live screen opened: a new sitting (the 30 s dwell starts from here). */
-  start(): void {
+  /**
+   * A viewer's tune (the opening one, a flip, a guide pick, a number, a return): the block before it is left and a new
+   * sitting starts, so the channel landed on waits its own 30 s before the server hears of it (Fire `newSitting`). A
+   * block following on, a retry or a seek stays in its sitting.
+   */
+  newSitting(): void {
+    this.leave();
+    this.sittingId += 1;
     this.reporter?.sittingStarted(this.sittingId);
   }
 

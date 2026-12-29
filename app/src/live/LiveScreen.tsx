@@ -790,7 +790,7 @@ export function LiveScreen(props: LiveScreenProps) {
     };
   }, []);
 
-  // One sitting per live screen; the reporter outlives every tune and is closed when the screen goes.
+  // The reporter outlives every tune and is closed when the screen goes.
   const reporting = useRef<LiveReporting | null>(null);
   if (reporting.current === null) {
     reporting.current = new LiveReporting(props.reporter ?? null);
@@ -1769,7 +1769,10 @@ export function LiveScreen(props: LiveScreenProps) {
         airing.current?.channel === number &&
         airing.current.blockStartMs === air.blockStartMs;
       // A viewer's tune (the caller read the clock itself) starts a new sitting: no drift. A tune of the block that is playing keeps it.
-      if (!quiet && !same) driftRef.current = 0;
+      if (!quiet && !same) {
+        driftRef.current = 0;
+        reporting.current?.newSitting();
+      }
       const nowTune = vnow();
       tuneAskAt.current = nowTune;
       tuneKk.current = pendingKk.current;
@@ -2318,11 +2321,6 @@ export function LiveScreen(props: LiveScreenProps) {
   // screen that opens while the app is already in the background enters the gate first and tunes nothing.
   // The gate is made during render, so it is there by the time effects run.
   useEffect(() => watchBackground(gate.current!, appState), [appState]);
-
-  // The reporting sitting starts once, when the screen opens.
-  useEffect(() => {
-    reporting.current?.start();
-  }, []);
 
   // Tunes the channel the screen opens on: the wanted one when it is on the air, else the first.
   const openChannel = useCallback(() => {
