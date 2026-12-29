@@ -91,18 +91,18 @@ describe("the clock strip", () => {
 
   it("labels each half hour 6 dp right of its tick, with the weekday only where the day changes", () => {
     const tree = mount();
-    const third = gridWidth(tree) / 3;
+    const quarter = gridWidth(tree) / 4;
     [FIRST!, SECOND!, `Tue ${THIRD}`].forEach((label, i) => {
       expect(styleOf(textNamed(tree, label))).toMatchObject({
-        left: expect.closeTo(i * third + 12),
+        left: expect.closeTo(i * quarter + 12),
         fontSize: 22,
         color: C.textSecondary,
       });
     });
     expect(host(tree, "guide-tick").map(styleOf)).toEqual(
-      [0, 1, 2].map((i) =>
+      [0, 1, 2, 3].map((i) =>
         expect.objectContaining({
-          left: expect.closeTo(i * third),
+          left: expect.closeTo(i * quarter),
           width: 2,
           height: 12,
           bottom: 2,
@@ -147,16 +147,16 @@ describe("the now line", () => {
     });
   });
 
-  it("stands 10 of the 90 minutes into the grid, past the channel column, centred on the time", () => {
+  it("stands 10 of the 120 minutes into the grid, past the channel column, centred on the time", () => {
     const tree = mount();
-    expect(nowLeft(tree)).toBeCloseTo(188 + (gridWidth(tree) * 10) / 90 - 6);
+    expect(nowLeft(tree)).toBeCloseTo(188 + (gridWidth(tree) * 10) / 120 - 6);
   });
 
   it("stands at the time of now and moves with it", () => {
     const tree = mount();
     const before = nowLeft(tree);
     act(() => tree.update(guide(NOW + 15 * MIN)));
-    expect(nowLeft(tree) - before).toBeCloseTo(gridWidth(tree) / 6);
+    expect(nowLeft(tree) - before).toBeCloseTo(gridWidth(tree) / 8);
   });
 
   it("starts the window at the next half hour once now reaches it (Fire `tick`)", () => {

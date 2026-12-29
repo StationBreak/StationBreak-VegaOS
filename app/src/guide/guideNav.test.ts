@@ -10,6 +10,7 @@ import {
   menuHint,
   selectHint,
   selectOutcome,
+  viewportStartFor,
   type GuideKey,
   type GuideNavContext,
   type GuideNavState,
@@ -646,6 +647,134 @@ describe("narrow station breaks (reference GuideBreakFocusTest)", () => {
     ).state;
     expect(again.focus?.row).toBe(2);
     expect(breaks.rows[2].cells[again.focus!.cellIndex].itemId).toBe("f");
+  });
+});
+
+describe("the visible range follows the focus (reference GuideFocusTest)", () => {
+  const focused = (row: number, cellIndex: number, anchorMin: number) => ({
+    row,
+    cellIndex,
+    anchorMs: T0 + anchorMin * MIN,
+  });
+  const rangeAt = (
+    m: typeof model,
+    focus: ReturnType<typeof focused>,
+    startMin: number,
+  ) =>
+    (viewportStartFor(
+      m,
+      focus,
+      T0 + startMin * MIN,
+      "down",
+      DEFAULT_VIEWPORT_SPAN_MS,
+    ) -
+      m.startMs) /
+    MIN;
+
+  it("shows the anchor's time when the cell reached holds it", () => {
+    const long = buildGuideModel(
+      inputOf([
+        dayOf(1, [
+          [0, 40, "a"],
+          [40, 440, "b"],
+        ]),
+        dayOf(2, [
+          [0, 290, "c"],
+          [290, 440, "d"],
+        ]),
+      ]),
+    );
+    // d holds the anchor at 340: it is revealed in whole half hours, not d's start.
+    expect(rangeAt(long, focused(1, 1, 340), 0)).toBe(240);
+  });
+
+  it("goes back to a cell that ends before the range, not to the anchor", () => {
+    const short = buildGuideModel(
+      inputOf([dayOf(1, [[0, 440, "a"]]), dayOf(2, [[0, 40, "b"]])]),
+    );
+    // The fewest half hours back that show b's last moment.
+    expect(rangeAt(short, focused(1, 0, 340), 270)).toBe(30);
+  });
+
+  it("keeps the focused cell in the range after any move", () => {
+    const shapes = buildGuideModel(
+      inputOf([
+        dayOf(1, [
+          [-30, 40, "a"],
+          [40, 50, "b"],
+          [50, 340, "c"],
+        ]),
+        dayOf(2, [
+          [0, 15, "d"],
+          [15, 90, "e"],
+        ]),
+        dayOf(3, [[0, 300, "f"]]),
+        dayOf(4, [
+          [0, 30, null],
+          [30, 35, "g"],
+          [35, 340, "h"],
+        ]),
+      ]),
+    );
+    const outside: string[] = [];
+    let moves = 0;
+    shapes.rows.forEach((r, row) =>
+      r.cells.forEach((_, cellIndex) => {
+        for (let anchor = 0; anchor <= 330; anchor += 15) {
+          for (let start = 0; start <= 300; start += 30) {
+            for (const key of ["up", "down", "left", "right"] as const) {
+              const from: GuideNavState = {
+                ...initialState(shapes, ctx({ nowMs: T0 })),
+                focus: focused(row, cellIndex, anchor),
+                viewportStartMs: T0 + start * MIN,
+              };
+              const to = reduce(shapes, from, key, ctx({ nowMs: T0 })).state;
+              // A press that goes nowhere leaves the range as it was.
+              if (to.focus?.row === row && to.focus.cellIndex === cellIndex) {
+                continue;
+              }
+              moves++;
+              const cell =
+                shapes.rows[to.focus!.row].cells[to.focus!.cellIndex];
+              const begins = to.viewportStartMs;
+              if (
+                cell.endMs <= begins ||
+                cell.startMs >= begins + DEFAULT_VIEWPORT_SPAN_MS ||
+                begins < shapes.startMs
+              ) {
+                outside.push(`${row}/${cellIndex} ${key} ${anchor} ${start}`);
+              }
+            }
+          }
+        }
+      }),
+    );
+    expect(moves).toBeGreaterThan(1000);
+    expect(outside).toEqual([]);
+  });
+
+  it("lands before a narrow break that ends the row", () => {
+    const ending = buildGuideModel(
+      inputOf([
+        dayOf(1, [[0, 360, "a"]]),
+        dayOf(2, [
+          [0, 62, "b"],
+          [62, 63, BREAK_SPEC],
+        ]),
+      ]),
+    );
+    const from: GuideNavState = {
+      ...initialState(ending, ctx({ nowMs: T0 })),
+      focus: focused(0, 0, 62.5),
+    };
+    const down = reduce(
+      ending,
+      from,
+      "down",
+      ctx({ nowMs: T0, narrowBreakBelowMs: 5 * MIN }),
+    ).state;
+    expect(down.focus?.row).toBe(1);
+    expect(ending.rows[1].cells[down.focus!.cellIndex].itemId).toBe("b");
   });
 });
 
