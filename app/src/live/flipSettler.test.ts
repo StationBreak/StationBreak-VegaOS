@@ -64,4 +64,34 @@ describe("flip settling", () => {
     jest.advanceTimersByTime(1);
     expect(tuned.mock.calls).toEqual([[2]]);
   });
+
+  it("tunes a tap at its press plus the settle, not at its release", () => {
+    const { settler, tuned } = settlerWith();
+    settler.press([], 1, "up", 0);
+    jest.advanceTimersByTime(100);
+    settler.release(100);
+    jest.advanceTimersByTime(DELAY - 101);
+    expect(tuned).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(tuned.mock.calls).toEqual([[2]]);
+  });
+
+  it("does not tune again on a release after the fallback has tuned", () => {
+    const { settler, tuned } = settlerWith();
+    settler.press([], 1, "up", 0);
+    jest.advanceTimersByTime(2 * DELAY);
+    settler.release(2 * DELAY);
+    jest.runAllTimers();
+    expect(tuned.mock.calls).toEqual([[2]]);
+  });
+
+  it("tunes nothing after a cancel while the key is held", () => {
+    const { settler, tuned } = settlerWith();
+    settler.press([], 1, "up", 0);
+    settler.cancel();
+    settler.release(DELAY);
+    jest.runAllTimers();
+    expect(tuned).not.toHaveBeenCalled();
+    expect(settler.choosing).toBe(false);
+  });
 });
