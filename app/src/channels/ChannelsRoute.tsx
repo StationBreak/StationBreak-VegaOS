@@ -97,7 +97,11 @@ export interface ChannelsRouteProps {
    */
   readonly onDone: (run: LineupResult, watch: number | null) => void;
   /** A replan has started (at a reset, or on close): the lineup under the screen takes it when it lands. */
-  readonly onReplanning?: (replanning: Promise<LineupResult>) => void;
+  readonly onReplanning?: (
+    replanning: Promise<LineupResult>,
+    /** The channels the viewer switched on over this run, for the notice that they are on the air. */
+    switchedOn: ReadonlySet<string>,
+  ) => void;
   /** The channel whose properties sheet to open on, from the guide; the screen closes when the sheet does. */
   readonly about?: string;
   /** The number of the channel the live screen is on: the list opens on its row (Fire). */
@@ -105,6 +109,14 @@ export interface ChannelsRouteProps {
   /** Holds, while this screen is up, the way to close it from outside: the app going to the background. */
   readonly leaveRef?: React.MutableRefObject<(() => void) | null>;
 }
+
+// Per run, so a screen opened again before the replan lands still tells of them.
+const switchedOnOver = new WeakMap<LineupResult, Set<string>>();
+const switchedOnOf = (run: LineupResult): Set<string> => {
+  const held = switchedOnOver.get(run) ?? new Set<string>();
+  switchedOnOver.set(run, held);
+  return held;
+};
 
 const NO_CHOICES: ViewerChoices = [];
 
@@ -299,6 +311,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       latest.current = choices;
       changed.current = true;
       clearFailed();
+      if (change.kind === "switchOn") switchedOnOf(run).add(change.id.value);
       const save = run.edit;
       if (save === undefined) {
         savedChange.current = true;
@@ -368,7 +381,9 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     const from = copiedFrom.current;
     copiedFrom.current = "reset";
     setChoosing(true);
-    onReplanning?.(done);
+    // A reset is no switch-on of the viewer's own.
+    switchedOnOf(run).clear();
+    onReplanning?.(done, switchedOnOf(run));
     done.then(
       () => {
         if (resetting.current !== done) return;
@@ -437,7 +452,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       return;
     }
     const next = planAgain(false);
-    onReplanning?.(next);
+    onReplanning?.(next, switchedOnOf(run));
     if (id === null) {
       onDone(run, null);
       return;

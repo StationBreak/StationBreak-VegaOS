@@ -38,8 +38,13 @@ jest.mock("./EditChannelScreen", () => ({
   },
 }));
 jest.mock("./ChannelsScreen", () => ({
-  ChannelsScreen: (props: typeof mockScreen) => {
-    mockScreen = props;
+  ChannelsScreen: (props: NonNullable<typeof mockScreen>) => {
+    mockScreen = {
+      ...props,
+      // A test that only needs a save gives no edit: the screen always does.
+      onSave: (choices, edit = { kind: "switchOff" }) =>
+        props.onSave(choices, edit),
+    };
     return null;
   },
 }));
@@ -724,6 +729,33 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     expect(mockReplanned).toHaveBeenCalledTimes(1);
     expect(onDone).toHaveBeenCalledTimes(1);
     spies.forEach((spy) => spy.mockRestore());
+  });
+
+  it("tells the replan which channels were switched on", async () => {
+    await openStored(jest.fn(() => Promise.resolve({ kind: "saved" })));
+    const onReplanning = jest.fn();
+    act(() => tree?.unmount());
+    open(
+      {
+        read: () => Promise.resolve(ON),
+        write: () => Promise.resolve(true),
+        forget: () => Promise.resolve(true),
+      },
+      {
+        run: {
+          ...RUN,
+          edit: () => Promise.resolve({ kind: "saved" }),
+        } as unknown as LineupResult,
+        onReplanning,
+      },
+    );
+    await settle();
+    await act(async () => {
+      screen()?.onSave(ON, { kind: "switchOn", id: change.id });
+      screen()?.onClose();
+    });
+    await settle();
+    expect([...onReplanning.mock.calls[0][1]]).toEqual([change.id.value]);
   });
 
   it("says a change that was not saved", async () => {

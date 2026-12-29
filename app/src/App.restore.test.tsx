@@ -21,6 +21,7 @@ import { GUIDE_COLORS } from "./layout/guideTheme";
 import { FIT_CASES, flatStyle, marginsAt, TEST_WINDOW } from "./layout/testing";
 import { SessionHolder } from "./session/sessionHolder";
 import { LOAD_WATCHDOG_MS, REFRESH_DELAY_MS } from "./App";
+import * as readyLineModule from "./channels/readyLine";
 import * as removedLibraries from "./data/removedLibraries";
 import { STAY_CHECK_MS, STAY_CURRENT_MS } from "./data/stayCurrent";
 import { deviceRepairs } from "./lineup/deviceLineups";
@@ -386,7 +387,10 @@ jest.mock("./live", () => ({
 const mockChannels: {
   props: {
     run?: unknown;
-    onReplanning?: (replanning: Promise<unknown>) => void;
+    onReplanning?: (
+      replanning: Promise<unknown>,
+      switchedOn?: ReadonlySet<string>,
+    ) => void;
     onDone?: (next: unknown, watch: number | null) => void;
     leaveRef?: { current: (() => void) | null };
     about?: string;
@@ -394,7 +398,12 @@ const mockChannels: {
 } = { props: null };
 jest.mock("./channels/ChannelsRoute", () => ({
   ChannelsRoute: (props: NonNullable<typeof mockChannels.props>) => {
-    mockChannels.props = props;
+    mockChannels.props = {
+      ...props,
+      // Most tests switch nothing on.
+      onReplanning: (replanning, switchedOn = new Set()) =>
+        props.onReplanning?.(replanning, switchedOn),
+    };
     return null;
   },
 }));
@@ -2036,6 +2045,25 @@ describe("App launch", () => {
         mockChannels.props!.leaveRef!.current = leave;
         act(() => mockLive.props?.onCloseSlot?.());
         expect(leave).toHaveBeenCalledTimes(1);
+        act(() => tree.unmount());
+      });
+
+      it("says over live TV that a channel switched on is on the air", async () => {
+        const tree = await live();
+        await act(async () => {
+          mockLive.props?.onChannels?.();
+        });
+        const said = jest
+          .spyOn(readyLineModule, "readyLine")
+          .mockReturnValue("352 Neon Rain is on the air");
+        await act(async () => {
+          mockChannels.props?.onReplanning?.(
+            Promise.resolve(mockLive.props?.run),
+            new Set(["a"]),
+          );
+        });
+        expect(texts(tree)).toContain("352 Neon Rain is on the air");
+        said.mockRestore();
         act(() => tree.unmount());
       });
 

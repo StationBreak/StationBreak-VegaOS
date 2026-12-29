@@ -80,6 +80,7 @@ import {
 } from "./live/lastChannel";
 import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
+import { readyLine } from "./channels/readyLine";
 import { collectionsStartOf } from "./libraries/collectionsSetup";
 import type { PickerState } from "./libraries/libraryPicker";
 import { readForPlan } from "./channels/choicesWriter";
@@ -1543,7 +1544,15 @@ const AppScreens = ({
                 // A replan runs behind the live screen, which keeps playing: when it lands the lineup is swapped in (no re-key), unless the
                 // viewer has moved on from the lineup it was made from (Channels, still or again open, gets it too). The fetch behind the
                 // launch is not the viewer moving on: an edit with nothing newer is shown over the lineup that fetch swapped in.
-                onReplanning={(replanning) => {
+                onReplanning={(replanning, switchedOn) => {
+                  replanning.then(
+                    (fresh) => {
+                      const line = readyLine(fresh, switchedOn);
+                      if (line !== null) setLiveNotice(line);
+                    },
+                    // The handling below tells of a replan that failed.
+                    () => undefined,
+                  );
                   // It also overtakes an update still out, which planned without the change.
                   newestBuild.current++;
                   const mine = ++newestReplan.current;
@@ -1684,7 +1693,9 @@ const AppScreens = ({
             ]}
             pointerEvents="none"
           >
-            <Text style={styles.text}>{liveNotice}</Text>
+            <Text style={styles.text} aria-live="polite">
+              {liveNotice}
+            </Text>
           </View>
         )}
       </>
