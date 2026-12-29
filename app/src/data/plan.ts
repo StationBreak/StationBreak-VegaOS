@@ -67,6 +67,8 @@ export interface PlanTimings {
 
 /** The account's stored lineup, the one truth for what the viewer chose (Fire's `LineupService`). */
 export interface LineupPort {
+  /** Whether a newer load has stored its lineup since this run's: its library is the older one. */
+  readonly superseded?: () => boolean;
   /** What is stored, or null when there is none to read; `revision` changes with every write. */
   readonly read: () => Promise<{
     readonly lineup: Lineup;
@@ -483,11 +485,11 @@ function assemble(
         },
         { budgetMs: BACKGROUND_BUDGET_MS, pause: backgroundYield, ...pacing },
       );
-      const saved = await args.port.save(
-        planned.lineup,
-        planned.meta,
-        from.revision,
-      );
+      // A run a newer load has overtaken shows its replan and leaves the file, but a reset is the viewer's and is stored.
+      const saved =
+        !reset && args.port.superseded?.() === true
+          ? false
+          : await args.port.save(planned.lineup, planned.meta, from.revision);
       // Not awaited: a store call that never returns must not hold back a reset that is already saved.
       if (saved === true && reset) args.port.forgetChoices?.();
       // A refresh that could not be stored is still shown (the edits are in the file); a reset that was not is not made.
@@ -518,7 +520,12 @@ function assemble(
         replanArgs(choices, atMs, household, fromNothing),
         { budgetMs: BACKGROUND_BUDGET_MS, pause: backgroundYield, ...pacing },
       );
-      const keep = () => args.onReplanned?.(replanned.lineup, replanned.meta);
+      const keep = () => {
+        // A reset is stored here too, as in `replanStored`.
+        if (fromNothing === true || args.port?.superseded?.() !== true) {
+          args.onReplanned?.(replanned.lineup, replanned.meta);
+        }
+      };
       if (fromNothing === true) return { ...replanned, keep };
       keep();
       return replanned;

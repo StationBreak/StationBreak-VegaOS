@@ -580,6 +580,36 @@ describe("edits of the stored lineup", () => {
     );
   });
 
+  it("does not store an older run's replan over a newer load's lineup", async () => {
+    const { keeper } = world();
+    let saves = 0;
+    const lineups: StoredLineups = {
+      start: (s, u) => keeper.start(s, u),
+      save: (...args) => {
+        saves += 1;
+        return keeper.save(...args);
+      },
+      changedSince: (s, u, revision) => keeper.changedSince(s, u, revision),
+      edit: (s, u, apply) => keeper.edit(s, u, apply),
+    };
+    const older = await load(lineups);
+    await replan(older);
+    expect(saves).toBe(2);
+    const newer = await load(lineups, { nowMs: LATER_MS });
+    await replan(older);
+    expect(saves).toBe(3);
+    await replan(newer);
+    expect(saves).toBe(4);
+    // With choices: the older run still gets its plan and stores nothing, but its reset is stored.
+    const shown = await older.replanAsync([], LATER_MS, undefined, false);
+    expect(shown.lineup.channels.length).toBeGreaterThan(0);
+    expect(saves).toBe(4);
+    (await older.replanAsync([], LATER_MS, undefined, true)).keep!();
+    expect(saves).toBe(5);
+    await older.replanAsync(null, LATER_MS, undefined, true);
+    expect(saves).toBe(6);
+  });
+
   it("keeps a channel the viewer built through replans and a reset, and a deleted one stays deleted", async () => {
     const { files, keeper } = world();
     const run = await load(keeper);

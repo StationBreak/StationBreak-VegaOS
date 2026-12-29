@@ -152,6 +152,14 @@ const heldLibraries = new WeakMap<
   { readonly account: string; readonly ids: ReadonlySet<string> }
 >();
 
+// The newest load that stored its lineup, per keeper and account (a run read from the file stores none). A run from an older load still replans, but from the
+// library that load read, so what it plans is not stored over the newer one. Kept here as `heldLibraries` is.
+let loadsStarted = 0;
+const newestStored = new WeakMap<
+  StoredLineups,
+  { readonly account: string; readonly order: number }
+>();
+
 function noteHeld(
   store: StoredSnapshots,
   server: string,
@@ -522,6 +530,7 @@ export class ServerLineupSource implements LineupSource {
   }
 
   private async run(args: LoadArgs): Promise<ServerResult<LineupResult>> {
+    const order = ++loadsStarted;
     const { server, session } = this;
     const live = (): boolean =>
       this.session !== null && (args.isCurrent?.() ?? true);
@@ -783,7 +792,7 @@ export class ServerLineupSource implements LineupSource {
               ? (lineup, meta) =>
                   this.store(serverId, userId, lineup, meta, idle)
               : undefined,
-            port: canSave ? this.port(serverId, userId) : undefined,
+            port: canSave ? this.port(serverId, userId, order) : undefined,
             onDays:
               dayContext === null
                 ? undefined
@@ -825,6 +834,13 @@ export class ServerLineupSource implements LineupSource {
           if (attempt < MAX_PLAN_ATTEMPTS) continue;
           // An outdated plan nobody stored is not a result: the caller keeps what it has, and Settings does not say "Saved".
           return CANCELLED;
+        }
+        if (saved === true && this.lineups !== undefined) {
+          const account = `${serverId}/${userId}`;
+          const last = newestStored.get(this.lineups);
+          if (last?.account !== account || last.order < order) {
+            newestStored.set(this.lineups, { account, order });
+          }
         }
       }
       break;
@@ -929,6 +945,7 @@ export class ServerLineupSource implements LineupSource {
   // The stored lineup planned again from the kept library (Fire: `LineupService` loads, then the refresh runs). Nothing is sent to the
   // server, nothing is stored (the fetch that follows stores), and every stored thing has to be this account's and this choice's.
   private async fromStored(args: LoadArgs): Promise<LineupResult | null> {
+    const order = ++loadsStarted;
     const { session, selection, lineups } = this;
     const live = (): boolean =>
       this.session !== null && (args.isCurrent?.() ?? true);
@@ -970,7 +987,7 @@ export class ServerLineupSource implements LineupSource {
         ? (lineup: Lineup, meta: RefreshMeta) =>
             this.store(serverId, userId, lineup, meta)
         : undefined,
-      port: start.writable ? this.port(serverId, userId) : undefined,
+      port: start.writable ? this.port(serverId, userId, order) : undefined,
     };
     const pacing = { ...this.pacing, isLive: live };
     // The days kept for this lineup and this snapshot (Fire's `PersistedDays`): shown as they are, with no planner run and no pool pass.
@@ -1056,11 +1073,19 @@ export class ServerLineupSource implements LineupSource {
   }
 
   // The account's stored lineup as a run's edits and replans use it (`PlanArgs.port`).
-  private port(server: string, user: string): LineupPort | undefined {
+  private port(
+    server: string,
+    user: string,
+    order: number,
+  ): LineupPort | undefined {
     const lineups = this.lineups;
     if (lineups === undefined) return undefined;
     const forget = this.forgetChoices;
     return {
+      superseded: () => {
+        const last = newestStored.get(lineups);
+        return last?.account === `${server}/${user}` && last.order > order;
+      },
       forgetChoices: forget && (() => forget(server, user)),
       read: async () => {
         const { lineup, meta, revision } = await lineups.start(server, user);
