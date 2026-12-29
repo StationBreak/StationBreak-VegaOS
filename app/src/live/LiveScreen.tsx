@@ -2837,6 +2837,8 @@ export function LiveScreen(props: LiveScreenProps) {
     const token = tuneToken.current;
     const air = onAirNow.current;
     if (air === null || air.kind !== "program") return;
+    // The dead block's visit ends before the slate, so no check-in reports it as playing (Fire `visiting.leave`, `deadItem`).
+    reporting.current?.leave();
     const f = fill.current;
     if (f !== null && f.token === token) {
       f.state = pieceFailed(f.state, air.itemId);
