@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-import type { ItemId, MediaSourceId, PlaySessionId } from "@stationbreak/core";
+import type {
+  ItemId,
+  MediaSourceId,
+  PlaySessionId,
+} from "@stationbreak/core";
 import type { PlayMethod } from "@stationbreak/core";
 import type { Session } from "@stationbreak/core";
 import { ReportCalls, type ReportServer } from "./reportCalls";
