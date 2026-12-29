@@ -8,12 +8,14 @@ import { StyleSheet } from "react-native";
 import { act, type ReactTestRenderer } from "react-test-renderer";
 import { serverAddress } from "@stationbreak/core";
 import type { ProbeOutcome } from "../session";
+import { copyFor } from "./errorCopy";
 import { ServerScreen, type ConnectedServer } from "./ServerScreen";
 import {
   buttons,
   captureBack,
   drawn,
   fields,
+  hintOf,
   mount,
   preferred,
   press,
@@ -119,6 +121,26 @@ describe("the server step", () => {
       "Type your server’s address, then choose Test.",
     );
     expect(drawn(tree)).toContain("CAN'T PICK IT UP");
+    // The focused field says it too (Fire `error(it)`), until the address is edited.
+    expect(hintOf(tree, "Server address")).toBe(
+      "Type your server’s address, then choose Test. Select to type with the on-screen keyboard",
+    );
+    typeInto(tree, "Server address", "m");
+    expect(hintOf(tree, "Server address")).toBe(
+      "Select to type with the on-screen keyboard",
+    );
+    act(() => tree.unmount());
+  });
+
+  it("an address that cannot be used is said by the field too", async () => {
+    const error = { kind: "InvalidAddress", causes: [] } as const;
+    const { tree } = setup({
+      probe: () => Promise.resolve({ ok: false, error }),
+    });
+    await test(tree, "not an address");
+    expect(hintOf(tree, "Server address")).toBe(
+      `${copyFor(error).message} Select to type with the on-screen keyboard`,
+    );
     act(() => tree.unmount());
   });
 

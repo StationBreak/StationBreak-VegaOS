@@ -168,6 +168,7 @@ export const ServerScreen = ({
               keyboardType="url"
               preferred={target === "field"}
               testID="server-address"
+              error={invalid?.copy.message}
             />
             {invalid !== null && (
               <ProblemLine
