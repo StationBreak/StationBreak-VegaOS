@@ -1705,6 +1705,7 @@ describe("App launch", () => {
             kind: "ok",
             value: {
               counts: { selectionEmpty: false, listedLibraries: 2 },
+              library: { snapshot: { items: [] } },
               days: [dayOf(1, FULL)],
               channels: [],
               source: "server",
@@ -2233,6 +2234,7 @@ describe("App launch", () => {
           kind: "ok",
           value: {
             counts: { selectionEmpty: false, listedLibraries: 2, ...extra },
+            library: { snapshot: { items: [] } },
             days: [dayOf(1, FULL)],
             channels: [],
             source: "server",
@@ -2608,6 +2610,7 @@ describe("App launch", () => {
           kind: "ok",
           value: {
             counts: { selectionEmpty: false, listedLibraries: 2 },
+            library: { snapshot: { items: [] } },
             days: [dayOf(1, FULL)],
             channels: [{ number: 7 }],
             source: "server",
@@ -2633,6 +2636,22 @@ describe("App launch", () => {
             /^Updated at \d{1,2}:\d\d (AM|PM)$/,
           );
           expect(mockSelection.save).not.toHaveBeenCalled();
+          act(() => tree.unmount());
+        });
+
+        it("an update's lineup goes through the repair of today's days, as a background sync's (Fire LostRepair)", async () => {
+          const tree = await live();
+          const kept = jest
+            .spyOn(removedLibraries, "keptOverRefresh")
+            .mockResolvedValue(built(3n).value as never);
+          const playing = mockLive.props!.run;
+          await update();
+          await act(async () => {
+            mockLoads[1].settle(built(9n));
+          });
+          expect(kept.mock.calls[0]![0]).toBe(playing);
+          expect(mockLive.props?.run?.nowMs).toBe(3n);
+          kept.mockRestore();
           act(() => tree.unmount());
         });
 
