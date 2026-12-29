@@ -2383,9 +2383,10 @@ export function LiveScreen(props: LiveScreenProps) {
         saved === null ? "none" : "saved",
         number ?? undefined,
       );
-      // The channel opened on is already the kept one: no write for it.
+      // The channel opened on is already the kept one: no write for it. Nor when the record was not read in time, so the
+      // stand-in does not replace it; the viewer's next channel change is kept.
       const day = number === null ? undefined : dayOfChannel(held, number);
-      if (saved !== null && day?.channel.id.value === saved.id) {
+      if (!readOk || (saved !== null && day?.channel.id.value === saved.id)) {
         rememberedNumber.current = number;
       }
       // A first visit: the store answered and had no last channel.
