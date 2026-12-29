@@ -2309,6 +2309,23 @@ describe("App launch", () => {
           act(() => tree.unmount());
         });
 
+        it("an update over a lineup held behind the Libraries panel repairs that one, not the one still playing", async () => {
+          const tree = await live();
+          await act(async () => mockLive.props?.onUpdate?.());
+          await startLoads();
+          await open();
+          await ticked();
+          await act(async () => mockLoads[2].settle(built(5n)));
+          mockSelection.load.mockResolvedValue({ kind: "chosen", ids: BOTH });
+          await act(async () => mockLoads[1].settle(built(9n)));
+          await startLoads();
+          const kept = jest.spyOn(removedLibraries, "keptOverRefresh");
+          await act(async () => mockLoads[3].settle(built(11n)));
+          expect(kept.mock.calls[0]![0].nowMs).toBe(5n);
+          kept.mockRestore();
+          act(() => tree.unmount());
+        });
+
         it("Update pressed while a change is building waits for it, and builds from what a failed one puts back", async () => {
           const tree = await asked();
           await ticked();
@@ -2651,8 +2668,13 @@ describe("App launch", () => {
           });
           expect(kept.mock.calls[0]![0]).toBe(playing);
           expect(mockLive.props?.run?.nowMs).toBe(3n);
+          const keeper = kept.mock.calls[0]![3];
+          await keeper.write("while wanted");
           kept.mockRestore();
           act(() => tree.unmount());
+          // The screen is gone: a repair finishing late stores nothing.
+          await keeper.write("too late");
+          expect(await keeper.read()).toBe("while wanted");
         });
 
         it("an update that lands under the Channels screen is taken, and closing Channels keeps it", async () => {
