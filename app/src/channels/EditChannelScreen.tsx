@@ -158,7 +158,9 @@ export function EditChannelScreen(props: {
                 label="Save"
                 onPress={() => {
                   setStale(null);
-                  props.onSave(draft);
+                  // Nothing turned: nothing to store or to plan again (#768).
+                  if (dirty) props.onSave(draft);
+                  else props.onBack();
                 }}
               />
               {/* A new seed for what is stored: not over changes that are not (Fire). */}

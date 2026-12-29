@@ -500,6 +500,13 @@ describe("the edit sheet", () => {
     expect(calls.onSave).not.toHaveBeenCalled();
   });
 
+  it("saves nothing when nothing was turned, and leaves (#768)", () => {
+    const calls = open();
+    press("Save");
+    expect(calls.onBack).toHaveBeenCalledTimes(1);
+    expect(calls.onSave).not.toHaveBeenCalled();
+  });
+
   it("comes back to Delete channel from its question, by Cancel", () => {
     open();
     const preferred = () =>
