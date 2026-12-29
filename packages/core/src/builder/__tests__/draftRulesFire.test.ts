@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 // Fire's `DraftRulesV7Test` and `DraftRulesRealDataTest`, and the source and unknown-field cases of #736.
-import * as fs from "fs";
-import * as path from "path";
 import { RecipeResolver } from "../../engine/lineup/recipeResolver";
 import { StarterCatalog } from "../../engine/lineup/starterCatalog";
 import { CollectionNames } from "../../model/types";
@@ -9,6 +7,7 @@ import { readRulesText } from "../../rules/reader";
 import { effectiveCaps, type ChannelRules } from "../../rules/types";
 import { writeRules } from "../../rules/writer";
 import { NO_LIBRARY, SERVER } from "../../testing/catalogFixtures";
+import { ExampleFiles } from "../../testing/exampleFiles";
 import { draftFromRules, type ChannelDraft } from "../channelDraft";
 import { draftProblem } from "../draftProblems";
 import { draftToRules, type RulesTarget } from "../draftRules";
@@ -119,30 +118,27 @@ describe("a draft of real rules saves back as they were", () => {
     }
   });
 
-  it("every example file this app schedules", () => {
-    const root = path.resolve(
-      __dirname,
-      "../../../../../../stationbreaktv/docs/rules-format/examples",
-    );
-    const files = ["", "v2"].flatMap((sub) =>
-      fs
-        .readdirSync(path.join(root, sub))
-        .filter((f) => f.endsWith(".json"))
-        .map((f) => path.join(sub, f)),
-    );
-    let checked = 0;
-    for (const file of files) {
-      const result = readRulesText(
-        fs.readFileSync(path.join(root, file), "utf8"),
-      );
-      if (result.kind !== "ok") continue;
-      checked++;
+  it("every example file, but the ones with filler this app does not schedule", () => {
+    const files = [...ExampleFiles.valid, ...ExampleFiles.validV2];
+    const skipped: string[] = [];
+    for (const [file, text] of files) {
+      const result = readRulesText(text);
+      if (result.kind !== "ok") {
+        skipped.push(file);
+        continue;
+      }
       expect([file, writeRules(roundTrip(result.rules))]).toEqual([
         file,
         writeRules(asWritten(result.rules)),
       ]);
     }
-    expect(checked).toBeGreaterThan(20);
+    expect(files.length).toBeGreaterThan(20);
+    expect(skipped).toEqual([
+      "filler-between-every-n.json",
+      "filler-pad-to-grid.json",
+      "filler-tag-source.json",
+      "full.json",
+    ]);
   });
 });
 
