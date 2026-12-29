@@ -5,11 +5,7 @@ import { NO_EXTRAS, type ChannelRules } from "../../../rules/types";
 import { SERVER, USER } from "../../../testing/catalogFixtures";
 import { idOf, movie, snapshot } from "../../../testing/snapshots";
 import { channelDays, type ChannelDay } from "../channelDays";
-import {
-  createLineup,
-  createLineupChannel,
-  customSource,
-} from "../lineup";
+import { createLineup, createLineupChannel, customSource } from "../lineup";
 import { lostRepairedDay } from "../lostRepair";
 import { repairedDay } from "../repairedDay";
 import { StarterCatalog } from "../starterCatalog";
@@ -66,12 +62,9 @@ function day(formatVersion: number): ChannelDay {
     movie(idOf(n), { genres: ["Comedy"], rating: "G" }),
   );
   const library = snapshot({ items });
-  return channelDays(
-    lineup,
-    AT,
-    (cutoffMs) => ({ ...library, cutoffMs }),
-    { extrasFromMs: null },
-  )[0];
+  return channelDays(lineup, AT, (cutoffMs) => ({ ...library, cutoffMs }), {
+    extrasFromMs: null,
+  })[0];
 }
 
 const programme = (b: ScheduleBlock): CanonicalId | null =>
@@ -84,7 +77,10 @@ describe.each([1, 5])("repairedDay, rules format %i", (format) => {
   const pin = on(before, AT);
   // Everything goes but two titles, the one on air among the removed.
   const onAir = programme(pin)!;
-  const stay = before.pool.map((i) => i.id).filter((id) => id !== onAir).slice(0, 2);
+  const stay = before.pool
+    .map((i) => i.id)
+    .filter((id) => id !== onAir)
+    .slice(0, 2);
   const gone = new Set(
     before.pool.map((i) => i.id).filter((id) => !stay.includes(id)),
   );
@@ -167,6 +163,23 @@ describe("lostRepairedDay (Fire `LostRepair`)", () => {
       expect(after.day.blocks[i]!.startMs).toBe(after.day.blocks[i - 1]!.endMs);
     }
     expect(after.pool.some((item) => gone.has(item.id))).toBe(false);
+  });
+
+  it("airs a successor in the slot of a block not yet on air, never in the one on air", () => {
+    const successor = {
+      ...before.pool.find((i) => i.id === programme(later))!,
+      id: idOf(777),
+    };
+    const gone = new Set([programme(later)!, programme(onAir)!]);
+    const after = lostRepairedDay(
+      before,
+      AT,
+      gone,
+      new Map([...gone].map((id) => [id, successor])),
+    );
+    expect(programme(on(after, later.startMs))).toBe(successor.id);
+    expect(programme(on(after, AT))).not.toBe(successor.id);
+    expect(after.pool).toContainEqual(successor);
   });
 
   it("fills the block on air too", () => {

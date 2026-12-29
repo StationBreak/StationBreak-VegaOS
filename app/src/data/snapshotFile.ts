@@ -109,6 +109,8 @@ export function* encodeSnapshotSteps(
         row.tags,
         row.studios,
         row.name,
+        // The one optional column: left out by an item with none, and by a file written before it was kept.
+        ...(row.providerIds?.size ? [[...row.providerIds]] : []),
       ]),
     );
     yield* step();
@@ -196,7 +198,8 @@ function* decode(text: string): Steps<SnapshotDecoded> {
   const names = new Map<string, string>();
   let last = "";
   for (let i = 0; i < itemCount; i++, at++) {
-    const row = tuple(JSON.parse(lines[at]!), 16);
+    const read = array(JSON.parse(lines[at]!));
+    const row = read.length === 16 || read.length === 17 ? read : bad();
     const id = id32(row[0]);
     if (id <= last) bad();
     last = id;
@@ -245,6 +248,7 @@ function* decode(text: string): Steps<SnapshotDecoded> {
       tags: strList(row[13]),
       studios: strList(row[14]),
       name,
+      ...(row.length === 17 ? { providerIds: providerIdMap(row[16]) } : {}),
     });
     names.set(id, name);
     if (++n % LINES_PER_STEP === 0) yield "snapshot-decode";
@@ -257,11 +261,7 @@ function* decode(text: string): Steps<SnapshotDecoded> {
     const id = id32(row[0]);
     if (id <= last) bad();
     last = id;
-    const providerIds = new Map<string, string>();
-    for (const pair of array(row[6])) {
-      const [k, v] = tuple(pair, 2);
-      providerIds.set(str(k), str(v));
-    }
+    const providerIds = providerIdMap(row[6]);
     series.set(id, {
       id,
       officialRating: strOrNull(row[1]),
@@ -321,6 +321,14 @@ function* decode(text: string): Steps<SnapshotDecoded> {
 }
 
 // Readers: each returns the value or refuses the file.
+function providerIdMap(v: unknown): Map<string, string> {
+  const ids = new Map<string, string>();
+  for (const pair of array(v)) {
+    const [k, value] = tuple(pair, 2);
+    ids.set(str(k), str(value));
+  }
+  return ids;
+}
 function object(v: unknown): Record<string, unknown> {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return bad();
   return v as Record<string, unknown>;
