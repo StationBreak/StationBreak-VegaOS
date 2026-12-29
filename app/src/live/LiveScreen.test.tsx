@@ -6864,13 +6864,14 @@ describe("LiveScreen", () => {
     it("a read that never answers does not hold the screen: it opens on the first channel after a short wait, and a late answer is ignored", async () => {
       let late: (saved: unknown) => void = () => undefined;
       const { source, pending } = fakePlayback();
+      const write = jest.fn(() => Promise.resolve(true));
       mount(source, {
         lastChannel: {
           read: () =>
             new Promise((resolve) => {
               late = resolve as (saved: unknown) => void;
             }),
-          write: jest.fn(() => Promise.resolve(true)),
+          write,
         } as never,
       });
       await act(async () => {
@@ -6887,6 +6888,8 @@ describe("LiveScreen", () => {
         await Promise.resolve();
       });
       expect(pending.map((p) => p.id)).toEqual(["a"]);
+      // Nor is the stand-in channel written over the record that was not read.
+      expect(write).not.toHaveBeenCalled();
     });
 
     it("an answer in time opens on the saved channel once, and the timeout does nothing after it", async () => {
