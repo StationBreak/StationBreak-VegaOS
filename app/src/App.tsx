@@ -80,6 +80,7 @@ import {
 } from "./live/lastChannel";
 import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
+import { readyLine } from "./channels/readyLine";
 import { collectionsStartOf } from "./libraries/collectionsSetup";
 import type { PickerState } from "./libraries/libraryPicker";
 import { readForPlan } from "./channels/choicesWriter";
@@ -1543,7 +1544,7 @@ const AppScreens = ({
                 // A replan runs behind the live screen, which keeps playing: when it lands the lineup is swapped in (no re-key), unless the
                 // viewer has moved on from the lineup it was made from (Channels, still or again open, gets it too). The fetch behind the
                 // launch is not the viewer moving on: an edit with nothing newer is shown over the lineup that fetch swapped in.
-                onReplanning={(replanning) => {
+                onReplanning={(replanning, switchedOn) => {
                   // It also overtakes an update still out, which planned without the change.
                   newestBuild.current++;
                   const mine = ++newestReplan.current;
@@ -1561,13 +1562,20 @@ const AppScreens = ({
                       const state = behind.current;
                       const stale = state?.stale.has(run) === true;
                       if (stale) state.stale.add(fresh);
-                      setScreen((now) =>
+                      const takes = (now: Screen) =>
                         now.kind === "channels" &&
                         (now.run === run ||
                           (rebuilt.current === null &&
                             newestReplan.current === mine &&
                             stale &&
-                            state.fetched === now.run))
+                            state.fetched === now.run));
+                      // Told only of a lineup that is put up.
+                      if (takes(screenNow.current)) {
+                        const line = readyLine(fresh, switchedOn);
+                        if (line !== null) setLiveNotice(line);
+                      }
+                      setScreen((now) =>
+                        now.kind === "channels" && takes(now)
                           ? {
                               ...now,
                               run: fresh,
@@ -1684,7 +1692,9 @@ const AppScreens = ({
             ]}
             pointerEvents="none"
           >
-            <Text style={styles.text}>{liveNotice}</Text>
+            <Text style={styles.text} aria-live="polite">
+              {liveNotice}
+            </Text>
           </View>
         )}
       </>
