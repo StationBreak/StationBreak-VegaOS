@@ -10,7 +10,12 @@ import {
   Text,
   View,
 } from "react-native";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import {
+  act,
+  create,
+  type ReactTestInstance,
+  type ReactTestRenderer,
+} from "react-test-renderer";
 import { earliestEnd, type LineupResult } from "../data";
 import * as plan from "../data/plan";
 import { formatClock, formatRange, slotOf } from "../guide/guideDetails";
@@ -4960,11 +4965,80 @@ describe("LiveScreen", () => {
       });
       expect(mockGuideProps).not.toBeNull();
       expect(hasNoise(tree)).toBe(true);
-      expect(
-        tree.root.findByType(StaticNoise).props.size.width,
-      ).toBeGreaterThan(0);
+      const noise = tree.root.findByType(StaticNoise);
+      expect(noise.props.size).toEqual(hole());
+      expect(flatStyle(hostAbove(noise).props.style)).toMatchObject(hole());
       act(() => tree.unmount());
     });
+
+    // The guide's picture rectangle, and the nearest drawn View around a node.
+    const hole = () => {
+      const { width, height } = Dimensions.get("window");
+      return pictureRect(width, safeInsets(width, height, "safe"));
+    };
+    const hostAbove = (node: ReactTestInstance) => {
+      let up = node.parent!;
+      while ((up.type as unknown) !== "View") up = up.parent!;
+      return up;
+    };
+
+    it.each([
+      [
+        "nothing to play",
+        "isn't available",
+        async ({ pending }: Awaited<ReturnType<typeof chosen>>) => {
+          act(() => void back());
+          await act(async () =>
+            pending[0].answer({ kind: "none", reason: "noSession" } as never),
+          );
+        },
+      ],
+      [
+        "audio lost",
+        "Another app took the sound.",
+        async ({ pending }: Awaited<ReturnType<typeof chosen>>) => {
+          await act(async () => pending[0].answer(TARGET));
+          act(() => controller().deps.onPlaying());
+          act(() => void back());
+          act(() => controller().deps.onAudioFocus("lost"));
+        },
+      ],
+      [
+        "locked",
+        "Not available in Family Mode.",
+        async ({ tree, source }: Awaited<ReturnType<typeof chosen>>) => {
+          act(() => void back());
+          await act(async () =>
+            tree.update(
+              withChannelChange(
+                <LiveScreen
+                  kidsLock={{ enabled: true, cap: "kids", pinSet: true }}
+                  run={RUN}
+                  playback={source}
+                  onExit={jest.fn()}
+                />,
+                null,
+              ),
+            ),
+          );
+        },
+      ],
+    ])(
+      "with the guide up, the text-only card for %s stands in the picture's corner",
+      async (_name, words, reach) => {
+        const screen = await chosen(null);
+        await reach(screen);
+        const [panel] = screen.tree.root.findAll(
+          (n) => (n.type as unknown) === "View" && n.props.role === "alert",
+        );
+        expect(JSON.stringify(screen.tree.toJSON())).toContain(words);
+        const style = flatStyle(hostAbove(panel).props.style);
+        expect(style).toMatchObject(hole());
+        expect(style.right).toBeUndefined();
+        expect(style.bottom).toBeUndefined();
+        act(() => screen.tree.unmount());
+      },
+    );
 
     it("the stand-by card of a tune keeps to the corner too", async () => {
       const { tree } = await chosen("card");

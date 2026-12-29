@@ -325,7 +325,10 @@ type Status =
       readonly text: string;
       /** What a screen reader says instead of `text`, when it differs. */
       readonly spoken?: string;
-      /** The Fire's station card for it (Stan, headline, status, detail), full screen; none for a card the Fire has no screen for. */
+      /**
+       * The Fire's station card for it (Stan, headline, status, detail), full screen, or in the picture's corner while the guide is up;
+       * none for a card the Fire has no screen for.
+       */
       readonly station?: StationSpec;
       /** A station card's own banner (Fire `CardBanner`: what comes next, else the channel), drawn for as long as the card is. */
       readonly banner?: Banner | null;
