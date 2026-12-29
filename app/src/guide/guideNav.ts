@@ -79,7 +79,7 @@ export type GuideEffect =
 
 export interface GuideNavContext {
   readonly nowMs: number;
-  /** How much time the grid shows at once; the reference's is 90 minutes. */
+  /** How much time the grid shows at once; the reference's is two hours (Fire `GUIDE_VIEWPORT_SPAN`). */
   readonly viewportSpanMs: number;
   readonly visibleRows: number;
   /** The channel number the picture is playing, where Back returns to; null when unknown. */
@@ -101,7 +101,7 @@ export interface GuideNavResult {
   readonly effect: GuideEffect | null;
 }
 
-export const DEFAULT_VIEWPORT_SPAN_MS = 90 * 60 * 1000;
+export const DEFAULT_VIEWPORT_SPAN_MS = 120 * 60 * 1000;
 
 /**
  * What OK does on a cell, as the Fire's `GuideViewModel.selectCell` does it (94c4c413, GuideViewModel.kt:546-555): a programme cell tunes

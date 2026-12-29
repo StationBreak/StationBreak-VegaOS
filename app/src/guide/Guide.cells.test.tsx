@@ -73,7 +73,7 @@ const ITEMS: Record<string, ProgramInfo> = {
   narrow: episode("Series E", 4, 5),
 };
 
-// A 90 minute grid from DAY_START (a half hour).
+// A 120 minute grid from DAY_START (a half hour).
 function mount(
   items: readonly [number, number, string | null][],
   now = 0,
@@ -223,10 +223,10 @@ describe("an episode cell's second line", () => {
   });
 
   it("is dropped under 110 dp of cell and kept at it", () => {
-    // 220 px of the grid (1920 less the safe area and the channel column) is between 12 and 13 of its 90 minutes.
-    expect(cellText(mount([[0, 12, "narrow"]]), "S4 E5")).toBeUndefined();
-    expect(cellText(mount([[0, 13, "narrow"]]), "Series E")).toBeDefined();
-    expect(cellText(mount([[0, 13, "narrow"]]), "S4 E5")).toBeDefined();
+    // 220 px of the grid (1920 less the safe area and the channel column) is between 17 and 18 of its 120 minutes.
+    expect(cellText(mount([[0, 17, "narrow"]]), "S4 E5")).toBeUndefined();
+    expect(cellText(mount([[0, 18, "narrow"]]), "Series E")).toBeDefined();
+    expect(cellText(mount([[0, 18, "narrow"]]), "S4 E5")).toBeDefined();
   });
 
   it("goes by the cell's whole length, not what the page shows of it", () => {
@@ -297,7 +297,7 @@ describe("the progress line of a cell on now", () => {
       expect(
         clip!.findAll((n) => n.props.testID === "guide-cell-progress"),
       ).not.toHaveLength(0);
-      // The grid is 90 minutes wide and the cell 30, less the 2 px gap.
+      // The grid is 120 minutes wide and the cell 30, less the 2 px gap.
       const perMinute = ((style.width as number) + 2) / 30;
       const [done] = hosts(tree, "guide-cell-progress-done");
       expect(styleOf(done!).width).toBeCloseTo(
@@ -327,17 +327,17 @@ describe("the progress line of a cell on now", () => {
   it("is filled to the exact time on a card the page cuts on the left, out of sight", () => {
     const tree = mount(
       [
-        [0, 100, "film"],
-        [100, 130, "number"],
+        [0, 130, "film"],
+        [130, 160, "number"],
       ],
       10,
     );
     press("right");
     const card = cellOf(tree, "Film D").left as number;
     expect(card).toBeLessThan(0);
-    // The card is 100 minutes less the 2 px gap and starts 1 px after its time.
+    // The card is 130 minutes less the 2 px gap and starts 1 px after its time.
     const [width, done] = widths(tree);
-    expect(done).toBeCloseTo((10 * (width! + 2)) / 100 - 1);
+    expect(done).toBeCloseTo((10 * (width! + 2)) / 130 - 1);
     // Whatever is filled ends left of the time columns, where the row clips it.
     expect(card + done!).toBeLessThanOrEqual(0);
   });
@@ -465,8 +465,8 @@ describe("the chevrons of a cell running past the page", () => {
     jest.useFakeTimers();
     const tree = mount([
       [-30, 30, "both"],
-      [30, 105, "film"],
-      [105, 180, "number"],
+      [30, 135, "film"],
+      [135, 180, "number"],
     ]);
     expect(hosts(tree, "guide-cell-earlier")).toHaveLength(0);
     press("right");
@@ -502,8 +502,8 @@ describe("a cell the page cuts", () => {
     // Two moves right put the focus past the film: the page has moved on, and the film draws its chevron.
     const tree = mount([
       [0, 30, "both"],
-      [30, 105, "film"],
-      [105, 180, "number"],
+      [30, 135, "film"],
+      [135, 180, "number"],
     ]);
     press("right");
     press("right");
@@ -522,8 +522,8 @@ describe("a cell the page cuts", () => {
 
   it("shows the next page's cell past the columns as a bare card", () => {
     const tree = mount([
-      [0, 90, "film"],
-      [90, 150, "number"],
+      [0, 120, "film"],
+      [120, 150, "number"],
     ]);
     const next = tree.root.find(
       (n) =>
