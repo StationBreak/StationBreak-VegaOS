@@ -731,6 +731,41 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     spies.forEach((spy) => spy.mockRestore());
   });
 
+  it.each(["lands", "is rejected"])(
+    "a Watch from a screen reopened before the replan %s does not tune by the old lineup (#759)",
+    async (outcome) => {
+      const edit = jest.fn(() =>
+        Promise.resolve({ kind: "saved", lineup: RUN.lineup }),
+      );
+      const { store, run } = await openStored(edit);
+      await act(async () => {
+        screen()?.onSave(ON, change);
+        screen()?.onClose();
+      });
+      await settle();
+      act(() => tree?.unmount());
+      const onDone = jest.fn();
+      open(store, { run, onDone });
+      await settle();
+      mockReplanned.mockClear();
+      const planned = { ...run };
+      mockReplanned.mockImplementationOnce(() =>
+        outcome === "lands"
+          ? Promise.resolve(planned)
+          : Promise.reject(new Error("no plan")),
+      );
+      await act(async () => {
+        screen()?.onWatch(change.id.value);
+        screen()?.onClose();
+      });
+      await settle();
+      expect(mockReplanned).toHaveBeenCalledTimes(1);
+      expect(onDone).toHaveBeenCalledTimes(1);
+      // A failed plan tunes what the old lineup has on.
+      expect(onDone.mock.calls[0][0]).toBe(outcome === "lands" ? planned : run);
+    },
+  );
+
   it("tells the replan which channels were switched on", async () => {
     await openStored(jest.fn(() => Promise.resolve({ kind: "saved" })));
     const onReplanning = jest.fn();

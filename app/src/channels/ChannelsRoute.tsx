@@ -447,7 +447,10 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     }
     // From here the screen closes: a replan an earlier close still waits for is no longer to hand back.
     const closing = ++wantedClose.current;
-    if (!changed.current) {
+    // A screen opened before an earlier close's replan landed is ahead of what is playing, so a Watch from it plans
+    // again: the number is then the stored lineup's (#759).
+    const ahead = id !== null && saved.has(run);
+    if (!changed.current && !ahead) {
       onDone(run, id === null ? null : numberOfChannel(run, id));
       return;
     }
@@ -467,7 +470,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         if (closing !== wantedClose.current || isStepsCancelled(error)) return;
         // The changes are stored, so "Nothing was changed" would be untrue: close, as Fire does after a change. Fire tunes the
         // channel; the old lineup can only tune one it already has on, else the picture stays as it is.
-        if (savedChange.current) {
+        if (savedChange.current || ahead) {
           const channel = run.lineup.channels.find((c) => c.id.value === id);
           onDone(
             run,
