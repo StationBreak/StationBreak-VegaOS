@@ -73,7 +73,7 @@ const ITEMS: Record<string, ProgramInfo> = {
   narrow: episode("Series E", 4, 5),
 };
 
-// A 90 minute grid from DAY_START (a half hour).
+// A 120 minute grid from DAY_START (a half hour).
 function mount(
   items: readonly [number, number, string | null][],
   now = 0,

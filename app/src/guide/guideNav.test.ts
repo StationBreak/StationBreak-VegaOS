@@ -108,7 +108,7 @@ describe("left / right", () => {
   });
 
   it("scrolls the visible range in whole half hours only when the focus leaves it", () => {
-    // Span 90 min: [0,90). Cell b (60-120) overlaps, so no scroll; cell c (120-180) does not.
+    // Span 120 min: [0,120). Cell b (60-120) overlaps, so no scroll; cell c (120-180) does not.
     expect(press(start, "right").s.viewportStartMs).toBe(T0);
     const s = press(start, "right", "right").s;
     expect(s.viewportStartMs).toBe(T0 + 120 * MIN);
