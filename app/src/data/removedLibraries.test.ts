@@ -1,3 +1,4 @@
+import { lostRepairedDay } from "@stationbreak/core";
 import { runEngine } from "../runEngine";
 import type { LineupResult } from "./lineupSource";
 import {
@@ -91,18 +92,24 @@ describe("a removed library's programmes", () => {
     expect(kept.write).not.toHaveBeenCalled();
   });
 
-  it("a fetch with items gone keeps today's days as repaired, and writes the repair", async () => {
+  it("a fetch with items gone changes only their blocks in today's days, and writes the repair", async () => {
     const kept = keeper();
-    const after = await withoutLibraries(run, others, NOW_MS);
+    const fresh = fetched();
+    const listed = new Set(fresh.library.snapshot.items.map((e) => e.item.id));
+    const gone = new Set(
+      run.library.snapshot.items
+        .map((e) => e.item.id)
+        .filter((id) => !listed.has(id)),
+    );
     const shown = await keptOverRefresh(
       run,
-      fetched(),
+      fresh,
       { server: "server", user: "user" },
       kept,
       NOW_MS,
     );
     expect(shown.days.map((d) => d.day.blocks)).toEqual(
-      after.days.map((d) => d.day.blocks),
+      run.days.map((d) => lostRepairedDay(d, NOW_MS, gone).day.blocks),
     );
     expect(
       decodeRepairs(kept.write.mock.calls[0]![0], "server", "user"),

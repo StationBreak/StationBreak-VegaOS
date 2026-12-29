@@ -10,6 +10,7 @@ import {
   createLineupChannel,
   customSource,
 } from "../lineup";
+import { lostRepairedDay } from "../lostRepair";
 import { repairedDay } from "../repairedDay";
 import { StarterCatalog } from "../starterCatalog";
 
@@ -142,5 +143,39 @@ describe.each([1, 5])("repairedDay, rules format %i", (format) => {
   it("is the same day when nothing of it is gone, or the moment is outside it", () => {
     expect(repairedDay(before, AT, new Set([idOf(99)]))).toBe(before);
     expect(repairedDay(before, before.day.endMs, gone)).toBe(before);
+  });
+});
+
+describe("lostRepairedDay (Fire `LostRepair`)", () => {
+  const before = day(5);
+  const onAir = on(before, AT);
+  const later = before.day.blocks.find(
+    (b) => b.startMs >= onAir.endMs && programme(b) !== null,
+  )!;
+
+  it("changes only the blocks of the programmes gone, on air or later", () => {
+    const gone = new Set([programme(later)!]);
+    const after = lostRepairedDay(before, AT, gone);
+    const changed = (b: ScheduleBlock) =>
+      b.endMs > AT && gone.has(programme(b)!);
+    const kept = before.day.blocks.filter((b) => !changed(b));
+    for (const block of kept) expect(after.day.blocks).toContainEqual(block);
+    expect(
+      after.day.blocks.some((b) => b.endMs > AT && gone.has(programme(b)!)),
+    ).toBe(false);
+    for (let i = 1; i < after.day.blocks.length; i++) {
+      expect(after.day.blocks[i]!.startMs).toBe(after.day.blocks[i - 1]!.endMs);
+    }
+    expect(after.pool.some((item) => gone.has(item.id))).toBe(false);
+  });
+
+  it("fills the block on air too", () => {
+    const gone = new Set([programme(onAir)!]);
+    const after = lostRepairedDay(before, AT, gone);
+    expect(programme(on(after, AT))).not.toBe(programme(onAir));
+  });
+
+  it("is the same day when nothing of it is gone", () => {
+    expect(lostRepairedDay(before, AT, new Set([idOf(999)]))).toBe(before);
   });
 });

@@ -1,10 +1,11 @@
 // A library unticked in Settings leaves the air before "Saved.", and programmes a fetch behind live TV no longer finds leave
-// it without moving what airs (Fire `LostRepair`; no successor match here): today's days are repaired over the snapshot the lineup was
+// it without moving what airs (Fire `LostRepair`, only their blocks; no successor match here): today's days are repaired over the snapshot the lineup was
 // built from (core `repairedDay`), so nothing is asked of the server. What was repaired is recorded (Fire `TodayRepairs`)
 // and laid over the days built afterwards, a restart's and a Channels replan's included, until the day ends. Fire
 // `BuiltInScheduleSource`'s selection repair. No React or Vega imports.
 import {
   composedDay,
+  lostRepairedDay,
   repairedDay,
   type CanonicalId,
   type ChannelDay,
@@ -46,6 +47,7 @@ export async function withoutLibraries(
         .map((entry) => entry.item.id),
     ),
     atMs,
+    repairedDay,
   );
 }
 
@@ -53,11 +55,12 @@ async function withoutItems(
   run: LineupResult,
   gone: ReadonlySet<CanonicalId>,
   atMs: bigint,
+  repair: typeof repairedDay,
 ): Promise<LineupResult> {
   if (gone.size === 0) return run;
   const days: ChannelDay[] = [];
   for (const day of run.days) {
-    days.push(repairedDay(day, atMs, gone));
+    days.push(repair(day, atMs, gone));
     await yieldNow();
   }
   return { ...run, days };
@@ -65,7 +68,7 @@ async function withoutItems(
 
 /**
  * `fresh`, a fetch of the same libraries as `playing`'s, with today's days repaired for the items it no longer lists
- * rather than laid out anew (Fire keeps the day and fixes only those blocks). The repair is written to `keeper` for a
+ * rather than laid out anew: only their blocks change. The repair is written to `keeper` for a
  * restart. `fresh` itself when nothing is gone.
  */
 export async function keptOverRefresh(
@@ -83,7 +86,7 @@ export async function keptOverRefresh(
   for (const entry of playing.library.snapshot.items) {
     if (!listed.has(entry.item.id)) gone.add(entry.item.id);
   }
-  const without = await withoutItems(playing, gone, atMs);
+  const without = await withoutItems(playing, gone, atMs, lostRepairedDay);
   if (without === playing) return fresh;
   const record = recordOf(
     account,
