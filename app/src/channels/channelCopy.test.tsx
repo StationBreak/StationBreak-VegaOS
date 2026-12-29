@@ -29,6 +29,7 @@ import {
   type ChannelDraft,
   type Lineup,
   type LineupEdit,
+  freeNumbers,
 } from "@stationbreak/core";
 import { createPlan, draftEdit, savePlan } from "./channelEdit";
 import type { ChannelLibrary } from "./channelSources";
@@ -230,6 +231,47 @@ describe("Copy to customise", () => {
     expect(createPlan(LINEUP, draft, copy.newId).kind).toBe("refused");
     expect(createPlan(LINEUP, draft, copy.newId, copy.origin).kind).toBe(
       "edit",
+    );
+  });
+
+  it("copies a Tots built-in into the Tots band, and says when the band has no free number", () => {
+    const tots = StarterCatalog.recipes.find((r) => r.band === "kids")!;
+    const id = LineupIds.starter(tots.key);
+    const channel = createLineupChannel({
+      ...LINEUP.channels[0],
+      id,
+      defaultNumber: tots.number,
+      source: starterSource({
+        recipeKey: tots.key,
+        edited: false,
+        rules: RecipeResolver.resolve(tots, SERVER, 0, NO_NAMES, NO_LIBRARY),
+      }),
+    });
+    const lineup = createLineup({ ...LINEUP, channels: [channel] });
+    const copy = draftCopy(lineup, id, RANDOM)!;
+    expect(copy.draft.tier).toBe("tots");
+    const free = freeNumbers(lineup, "tots");
+    expect(free).toContain(copy.draft.number);
+    const taken = createLineup({
+      ...LINEUP,
+      channels: [
+        channel,
+        ...free.map((number) =>
+          createLineupChannel({
+            ...channel,
+            id: LineupIds.starter(`taken-${number}`),
+            defaultNumber: number,
+          }),
+        ),
+      ],
+    });
+    expect(freeNumbers(taken, "tots")).toEqual([]);
+    const full = draftCopy(taken, id, RANDOM)!;
+    expect(full.draft.number).toBeNull();
+    const plan = createPlan(taken, full.draft, full.newId, full.origin);
+    if (plan.kind !== "edit") throw new Error(plan.reason.kind);
+    expect(LineupEdits.apply(taken, plan.edit, 1n, 2n).kind).not.toBe(
+      "applied",
     );
   });
 
