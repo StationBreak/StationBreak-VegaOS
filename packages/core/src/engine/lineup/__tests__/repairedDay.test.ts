@@ -169,6 +169,23 @@ describe("lostRepairedDay (Fire `LostRepair`)", () => {
     expect(after.pool.some((item) => gone.has(item.id))).toBe(false);
   });
 
+  it("airs a successor in the slot of a block not yet on air, never in the one on air", () => {
+    const successor = {
+      ...before.pool.find((i) => i.id === programme(later))!,
+      id: idOf(777),
+    };
+    const gone = new Set([programme(later)!, programme(onAir)!]);
+    const after = lostRepairedDay(
+      before,
+      AT,
+      gone,
+      new Map([...gone].map((id) => [id, successor])),
+    );
+    expect(programme(on(after, later.startMs))).toBe(successor.id);
+    expect(programme(on(after, AT))).not.toBe(successor.id);
+    expect(after.pool).toContainEqual(successor);
+  });
+
   it("fills the block on air too", () => {
     const gone = new Set([programme(onAir)!]);
     const after = lostRepairedDay(before, AT, gone);

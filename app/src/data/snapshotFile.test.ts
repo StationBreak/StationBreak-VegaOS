@@ -35,6 +35,21 @@ describe("the snapshot file", () => {
     ).toBe(text);
   });
 
+  it("keeps an item's provider ids, and reads a row without them", () => {
+    const built = syntheticBuilt(3);
+    const [first, ...rest] = built.snapshot.items;
+    const items = [
+      { ...first!, providerIds: new Map([["tmdb", "5"]]) },
+      ...rest,
+    ];
+    const back = decode(
+      encode({ ...built, snapshot: { ...built.snapshot, items } }),
+    );
+    expect(back.kind === "ok" && back.snapshot.built.snapshot.items).toEqual(
+      items,
+    );
+  });
+
   it("keeps the stamp of the fetch, reads a file with none, and refuses a stamp that is not a word", () => {
     const stamped = { ...syntheticBuilt(3), stamp: "1792411200000" };
     const back = decode(encode(stamped));

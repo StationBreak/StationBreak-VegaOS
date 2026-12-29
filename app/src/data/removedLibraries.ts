@@ -1,11 +1,12 @@
 // A library unticked in Settings leaves the air before "Saved.", and programmes a fetch behind live TV no longer finds leave
-// it without moving what airs (Fire `LostRepair`, only their blocks; no successor match here): today's days are repaired over the snapshot the lineup was
+// it without moving what airs (Fire `LostRepair`: only their blocks, or the same programme under its new id): today's days are repaired over the snapshot the lineup was
 // built from (core `repairedDay`), so nothing is asked of the server. What was repaired is recorded (Fire `TodayRepairs`)
 // and laid over the days built afterwards, a restart's and a Channels replan's included, until the day ends. Fire
 // `BuiltInScheduleSource`'s selection repair. No React or Vega imports.
 import {
   composedDay,
   lostRepairedDay,
+  reIdMatch,
   repairedDay,
   type CanonicalId,
   type ChannelDay,
@@ -55,7 +56,11 @@ async function withoutItems(
   run: LineupResult,
   gone: ReadonlySet<CanonicalId>,
   atMs: bigint,
-  repair: typeof repairedDay,
+  repair: (
+    day: ChannelDay,
+    atMs: bigint,
+    gone: ReadonlySet<CanonicalId>,
+  ) => ChannelDay,
 ): Promise<LineupResult> {
   if (gone.size === 0) return run;
   const days: ChannelDay[] = [];
@@ -86,7 +91,26 @@ export async function keptOverRefresh(
   for (const entry of playing.library.snapshot.items) {
     if (!listed.has(entry.item.id)) gone.add(entry.item.id);
   }
-  const without = await withoutItems(playing, gone, atMs, lostRepairedDay);
+  const came =
+    gone.size === 0
+      ? new Map<CanonicalId, CanonicalId>()
+      : reIdMatch(playing.library.snapshot, fresh.library.snapshot, gone);
+  const channels = new Map(
+    fresh.days.map((day) => [day.channel.id.value, day.pool]),
+  );
+  const without = await withoutItems(playing, gone, atMs, (day, at, ids) => {
+    // Only what the channel admits today: the fetch's day for it holds that in its pool.
+    const pool = new Map(
+      channels.get(day.channel.id.value)?.map((item) => [item.id, item]),
+    );
+    const successors = new Map(
+      [...came].flatMap(([from, to]) => {
+        const item = pool.get(to);
+        return item === undefined ? [] : [[from, item] as const];
+      }),
+    );
+    return lostRepairedDay(day, at, ids, successors);
+  });
   if (without === playing) return fresh;
   const record = recordOf(
     account,

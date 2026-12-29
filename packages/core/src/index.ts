@@ -99,6 +99,7 @@ export type { ChannelDay } from "./engine/lineup/channelDays";
 export { ChannelFloors } from "./engine/lineup/channelFloors";
 export { lineupDayInputs } from "./engine/lineup/dayInputs";
 export { lostRepairedDay } from "./engine/lineup/lostRepair";
+export { reIdMatch } from "./engine/lineup/reIdMatch";
 export { repairedDay } from "./engine/lineup/repairedDay";
 export { composedDay } from "./scheduler/dayTail";
 export { isKidChannel } from "./engine/lineup/kidStatus";

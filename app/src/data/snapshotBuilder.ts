@@ -169,6 +169,9 @@ export function buildSnapshot(input: SnapshotInput): BuiltSnapshot {
         tags: media.tags,
         studios: media.studios,
         name: media.name,
+        ...(media.providerIds.size === 0
+          ? {}
+          : { providerIds: pickEngineProviderIds(media.providerIds) }),
       });
     }
   }

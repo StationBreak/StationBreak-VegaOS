@@ -526,6 +526,8 @@ export interface RuleItem {
   readonly tags: readonly string[];
   readonly studios: readonly string[];
   readonly name: string | null;
+  /** As `RuleSeries.providerIds`, when the item has any: how a re-added item is known again (`reIdMatch`). Never logged. */
+  readonly providerIds?: ReadonlyMap<string, string>;
 }
 
 /**
