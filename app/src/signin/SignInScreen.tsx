@@ -451,6 +451,7 @@ export const SignInScreen = ({
                 preferred={focusOn === "username"}
                 editable={!busy}
                 testID="signin-username"
+                error={problem?.invalid === true ? problem.message : undefined}
               />
               {problem?.invalid === true && (
                 // Under the field, the sentence alone (Fire `FieldError`).

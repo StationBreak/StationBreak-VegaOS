@@ -268,6 +268,8 @@ export const SetupField = (props: {
   readonly editable?: boolean;
   readonly inputRef?: React.Ref<TextInput>;
   readonly testID?: string;
+  /** What is wrong with the entry: said with the field's name (Fire `TvTextField` `error(it)`). */
+  readonly error?: string;
 }) => {
   const styles = useScaledStyles(stylesFor);
   const type = useSetupType();
@@ -280,7 +282,13 @@ export const SetupField = (props: {
       ref={props.inputRef}
       testID={props.testID}
       aria-label={props.label}
-      accessibilityHint="Select to type with the on-screen keyboard"
+      // TextInput has no error prop: the message leads the hint, which is read after the label.
+      accessibilityHint={[
+        props.error,
+        "Select to type with the on-screen keyboard",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       value={props.value}
       onChangeText={props.onChangeText}
       onSubmitEditing={props.onSubmit}

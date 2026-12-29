@@ -25,6 +25,8 @@ import {
   buttons,
   captureBack,
   drawn,
+  hintOf,
+  type,
   fields,
   mount,
   preferred,
@@ -215,6 +217,17 @@ describe("the sign-in step", () => {
       expect(drawn(tree)).not.toContain("Username is empty");
       expect(drawn(tree)).toContain("DIDN'T TAKE. AGAIN?");
       expect(preferred(tree)).toEqual(["Username"]);
+      // The focused field says it too (Fire `error(it)`), until the name is typed.
+      expect(hintOf(tree, "Username")).toBe(
+        "Type your username, then choose Sign in. Select to type with the on-screen keyboard",
+      );
+      expect(hintOf(tree, "Password")).toBe(
+        "Select to type with the on-screen keyboard",
+      );
+      type(tree, "Username", "u");
+      expect(hintOf(tree, "Username")).toBe(
+        "Select to type with the on-screen keyboard",
+      );
       act(() => tree.unmount());
     });
 

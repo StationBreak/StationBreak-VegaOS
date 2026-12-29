@@ -92,6 +92,12 @@ export function type(
   });
 }
 
+/** What a screen reader is told about a field, after its label. */
+export const hintOf = (tree: ReactTestRenderer, label: string): unknown =>
+  tree.root.find(
+    (n) => n.props["aria-label"] === label && n.props.placeholder !== undefined,
+  ).props.accessibilityHint;
+
 /** The value in a field. */
 export const valueOf = (tree: ReactTestRenderer, label: string): unknown =>
   tree.root.find(
