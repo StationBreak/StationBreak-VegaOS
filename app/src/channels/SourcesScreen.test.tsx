@@ -143,6 +143,9 @@ describe("SourcesScreen", () => {
       width: "50%",
     });
     act(() => button("Genres").props.onPress());
+    // A screen reader is told which tab is open (Fire `selected`).
+    expect(button("Genres").props.selected).toBe(true);
+    expect(button("Tags").props.selected).toBe(false);
     expect(row(`${first.text}, Updates itself`).props.checked).toBe(true);
     act(() => row(`${first.text}, Updates itself`).props.onPress());
     expect(onChange).toHaveBeenCalledWith({ sources: [] });

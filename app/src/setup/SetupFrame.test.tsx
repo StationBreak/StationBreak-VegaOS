@@ -148,3 +148,14 @@ describe("a setup screen's ground (Fire's screenLift)", () => {
     act(() => tree.unmount());
   });
 });
+
+it("tells a screen reader which button is selected", () => {
+  const tree = mount(
+    <SetupButton label="Test" onPress={() => undefined} selected />,
+  );
+  const host = tree.root.find(
+    (n) => typeof n.type === "string" && n.props.role === "button",
+  );
+  expect(host.props.accessibilityState).toMatchObject({ selected: true });
+  act(() => tree.unmount());
+});
