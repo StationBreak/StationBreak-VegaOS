@@ -421,7 +421,10 @@ describe("ChannelsRoute reset", () => {
     act(async () => {
       await jest.advanceTimersByTimeAsync(0);
     });
-  async function resetting(store: ChoicesKeeper = keeper) {
+  async function resetting(
+    store: ChoicesKeeper = keeper,
+    props: Partial<React.ComponentProps<typeof ChannelsRoute>> = {},
+  ) {
     const onDone = jest.fn();
     const onReplanning = jest.fn();
     const kept = jest.fn();
@@ -435,7 +438,7 @@ describe("ChannelsRoute reset", () => {
           fail = () => reject(new Error("synthetic"));
         }),
     );
-    open(store, { onDone, onReplanning });
+    open(store, { ...props, onDone, onReplanning });
     await settle();
     act(() => screen()?.onReset());
     await settle();
@@ -520,6 +523,15 @@ describe("ChannelsRoute reset", () => {
     act(() => screen()?.onClose());
     expect(reset.onDone.mock.calls).toEqual([[RUN, null]]);
     expect(mockReplanned).toHaveBeenCalledTimes(1);
+  });
+
+  it("closed from outside after a rejected plan, it closes at once", async () => {
+    const leaveRef: { current: (() => void) | null } = { current: null };
+    const reset = await resetting(spied().store, { leaveRef });
+    await act(async () => reset.fail());
+    await settle();
+    act(() => leaveRef.current?.());
+    expect(reset.onDone.mock.calls).toEqual([[RUN, null]]);
   });
 
   it("opening a row takes the rejected plan's line down", async () => {
@@ -674,6 +686,44 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     await act(async () => leaveRef.current?.());
     expect(mockReplanned).toHaveBeenCalledTimes(1);
     expect(onDone).toHaveBeenCalledWith(expect.anything(), null);
+  });
+
+  it("closed from outside with a save still out, it plans once that save is in", async () => {
+    const spies = [
+      jest
+        .spyOn(channelEdit, "draftEdit")
+        .mockReturnValue({ tier: null } as never),
+      jest
+        .spyOn(channelEdit, "deletePlan")
+        .mockReturnValue({ kind: "edit", edit: change } as never),
+      jest.spyOn(channelsModel, "rowsOf").mockReturnValue([]),
+    ];
+    let saveIn: (outcome: unknown) => void = () => undefined;
+    const edit = jest.fn(() => new Promise((resolve) => (saveIn = resolve)));
+    const onDone = jest.fn();
+    const leaveRef: { current: (() => void) | null } = { current: null };
+    open(
+      {
+        read: () => Promise.resolve(ON),
+        write: () => Promise.resolve(true),
+        forget: () => Promise.resolve(true),
+      },
+      { run: { ...RUN, edit } as unknown as LineupResult, onDone, leaveRef },
+    );
+    await settle();
+    await act(async () => screen()?.onEdit(change.id.value));
+    await settle();
+    await act(async () => mockEdit?.onDelete());
+    await act(async () => leaveRef.current?.());
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(mockReplanned).not.toHaveBeenCalled();
+    // The app takes the screen away once it has closed.
+    act(() => tree?.unmount());
+    await act(async () => saveIn({ kind: "saved", lineup: RUN.lineup }));
+    await settle();
+    expect(mockReplanned).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledTimes(1);
+    spies.forEach((spy) => spy.mockRestore());
   });
 
   it("says a change that was not saved", async () => {
