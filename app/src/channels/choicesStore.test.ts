@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import type { KeyValueStore } from "../storage/deviceStore";
+import { trace } from "../debugTrace";
 import { ChoicesStore, choicesKey } from "./choicesStore";
 import { encodeChoices, type ViewerChoices } from "./viewerChoices";
 
 // The real AsyncStorage is never touched: every store here is given a fake.
+jest.mock("../debugTrace", () => ({ trace: jest.fn() }));
 jest.mock(
   "@react-native-async-storage/async-storage",
   () => ({ __esModule: true, default: {} }),
@@ -146,7 +148,9 @@ describe("ChoicesStore", () => {
     expect(await store.read(SERVER, USER)).toEqual([]);
     await store.write(SERVER, USER, CHOICES);
     memory.failRemove = true;
+    expect(trace).not.toHaveBeenCalled();
     expect(await store.forget(SERVER, USER)).toBe(false);
+    expect(trace).toHaveBeenCalledWith("choices:forget", "failed");
     expect(await store.read(SERVER, USER)).toEqual(CHOICES);
   });
 

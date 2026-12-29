@@ -132,6 +132,7 @@ const REVIEWED: Record<string, string> = {
   '"snapshot:save", kept === true ? "saved" : "failed"':
     "one of two fixed words (saved, failed)",
   '"days:prepare", "start"': "a fixed word",
+  '"choices:forget", "failed"': "two fixed words",
   '"days:prepare", "done"': "a fixed word",
   '"days:prepare", isStepsCancelled(e) ? "cancelled" : "failed"':
     "one of two fixed words (cancelled, failed)",

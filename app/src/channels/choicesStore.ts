@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
+import { trace } from "../debugTrace";
 import { DEVICE_STORE, type KeyValueStore } from "../storage/deviceStore";
 import { plannerKey } from "../storage/plannerKey";
 import {
@@ -71,6 +72,8 @@ export class ChoicesStore {
       await this.store.removeItem(key);
       return true;
     } catch {
+      // The old choices can come back where no stored lineup governs, and nothing else says so (#759).
+      trace("choices:forget", "failed");
       return false;
     }
   }
