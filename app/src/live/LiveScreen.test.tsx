@@ -5980,6 +5980,18 @@ describe("LiveScreen", () => {
       expect(shown()).toContain("Show b");
     });
 
+    it("the dead programme's visit is left as the slate goes up, not when it ends (Fire deadItem)", async () => {
+      const leave = jest.spyOn(LiveReporting.prototype, "leave");
+      const { pending } = open(40);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      leave.mockClear();
+      act(() => controller().deps.onError("timeout"));
+      expect(shown()).toContain("TECHNICAL DIFFICULTIES");
+      expect(leave).toHaveBeenCalledTimes(1);
+      leave.mockRestore();
+    });
+
     it("with 30 min or less left: the slate holds 3 s, then the next show plays from its start", async () => {
       const { pending } = open(40);
       await kill(pending);
