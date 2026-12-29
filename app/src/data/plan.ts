@@ -9,7 +9,6 @@ import {
   createLineup,
   isViewerMade,
   type Lineup,
-  type LineupChannel,
   type LineupEdit,
 } from "@stationbreak/core";
 import type { StoredEdit } from "../lineup/lineupKeeper";
@@ -190,8 +189,11 @@ export interface PlanArgs {
   readonly onReplanned?: (lineup: Lineup, meta: RefreshMeta) => void;
   /** The account's stored lineup, for edits and the plans that start from it; omitted when nothing can be stored. */
   readonly port?: LineupPort;
-  /** Channels a plan from nothing keeps: the viewer's own, which Reset channels never deletes (Fire `LineupService.reset`). */
-  readonly keptOnReset?: readonly LineupChannel[];
+  /**
+   * The lineup a plan from nothing replaces (Reset channels). It keeps the viewer's own channels, which a reset never
+   * deletes, and their pending moved notices (Fire `LineupService.reset`).
+   */
+  readonly replacedOnReset?: Lineup;
   /**
    * Told every set of days this plan builds (the first, and any `daysAt` or `prepareDays` builds after it), with the lineup they
    * were built from and the moment: the caller keeps them on disk (Fire's `PersistedDays.save` after a cold build). A throw is
@@ -283,7 +285,7 @@ function basisOf(args: PlanArgs) {
   // A lineup not yet finalised is chosen afresh, so the viewer's channels in it are kept like a reset's.
   const kept =
     current === null
-      ? (args.keptOnReset ?? [])
+      ? (args.replacedOnReset?.channels.filter(isViewerMade) ?? [])
       : current.finalised
         ? []
         : current.channels.filter(isViewerMade);
@@ -327,6 +329,7 @@ function plannedLineup(snapshot: RuleSnapshot, args: PlanArgs) {
     {
       withoutCollections: args.withoutCollections === true,
       kept: basis.kept,
+      movedNotices: args.replacedOnReset?.movedNotices,
       useMyCollections: args.useMyCollections,
     },
   );
@@ -354,6 +357,7 @@ async function plannedLineupAsync(
     {
       withoutCollections: args.withoutCollections === true,
       kept: basis.kept,
+      movedNotices: args.replacedOnReset?.movedNotices,
       useMyCollections: args.useMyCollections,
     },
   );
@@ -446,7 +450,7 @@ function assemble(
       ...args,
       choices,
       nowMs: atMs,
-      keptOnReset: undefined,
+      replacedOnReset: undefined,
       // No choices is Reset channels (from nothing), unless the switch came with them: a switch alone leaves the lineup as stored.
       stored:
         (fromNothing ?? (choices.length === 0 && household === undefined))
@@ -475,9 +479,7 @@ function assemble(
           useMyCollections:
             household ?? (reset ? from.lineup.useMyCollections : undefined),
           stored: reset ? null : from,
-          keptOnReset: reset
-            ? from.lineup.channels.filter(isViewerMade)
-            : undefined,
+          replacedOnReset: reset ? from.lineup : undefined,
         },
         { budgetMs: BACKGROUND_BUDGET_MS, pause: backgroundYield, ...pacing },
       );
