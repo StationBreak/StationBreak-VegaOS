@@ -4008,7 +4008,7 @@ describe("App launch", () => {
       act(() => tree.unmount());
     });
 
-    it("a fetch that built nothing (the chosen libraries are gone) leaves the stored lineup playing", async () => {
+    it("a fetch that built nothing (the chosen libraries are gone) stops live TV for the card that says so", async () => {
       held();
       mockStored.answer = STORED_RUN;
       const tree = await mount(<App />);
@@ -4020,6 +4020,33 @@ describe("App launch", () => {
           value: {
             ...FRESH_RUN,
             counts: { selectionEmpty: true, listedLibraries: 1 },
+          },
+        });
+      });
+      expect(texts(tree)).toContain("PRESS OK TO CHOOSE LIBRARIES");
+      // The libraries are back at the next look: live TV again, with no picker.
+      await act(async () => {
+        for (const listener of [...mockAppListeners]) listener("active");
+      });
+      await act(async () => {
+        mockLoads[1].settle({ kind: "ok", value: FRESH_RUN });
+      });
+      expect(mockLive.props?.run).toBe(FRESH_RUN);
+      act(() => tree.unmount());
+    });
+
+    it("a fetch that built nothing (the server lists no library) leaves the stored lineup playing", async () => {
+      held();
+      mockStored.answer = STORED_RUN;
+      const tree = await mount(<App />);
+      await settle();
+      await behind();
+      await act(async () => {
+        mockLoads[0].settle({
+          kind: "ok",
+          value: {
+            ...FRESH_RUN,
+            counts: { selectionEmpty: true, listedLibraries: 0 },
           },
         });
       });

@@ -1210,10 +1210,20 @@ const AppScreens = ({
           if (sessionLost(result.error)) service.signOut();
           return;
         }
-        // Libraries that are gone or none listed is a fetch that built nothing: the stored lineup keeps playing.
-        if (nothingBuilt(result.value.counts) !== null) {
+        // A fetch that built nothing. Every chosen library gone stops live TV for the card that says so, as Fire's (spec 26);
+        // a server that lists none keeps the stored lineup playing.
+        const nothing = nothingBuilt(result.value.counts);
+        if (nothing !== null) {
           trace("refresh:failed", "empty");
           state.refusedAt = Date.now();
+          const at = screenNow.current;
+          if (
+            nothing === "selectionGone" &&
+            at.kind === "channels" &&
+            at.view === "live"
+          ) {
+            setScreen({ kind: "selectionGone", noneListed: false });
+          }
           return;
         }
         const playing = screenNow.current;
@@ -1225,6 +1235,11 @@ const AppScreens = ({
         state.fetched = fresh;
         state.fetchedAt = Date.now();
         const now = screenNow.current;
+        // The libraries are back: live TV again, without the picker.
+        if (now.kind === "selectionGone" && !now.noneListed) {
+          setScreen({ kind: "channels", run: fresh, view: "live" });
+          return;
+        }
         if (
           // An edit that landed during this fetch is not surely in it: the next one has it.
           state.edits === edits &&
@@ -1276,13 +1291,17 @@ const AppScreens = ({
   refreshDue.current = (returned) => {
     const state = behind.current;
     const now = screenNow.current;
-    if (state === null || state.busy || now.kind !== "channels") return;
+    // The gone-libraries card asks too: the libraries may be back.
+    const gone = now.kind === "selectionGone" && !now.noneListed;
+    if (state === null || state.busy || (now.kind !== "channels" && !gone)) {
+      return;
+    }
     if (Date.now() - state.fetchedAt < STAY_CURRENT_MS) return;
     // A fetch the server answered and that was refused would be read whole again for the same answer: as Fire, whose periodic
     // job is 6 hours apart, only a return asks sooner. A server that could not be reached is asked at each check.
     if (!returned && Date.now() - state.refusedAt < STAY_CURRENT_MS) return;
     // The lineup in use is the old one now, whatever made it.
-    state.stale.add(now.run);
+    if (now.kind === "channels") state.stale.add(now.run);
     state.fetch();
   };
   const appState = useKeplerAppStateManager();
