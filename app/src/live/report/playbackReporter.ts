@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
-import type {
-  ItemId,
-  MediaSourceId,
-  PlaySessionId,
-} from "@stationbreak/core";
+import type { ItemId, MediaSourceId, PlaySessionId } from "@stationbreak/core";
 import type { PlayMethod } from "@stationbreak/core";
 import type { Session } from "@stationbreak/core";
 import { ReportCalls, type ReportServer } from "./reportCalls";
@@ -177,6 +173,14 @@ export class PlaybackReporter {
     this.enqueue({ type: "Leave", at: this.clock.now() });
   }
 
+  /**
+   * A new live screen takes the reporter over: the one before closed it, as after a crash recovery (`LiveRecovery`
+   * mounts a fresh screen for the same reporter; Fire's `recoverFrom` keeps its run's). Not after [abort].
+   */
+  reopen(): void {
+    if (!this.aborted) this.closed = false;
+  }
+
   /** The run ended: leaves any open item, sends what is queued, then the reporter ignores everything. */
   close(): void {
     if (this.closed) return;
@@ -224,7 +228,8 @@ export class PlaybackReporter {
       const event = this.queue.shift();
       if (event === undefined) break;
       const keepGoing = await this.reportWorker.handle(event);
-      if (!keepGoing || this.aborted) break;
+      // A Close that a `reopen` has overtaken does not end the loop: what was queued since still goes.
+      if ((!keepGoing && this.closed) || this.aborted) break;
     }
     this.draining = false;
     const done = this.onDrained;

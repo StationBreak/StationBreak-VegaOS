@@ -139,4 +139,21 @@ describe("PlaybackReporterLifecycle", () => {
     }
     expect(ledger.size).toBe(WatchLedger.MAX_ENTRIES);
   });
+
+  it("reopen takes a closed reporter back, its Close still queued or not, but never an aborted one", async () => {
+    const rig = new Rig();
+    rig.reporter.sittingStarted(1);
+    rig.visit(1, "a".repeat(32));
+    rig.reporter.close();
+    rig.reporter.reopen();
+    rig.reporter.sittingStarted(2);
+    rig.visit(2, "b".repeat(32));
+    await rig.at(30_000);
+    expect(rig.kinds()).toEqual(["userdata", "start"]);
+    rig.reporter.abort();
+    rig.reporter.reopen();
+    rig.visit(2, "c".repeat(32));
+    await rig.at(100_000);
+    expect(rig.kinds()).toEqual(["userdata", "start"]);
+  });
 });

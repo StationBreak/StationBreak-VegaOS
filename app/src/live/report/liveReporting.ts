@@ -45,6 +45,7 @@ export class LiveReporting {
     private readonly now: () => number = () => Date.now(),
     private readonly sittingId = 1,
   ) {
+    reporter?.reopen();
     this.visiting = new Visiting(reporter);
   }
 
