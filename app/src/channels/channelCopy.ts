@@ -8,14 +8,13 @@ import {
   canAddCustom,
   FREE_CUSTOM_CHANNELS,
   openChannel,
-  sourceLabelsOf,
   type ChannelDraft,
   type ChannelId,
   type Lineup,
 } from "@stationbreak/core";
 import { ORDER_NAMES } from "./channelSheetText";
 import { TIER_NAMES } from "./familyText";
-import type { ChannelLibrary } from "./channelSources";
+import { labelsFor, type ChannelLibrary } from "./channelSources";
 import { PRO_ENTITLED } from "../kids/proGate";
 import { findPbkdfPort } from "../kids/pbkdfPort";
 
@@ -89,14 +88,7 @@ export function copySummary(
   draft: ChannelDraft,
   library?: ChannelLibrary,
 ): string {
-  const names =
-    library &&
-    sourceLabelsOf(
-      library.snapshot,
-      library.collectionNames,
-      new Map(),
-      draft.sources,
-    );
+  const names = library && labelsFor(library, draft.sources);
   // A genre or tag is its own name. The rest are IDs: one the library does not name is left out, never shown.
   const sources = draft.sources
     .flatMap((s) => {

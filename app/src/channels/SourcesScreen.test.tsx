@@ -44,10 +44,16 @@ jest.mock("@shopify/flash-list", () => ({
     data: readonly unknown[];
     renderItem: (entry: { item: unknown }) => React.JSX.Element;
     ListHeaderComponent: React.ReactElement;
+    ListEmptyComponent: React.ReactElement | null;
   }) => [
     <mockReact.Fragment key="head">
       {props.ListHeaderComponent}
     </mockReact.Fragment>,
+    props.data.length === 0 ? (
+      <mockReact.Fragment key="empty">
+        {props.ListEmptyComponent}
+      </mockReact.Fragment>
+    ) : null,
     ...props.data.map((item, i) => (
       <mockReact.Fragment key={i}>
         {props.renderItem({ item })}
@@ -186,6 +192,32 @@ describe("SourcesScreen", () => {
     });
   });
 
+  it("opens on the libraries, named by the server, and ticks one whole", () => {
+    const [id] = [...RUN.library.snapshot.libraries];
+    const onChange = jest.fn();
+    const page = (libraryNames: ReadonlyMap<string, string> | null) => (
+      <SourcesScreen
+        {...NARROW}
+        leaveOut={[]}
+        library={{ ...RUN.library, libraryNames }}
+        sources={[]}
+        onChange={onChange}
+        onDone={jest.fn()}
+      />
+    );
+    act(() => {
+      tree = create(page(new Map([[id, "Shows"]])));
+    });
+    act(() => row("Shows, Updates itself").props.onPress());
+    expect(onChange).toHaveBeenCalledWith({
+      sources: [{ kind: "library", key: id, label: "Shows" }],
+    });
+    act(() => tree!.update(page(null)));
+    expect(JSON.stringify(tree!.toJSON())).toContain(
+      "Library names can't be read right now",
+    );
+  });
+
   it("does not say a single film updates itself", () => {
     const films = {
       ...RUN.library,
@@ -254,6 +286,7 @@ describe("SourcesScreen", () => {
     expect(
       unlistedRows([listed.source], sourceRows(RUN.library, "genre", "")),
     ).toEqual([]);
+    act(() => button("Collections").props.onPress());
     // Never the ID.
     expect(row("An unnamed collection, Updates itself").props.checked).toBe(
       true,
@@ -348,7 +381,7 @@ describe("SourcesScreen", () => {
       tree = create(page(false));
     });
     expect(tree!.root.findAllByType(NarrowRows)).toHaveLength(0);
-    expect(button("Collections").props.preferred).toBe(true);
+    expect(button("Libraries").props.preferred).toBe(true);
     // Not among the tabs.
     expect(
       tree!.root

@@ -21,8 +21,8 @@ export function TickList(props: {
   readonly onChange: (ticked: readonly DraftSource[]) => void;
   /** What scrolls with the rows, above them. */
   readonly header: React.ReactElement;
-  /** Says there is nothing to list when there are no rows. */
-  readonly sayEmpty: boolean;
+  /** What is said when there are no rows; null says nothing. */
+  readonly empty: string | null;
 }): React.JSX.Element {
   const styles = useScaledStyles(stylesFor);
   const { rows, ticked } = props;
@@ -30,9 +30,9 @@ export function TickList(props: {
     <FlashList
       ListHeaderComponent={props.header}
       ListEmptyComponent={
-        props.sayEmpty ? (
-          <Text style={styles.text}>Nothing here yet</Text>
-        ) : null
+        props.empty === null ? null : (
+          <Text style={styles.text}>{props.empty}</Text>
+        )
       }
       style={styles.list}
       data={rows}

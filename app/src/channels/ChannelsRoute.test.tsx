@@ -28,6 +28,7 @@ let mockScreen: {
   onEdit(channelId: string): void;
   focus?: string | null;
   ctx?: { lineup: unknown; planned?: unknown };
+  library?: { libraryNames?: ReadonlyMap<string, string> | null };
 } | null = null;
 jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
 let mockEdit: { onDelete(): void; onBack(): void } | null = null;
@@ -113,6 +114,19 @@ function open(
 }
 
 describe("ChannelsRoute opening read", () => {
+  it("reads the server's library names and hands them to the screen", async () => {
+    const libraries = jest.fn(() =>
+      Promise.resolve([{ id: "l1", name: "Shows" }]),
+    );
+    open(
+      { read: () => Promise.resolve([]), write: jest.fn(), forget: jest.fn() },
+      { libraries, run: { ...RUN, library: {} } as unknown as LineupResult },
+    );
+    await act(async () => {});
+    expect(screen()?.library?.libraryNames).toEqual(new Map([["l1", "Shows"]]));
+    expect(libraries).toHaveBeenCalledTimes(1);
+  });
+
   it("opens the list on the row of the channel the live screen is on", async () => {
     const run = {
       ...RUN,
