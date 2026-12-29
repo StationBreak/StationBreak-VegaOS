@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { LineupResult } from "../data/lineupSource";
 import * as channelEdit from "./channelEdit";
 import * as channelsModel from "./channelsModel";
-import { ChannelsRoute } from "./ChannelsRoute";
+import { BUILDER_WAIT_MS, ChannelsRoute } from "./ChannelsRoute";
 import { STORE_CALL_LIMIT_MS, type ChoicesKeeper } from "./choicesWriter";
 import type { ViewerChoices } from "./viewerChoices";
 
@@ -765,6 +765,28 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
       expect(onDone.mock.calls[0][0]).toBe(outcome === "lands" ? planned : run);
     },
   );
+
+  it("says channels are still getting ready when the change before it takes long, then opens", async () => {
+    let saveIn: (outcome: unknown) => void = () => undefined;
+    const edit = jest.fn(() => new Promise((resolve) => (saveIn = resolve)));
+    const { store, run } = await openStored(edit);
+    await act(async () => screen()?.onSave(ON, change));
+    act(() => tree?.unmount());
+    mockScreen = null;
+    open(store, { run });
+    const said = () => JSON.stringify(tree?.toJSON());
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(BUILDER_WAIT_MS - 1);
+    });
+    expect(said()).toContain("Loading channels...");
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+    });
+    expect(said()).toContain("Channels are still getting ready.");
+    await act(async () => saveIn({ kind: "saved", lineup: RUN.lineup }));
+    await settle();
+    expect(screen()).not.toBeNull();
+  });
 
   it("tells the replan which channels were switched on", async () => {
     await openStored(jest.fn(() => Promise.resolve({ kind: "saved" })));

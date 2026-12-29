@@ -248,15 +248,20 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const [redrawn, setRedrawn] = useState(0);
 
   const fromStored = useRef(stored);
+  // True once the wait for the changes before this screen has been long enough to say so (#759).
+  const [behindEdits, setBehindEdits] = useState(false);
   useEffect(() => {
     let live = true;
     if (fromStored.current) {
+      const line = setTimeout(() => setBehindEdits(true), BUILDER_WAIT_MS);
       // Not before every change is in, so the screen never opens behind one.
       edits.then(() => {
+        clearTimeout(line);
         if (live) setOpened(NO_CHOICES);
       });
       return () => {
         live = false;
+        clearTimeout(line);
       };
     }
     const keeper = opening.current;
@@ -697,7 +702,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
             { marginLeft: insets.left, marginTop: insets.top },
           ]}
         >
-          Loading channels...
+          {behindEdits ? NOT_READY : "Loading channels..."}
         </Text>
       </View>
     );
