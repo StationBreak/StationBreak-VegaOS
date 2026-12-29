@@ -9,6 +9,7 @@ import { writeRules } from "../../rules/writer";
 import { NO_LIBRARY, SERVER } from "../../testing/catalogFixtures";
 import { ExampleFiles } from "../../testing/exampleFiles";
 import { draftFromRules, type ChannelDraft } from "../channelDraft";
+import { tierOfNumber } from "../familyTier";
 import { draftProblem } from "../draftProblems";
 import { draftToRules, type RulesTarget } from "../draftRules";
 
@@ -159,6 +160,16 @@ describe("draftFromRules (#736)", () => {
       ["pick", ID],
       ["library", ID],
     ]);
+  });
+
+  it("takes the tier from the channel's number", () => {
+    const rules = read({ formatVersion: 7 });
+    const tierAt = (number: number | null) =>
+      draftFromRules(rules, (s) => s.key, number).tier;
+    expect([1, 40, 500, null].map(tierAt)).toEqual(
+      [1, 40, 500, null].map((n) => tierOfNumber(n)),
+    );
+    expect(tierAt(1)).toBe("tots");
   });
 
   it("keeps a field it does not know, wherever it is, as other settings", () => {

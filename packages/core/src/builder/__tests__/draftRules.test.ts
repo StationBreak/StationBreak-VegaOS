@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
+import { splitmix64 } from "../../primitives/splitmix64";
 import { readRulesText } from "../../rules/reader";
 import type { ChannelRules } from "../../rules/types";
 import { writeRules } from "../../rules/writer";
@@ -320,4 +321,57 @@ describe("draftToRules", () => {
     );
     expect(rules.sources).toMatchObject([{ kind: "series", id: ID }]);
   });
+});
+
+// Fire's `fromRulesRoundTripsToRules`, over fifty drafts from a fixed seed.
+function randomDraft(n: number): ChannelDraft {
+  let state = BigInt(n);
+  const below = (bound: number) => {
+    state = splitmix64(state);
+    return Number(BigInt.asUintN(64, state) % BigInt(bound));
+  };
+  const pick = <T>(values: readonly T[]) => values[below(values.length)]!;
+  const pool: DraftSource[] = [
+    { kind: "library", key: ID, label: "L" },
+    { kind: "collection", key: ID, label: "C" },
+    { kind: "tag", key: "late", label: "late" },
+    comedy,
+    { kind: "show", key: ID, label: "S" },
+    { kind: "pick", key: ID, label: "P" },
+  ];
+  const some = (min: number, count: number) => {
+    const left = [...pool];
+    return Array.from(
+      { length: min + below(count) },
+      () => left.splice(below(left.length), 1)[0]!,
+    );
+  };
+  const years = below(2) === 1;
+  const from = 1950 + below(50);
+  const minMinutes = below(2) === 1 ? 1 + below(99) : null;
+  return draft({
+    name: `Channel ${below(100)}`,
+    sources: some(1, 3),
+    leaveOut: some(0, 2),
+    filters: {
+      genres: ["Drama", "Crime"].slice(0, below(3)),
+      yearFrom: years ? from : null,
+      yearTo: years ? from + below(30) : null,
+      minMinutes,
+      maxMinutes: minMinutes === null ? null : minMinutes + below(100),
+      only: pick([null, "films", "shows"] as const),
+      maxRating: pick([null, "G", "PG"]),
+    },
+    order: pick(["shuffle", "rotation", "inOrder"] as const),
+    seriesCap: 1 + below(10),
+    filmCap: 1 + below(10),
+    seed: BigInt(n),
+  });
+}
+
+it("rules built from a draft of a channel's rules are the same rules", () => {
+  for (let n = 0; n < 50; n += 1) {
+    const built = draftToRules(randomDraft(n), 60, NEW);
+    expect(text(draftToRules(from(built), 60, NEW))).toEqual(text(built));
+  }
 });
