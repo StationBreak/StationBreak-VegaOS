@@ -102,6 +102,8 @@ export interface ChannelsRouteProps {
   readonly about?: string;
   /** The number of the channel the live screen is on: the list opens on its row (Fire). */
   readonly playing?: number;
+  /** Holds, while this screen is up, the way to close it from outside: the app going to the background. */
+  readonly leaveRef?: React.MutableRefObject<(() => void) | null>;
 }
 
 const NO_CHOICES: ViewerChoices = [];
@@ -630,6 +632,22 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       () => failed("Couldn't save the channel. Try again."),
     );
   }, [editing, run, store]);
+
+  // The app left the screen (Fire `CloseGuideOnPause`): closed as with Back, whatever is open in it. A save still out
+  // is planned for with the rest.
+  const { leaveRef } = props;
+  useEffect(() => {
+    if (leaveRef === undefined) return undefined;
+    leaveRef.current = () => {
+      if (saving.current) changed.current = true;
+      // Back would only take a failed plan's line down.
+      if (failed === "replan" && editing === null) onDone(run, null);
+      else onClose();
+    };
+    return () => {
+      leaveRef.current = null;
+    };
+  }, [leaveRef, failed, editing, run, onDone, onClose]);
 
   // Not while it saves: the copy would then be made and tuned after the viewer had backed out of it.
   const onLeaveCopy = useCallback(() => {

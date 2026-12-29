@@ -388,6 +388,7 @@ const mockChannels: {
     run?: unknown;
     onReplanning?: (replanning: Promise<unknown>) => void;
     onDone?: (next: unknown, watch: number | null) => void;
+    leaveRef?: { current: (() => void) | null };
     about?: string;
   } | null;
 } = { props: null };
@@ -2023,6 +2024,18 @@ describe("App launch", () => {
         expect(mockLive.props?.run).toBe(fresh);
         expect(mockLive.props?.channelsSlot).toBeFalsy();
         expect(mockLive.mounts).toBe(mounts);
+        act(() => tree.unmount());
+      });
+
+      it("going to the background closes Channels by the screen's own way out", async () => {
+        const tree = await live();
+        await act(async () => {
+          mockLive.props?.onChannels?.();
+        });
+        const leave = jest.fn();
+        mockChannels.props!.leaveRef!.current = leave;
+        act(() => mockLive.props?.onCloseSlot?.());
+        expect(leave).toHaveBeenCalledTimes(1);
         act(() => tree.unmount());
       });
 

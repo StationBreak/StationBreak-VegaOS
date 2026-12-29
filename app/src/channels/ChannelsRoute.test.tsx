@@ -654,6 +654,28 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     expect(store.write).not.toHaveBeenCalled();
   });
 
+  it("closed from outside, it plans a saved change and hands the screen back", async () => {
+    const edit = jest.fn(() => Promise.resolve({ kind: "saved" }));
+    await openStored(edit);
+    const onDone = jest.fn();
+    const leaveRef: { current: (() => void) | null } = { current: null };
+    act(() => tree?.unmount());
+    open(
+      {
+        read: () => Promise.resolve(ON),
+        write: () => Promise.resolve(true),
+        forget: () => Promise.resolve(true),
+      },
+      { run: { ...RUN, edit } as unknown as LineupResult, onDone, leaveRef },
+    );
+    await settle();
+    await act(async () => screen()?.onSave(ON, change));
+    await settle();
+    await act(async () => leaveRef.current?.());
+    expect(mockReplanned).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith(expect.anything(), null);
+  });
+
   it("says a change that was not saved", async () => {
     await openStored(jest.fn(() => Promise.resolve({ kind: "failed" })));
     await act(async () => screen()?.onSave(ON, change));

@@ -505,6 +505,8 @@ const AppScreens = ({
   // The lineup the last change in Settings, Libraries built, while the panel is up: the live screen under it keeps playing the old one
   // until the panel closes (`leaveLibraries`), as Channels does.
   const rebuilt = useRef<LineupResult | null>(null);
+  // Closes the Channels screen as Back does, while it is up.
+  const leaveChannels = useRef<(() => void) | null>(null);
   // Live TV on a lineup a change built: the same live screen, which swaps the lineup in and keeps playing (Fire's guide reloads in place).
   const rebuiltScreen = (
     now: Extract<Screen, { kind: "channels" }>,
@@ -1535,6 +1537,7 @@ const AppScreens = ({
                 run={run}
                 about={live.about}
                 playing={live.playing}
+                leaveRef={leaveChannels}
                 store={choicesKeeperFor(run, holder)}
                 mustStore={run.source === "server"}
                 // A replan runs behind the live screen, which keeps playing: when it lands the lineup is swapped in (no re-key), unless the
@@ -1626,10 +1629,13 @@ const AppScreens = ({
               />
             ) : undefined
           }
-          // The Libraries panel closes as with Back (a change still out goes on). Channels and About only plan their saved changes
-          // when they close themselves, so they are left open.
+          // Each closes as with Back: a library change still out goes on, and Channels and About plan their saved changes.
           onCloseSlot={
-            live.view === "libraries" ? () => leaveLibraries(live) : undefined
+            live.view === "libraries"
+              ? () => leaveLibraries(live)
+              : live.view === "manage"
+                ? () => leaveChannels.current?.()
+                : undefined
           }
           onLibraries={
             run.source === "server" ? () => changeLibraries(run) : undefined
