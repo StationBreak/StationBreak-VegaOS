@@ -598,6 +598,44 @@ describe("LiveScreen", () => {
     expect(pending).toHaveLength(2);
   });
 
+  it("the server still hears what plays after LiveRecovery's fresh screen", async () => {
+    const ITEM = "aaaaaaaabbbbbbbbccccccccdddddddd";
+    const days = [dayOf(1, [[0, 24 * 60, ITEM, 0]])];
+    const rig = new Rig();
+    const { source, pending } = fakePlayback();
+    const reported = {
+      ...TARGET,
+      report: {
+        sourceId: mediaSourceId("src"),
+        playSessionId: null,
+        playMethod: "Transcode",
+        runtime: null,
+      },
+    } as unknown as PlaybackTarget;
+    act(() => {
+      mounted = create(
+        <LiveRecovery>
+          <LiveScreen
+            kidsLock={null}
+            run={{ ...RUN, days, daysAt: () => days } as LineupResult}
+            playback={source}
+            reporter={rig.reporter}
+            onExit={jest.fn()}
+          />
+        </LiveRecovery>,
+      );
+    });
+    controller().start.mockImplementation(() => {
+      throw new Error("boom");
+    });
+    await act(async () => pending[0].answer(reported));
+    await act(async () => jest.advanceTimersByTimeAsync(CRASH_BACKOFF_MS));
+    await act(async () => pending[1].answer(reported));
+    act(() => controller().deps.onPlaying());
+    await act(async () => jest.advanceTimersByTimeAsync(31_000));
+    expect(rig.kinds()).toEqual(["userdata", "start"]);
+  });
+
   describe("a describe that never settles (DESCRIBE_TIMEOUT_MS)", () => {
     it("ends as a failed describe does: the card shows after the deadline, the player is stopped and the source released", async () => {
       const { source } = fakePlayback();

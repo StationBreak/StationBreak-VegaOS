@@ -795,6 +795,10 @@ export function LiveScreen(props: LiveScreenProps) {
   if (reporting.current === null) {
     reporting.current = new LiveReporting(props.reporter ?? null);
   }
+  // Before the effects that report: a screen mounted after a crash recovery takes back the reporter the last one closed.
+  useEffect(() => {
+    props.reporter?.reopen();
+  }, [props.reporter]);
 
   // The flip settler is made once `tune` exists (below); declared here so the teardown can reach it.
   const settler = useRef<FlipSettler | null>(null);
