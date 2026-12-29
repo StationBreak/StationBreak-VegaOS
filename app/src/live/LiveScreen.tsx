@@ -1325,11 +1325,12 @@ export function LiveScreen(props: LiveScreenProps) {
   }
 
   // Days restored from disk lay themselves out on first read. Once a picture is up they are laid out ahead, one channel at
-  // a time, so the guide does not lay out every day when it opens. Not during the launch's tune, which it slows (#903).
+  // a time, so the guide does not lay out every day when it opens. Not during a tune, the launch's or a later one, which it
+  // slows (#903): a tune stops it, and it goes on with the days left once the picture is up again.
   // Runs for every run on purpose: a built run's days are already laid out, so only restored ones cost anything. Paced by
   // the defaults, as the app's source is (only tests give it their own pacing).
   useEffect(() => {
-    if (!hasPlayed) return undefined;
+    if (!hasPlayed || standingBy) return undefined;
     let live = true;
     const timer = setTimeout(() => {
       // A day already laid out costs nothing; a cancelled run leaves the rest to their first read.
@@ -1341,7 +1342,7 @@ export function LiveScreen(props: LiveScreenProps) {
       live = false;
       clearTimeout(timer);
     };
-  }, [run, hasPlayed]);
+  }, [run, hasPlayed, standingBy]);
 
   // The days after the ones held are built in the background, paused between steps (8 ms slices), PREPARE_DAYS_DELAY_MS after
   // the first picture is up (never before there is one), for the moment the first channel's day ends (the rollover needs new

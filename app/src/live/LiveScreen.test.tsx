@@ -7183,7 +7183,7 @@ describe("LiveScreen", () => {
   });
 
   describe("restored days are laid out behind the picture (#903)", () => {
-    it("waits for the first picture and WARM_LAYOUTS_DELAY_MS more, and does it once", async () => {
+    it("waits for the first picture and WARM_LAYOUTS_DELAY_MS more", async () => {
       const warm = jest.spyOn(plan, "warmLayouts").mockResolvedValue();
       const { source, pending } = fakePlayback();
       mount(source);
@@ -7203,6 +7203,35 @@ describe("LiveScreen", () => {
       expect(warm).toHaveBeenCalledTimes(1);
       expect(warm.mock.calls[0][0]).toBe(RUN.days);
       expect(warm.mock.calls[0][1]?.isLive?.()).toBe(true);
+      warm.mockRestore();
+    });
+
+    it("stops for a later tune and goes on once its picture is up", async () => {
+      const warm = jest.spyOn(plan, "warmLayouts").mockResolvedValue();
+      const { source, pending } = fakePlayback();
+      mount(source);
+      await act(async () => pending[0].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      act(() => {
+        jest.advanceTimersByTime(WARM_LAYOUTS_DELAY_MS);
+      });
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 0 }));
+      act(() => mockKeyHandler?.({ eventType: "up", eventKeyAction: 1 }));
+      // The flip settles, then its tune is asked for.
+      await act(async () => {
+        jest.advanceTimersByTime(1_000);
+      });
+      expect(warm.mock.calls[0][1]?.isLive?.()).toBe(false);
+      act(() => {
+        jest.advanceTimersByTime(10 * WARM_LAYOUTS_DELAY_MS);
+      });
+      expect(warm).toHaveBeenCalledTimes(1);
+      await act(async () => pending[pending.length - 1].answer(TARGET));
+      act(() => controller().deps.onPlaying());
+      act(() => {
+        jest.advanceTimersByTime(WARM_LAYOUTS_DELAY_MS);
+      });
+      expect(warm).toHaveBeenCalledTimes(2);
       warm.mockRestore();
     });
   });
