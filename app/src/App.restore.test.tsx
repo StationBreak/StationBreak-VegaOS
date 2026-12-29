@@ -1705,6 +1705,7 @@ describe("App launch", () => {
             kind: "ok",
             value: {
               counts: { selectionEmpty: false, listedLibraries: 2 },
+              library: { snapshot: { items: [] } },
               days: [dayOf(1, FULL)],
               channels: [],
               source: "server",
@@ -2233,6 +2234,7 @@ describe("App launch", () => {
           kind: "ok",
           value: {
             counts: { selectionEmpty: false, listedLibraries: 2, ...extra },
+            library: { snapshot: { items: [] } },
             days: [dayOf(1, FULL)],
             channels: [],
             source: "server",
@@ -2304,6 +2306,23 @@ describe("App launch", () => {
           expect(mockLoads[3].chosen).toEqual(BOTH);
           await act(async () => mockLoads[3].settle(built(11n)));
           expect(mockLive.props?.run?.nowMs).toBe(11n);
+          act(() => tree.unmount());
+        });
+
+        it("an update over a lineup held behind the Libraries panel repairs that one, not the one still playing", async () => {
+          const tree = await live();
+          await act(async () => mockLive.props?.onUpdate?.());
+          await startLoads();
+          await open();
+          await ticked();
+          await act(async () => mockLoads[2].settle(built(5n)));
+          mockSelection.load.mockResolvedValue({ kind: "chosen", ids: BOTH });
+          await act(async () => mockLoads[1].settle(built(9n)));
+          await startLoads();
+          const kept = jest.spyOn(removedLibraries, "keptOverRefresh");
+          await act(async () => mockLoads[3].settle(built(11n)));
+          expect(kept.mock.calls[0]![0].nowMs).toBe(5n);
+          kept.mockRestore();
           act(() => tree.unmount());
         });
 
@@ -2608,6 +2627,7 @@ describe("App launch", () => {
           kind: "ok",
           value: {
             counts: { selectionEmpty: false, listedLibraries: 2 },
+            library: { snapshot: { items: [] } },
             days: [dayOf(1, FULL)],
             channels: [{ number: 7 }],
             source: "server",
@@ -2634,6 +2654,27 @@ describe("App launch", () => {
           );
           expect(mockSelection.save).not.toHaveBeenCalled();
           act(() => tree.unmount());
+        });
+
+        it("an update's lineup goes through the repair of today's days, as a background sync's (Fire LostRepair)", async () => {
+          const tree = await live();
+          const kept = jest
+            .spyOn(removedLibraries, "keptOverRefresh")
+            .mockResolvedValue(built(3n).value as never);
+          const playing = mockLive.props!.run;
+          await update();
+          await act(async () => {
+            mockLoads[1].settle(built(9n));
+          });
+          expect(kept.mock.calls[0]![0]).toBe(playing);
+          expect(mockLive.props?.run?.nowMs).toBe(3n);
+          const keeper = kept.mock.calls[0]![3];
+          await keeper.write("while wanted");
+          kept.mockRestore();
+          act(() => tree.unmount());
+          // The screen is gone: a repair finishing late stores nothing.
+          await keeper.write("too late");
+          expect(await keeper.read()).toBe("while wanted");
         });
 
         it("an update that lands under the Channels screen is taken, and closing Channels keeps it", async () => {

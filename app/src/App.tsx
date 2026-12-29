@@ -844,6 +844,30 @@ const AppScreens = ({
     );
   };
 
+  // A sync's lineup over the one playing: programmes the server no longer lists leave today's days without moving the rest
+  // (Fire `LostRepair`, after every sync).
+  const keptOverSync = (
+    playing: LineupResult,
+    fresh: LineupResult,
+    session: Session,
+    wanted: () => boolean,
+  ) => {
+    const repairs = deviceRepairs();
+    return keptOverRefresh(
+      playing,
+      fresh,
+      { server: session.server.id.value, user: session.userId.value },
+      {
+        read: () => repairs.read(),
+        // A library change while this ran: that load's record stands.
+        write: async (text) => {
+          if (wanted()) await repairs.write(text);
+        },
+      },
+      BigInt(Date.now()),
+    );
+  };
+
   // A lineup built by a change: kept for when the panel closes; once it has closed, it replaces the lineup in use at once.
   const adopt = (run: LineupResult) => {
     const now = screenNow.current;
@@ -940,8 +964,22 @@ const AppScreens = ({
       } else {
         const nothing = nothingBuilt(result.value.counts);
         if (nothing !== null) return say(updateFailedLine(nothing));
-        adopt(result.value);
-        say(updatedLine(Number(result.value.nowMs)));
+        const now = screenNow.current;
+        const playing =
+          now.kind === "channels" ? (rebuilt.current ?? now.run) : null;
+        const fresh =
+          playing === null
+            ? result.value
+            : await keptOverSync(
+                playing,
+                result.value,
+                session,
+                () => held() && wanted(),
+              );
+        if (!held()) return;
+        if (!wanted()) return update(session, ids);
+        adopt(fresh);
+        say(updatedLine(Number(fresh.nowMs)));
         setTimeout(() => {
           const still = () => held() && wanted();
           if (still()) source.afterShown?.(still).catch(() => undefined);
@@ -1178,27 +1216,10 @@ const AppScreens = ({
           state.refusedAt = Date.now();
           return;
         }
-        // Programmes the server no longer lists leave today's days without moving the rest (Fire `LostRepair`).
         const playing = screenNow.current;
-        const repairs = deviceRepairs();
         const fresh =
           playing.kind === "channels" && session !== null
-            ? await keptOverRefresh(
-                playing.run,
-                result.value,
-                {
-                  server: session.server.id.value,
-                  user: session.userId.value,
-                },
-                {
-                  read: () => repairs.read(),
-                  // A library change while this ran: that load's record stands.
-                  write: async (text) => {
-                    if (wanted()) await repairs.write(text);
-                  },
-                },
-                BigInt(Date.now()),
-              )
+            ? await keptOverSync(playing.run, result.value, session, wanted)
             : result.value;
         if (!wanted()) return;
         state.fetched = fresh;
