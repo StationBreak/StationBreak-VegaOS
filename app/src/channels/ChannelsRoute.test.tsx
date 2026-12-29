@@ -756,6 +756,12 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     });
     await settle();
     expect([...onReplanning.mock.calls[0][1]]).toEqual([change.id.value]);
+    // A reset is told of none, and leaves the replan still out its own.
+    // It lands at once, so later changes are not held behind it.
+    mockReplanned.mockImplementationOnce(() => Promise.resolve(RUN));
+    await act(async () => screen()?.onReset());
+    expect([...onReplanning.mock.calls[0][1]]).toEqual([change.id.value]);
+    expect([...onReplanning.mock.calls[1][1]]).toEqual([]);
   });
 
   it("says a change that was not saved", async () => {

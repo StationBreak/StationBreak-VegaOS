@@ -1545,14 +1545,6 @@ const AppScreens = ({
                 // viewer has moved on from the lineup it was made from (Channels, still or again open, gets it too). The fetch behind the
                 // launch is not the viewer moving on: an edit with nothing newer is shown over the lineup that fetch swapped in.
                 onReplanning={(replanning, switchedOn) => {
-                  replanning.then(
-                    (fresh) => {
-                      const line = readyLine(fresh, switchedOn);
-                      if (line !== null) setLiveNotice(line);
-                    },
-                    // The handling below tells of a replan that failed.
-                    () => undefined,
-                  );
                   // It also overtakes an update still out, which planned without the change.
                   newestBuild.current++;
                   const mine = ++newestReplan.current;
@@ -1570,13 +1562,20 @@ const AppScreens = ({
                       const state = behind.current;
                       const stale = state?.stale.has(run) === true;
                       if (stale) state.stale.add(fresh);
-                      setScreen((now) =>
+                      const takes = (now: Screen) =>
                         now.kind === "channels" &&
                         (now.run === run ||
                           (rebuilt.current === null &&
                             newestReplan.current === mine &&
                             stale &&
-                            state.fetched === now.run))
+                            state.fetched === now.run));
+                      // Told only of a lineup that is put up.
+                      if (takes(screenNow.current)) {
+                        const line = readyLine(fresh, switchedOn);
+                        if (line !== null) setLiveNotice(line);
+                      }
+                      setScreen((now) =>
+                        now.kind === "channels" && takes(now)
                           ? {
                               ...now,
                               run: fresh,

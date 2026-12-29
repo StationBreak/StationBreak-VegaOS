@@ -381,8 +381,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     const from = copiedFrom.current;
     copiedFrom.current = "reset";
     setChoosing(true);
-    // A reset is no switch-on of the viewer's own.
-    switchedOnOf(run).clear();
+    // A reset is no switch-on of the viewer's own. A new set: a replan still out keeps the one it was given.
+    switchedOnOver.set(run, new Set());
     onReplanning?.(done, switchedOnOf(run));
     done.then(
       () => {

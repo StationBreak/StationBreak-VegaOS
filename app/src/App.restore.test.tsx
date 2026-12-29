@@ -2067,6 +2067,27 @@ describe("App launch", () => {
         act(() => tree.unmount());
       });
 
+      it("says nothing of a plan for a lineup that is no longer up", async () => {
+        const tree = await live();
+        await act(async () => {
+          mockLive.props?.onChannels?.();
+        });
+        const said = jest
+          .spyOn(readyLineModule, "readyLine")
+          .mockReturnValue("352 Neon Rain is on the air");
+        const { onReplanning } = mockChannels.props!;
+        const fresh = { ...mockLive.props?.run, nowMs: 99n, channels: [] };
+        await act(async () => onReplanning?.(Promise.resolve(fresh)));
+        said.mockClear();
+        // Made over the lineup the first one took the place of.
+        await act(async () =>
+          onReplanning?.(Promise.resolve({ ...fresh, nowMs: 100n })),
+        );
+        expect(said).not.toHaveBeenCalled();
+        said.mockRestore();
+        act(() => tree.unmount());
+      });
+
       it("a replan that lands after Channels closed swaps the lineup in without a new live screen", async () => {
         const tree = await live();
         await act(async () => {
