@@ -40,6 +40,7 @@ import {
   type ChannelRow,
   type ChannelsContext,
   type ChannelsScreen as ChannelsScreenState,
+  NEWER_APP_LINE,
 } from "./channelsModel";
 import { ChannelPropertiesSheet } from "./ChannelPropertiesSheet";
 import type { ChannelLibrary } from "./channelSources";
@@ -524,6 +525,17 @@ function PanelView(props: {
             {title}
           </Text>
         </View>
+        {screen.panel?.kind === "actions" && channel?.newerApp === true && (
+          <Text
+            style={{
+              ...typeOf("bodyMedium", s),
+              ...guideText("400"),
+              color: palette.dim,
+            }}
+          >
+            {NEWER_APP_LINE}
+          </Text>
+        )}
         {showingPicker && picker !== null ? (
           <View style={{ flexDirection: "row", columnGap: s(16) }}>
             {picker.digits.map((digit, at) => (

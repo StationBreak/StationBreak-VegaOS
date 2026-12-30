@@ -40,6 +40,8 @@ import {
   whyText,
   type ChannelRow,
   type ChannelsScreen,
+  fromNewerApp,
+  NEWER_APP_LINE,
 } from "./channelsModel";
 import type { ChannelLibrary } from "./channelSources";
 import { playRows, runRows, sheetWords } from "./channelSheetText";
@@ -81,16 +83,6 @@ export function statusLine(
     parts = ["Off", "you switched it off"];
   }
   return parts.filter((p) => p !== "").join("  \u00B7  ");
-}
-
-// A channel of the viewer's own that this version cannot read (Fire `UnusableCustom`).
-function fromNewerApp(channel: LineupChannel): boolean {
-  if (channel.source.kind !== "unusable") return false;
-  try {
-    return JSON.parse(channel.source.rawJson)?.kind === "custom";
-  } catch {
-    return false;
-  }
 }
 
 // The sheet's blocks, read once per channel; null until they are.
@@ -324,10 +316,7 @@ export function ChannelPropertiesSheet(props: {
             <>
               <Text style={body}>Can&apos;t be read</Text>
               {fromNewerApp(channel) && (
-                <Text style={small}>
-                  Made by a newer version of the app. Update the app to edit or
-                  delete it.
-                </Text>
+                <Text style={small}>{NEWER_APP_LINE}</Text>
               )}
             </>
           ) : read === null ? (
