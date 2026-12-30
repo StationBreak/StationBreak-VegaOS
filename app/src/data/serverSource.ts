@@ -103,7 +103,7 @@ export interface StoredSnapshots {
     built: BuiltSnapshot,
     isLive?: () => boolean,
     pause?: YieldNow,
-  ): Promise<boolean>;
+  ): Promise<string | false>;
 }
 
 interface Page<T> {
@@ -684,16 +684,12 @@ export class ServerLineupSource implements LineupSource {
         : withPresentMembers(listed, presentIds(content));
     if (!live()) return CANCELLED;
 
-    const built: BuiltSnapshot = {
-      ...buildSnapshot({
-        libraries: content,
-        collections: collections ?? [],
-        // Not synced when one could not be read: the stored lineup keeps its channel, and the kept library stays.
-        collectionsSynced: read?.complete === true,
-      }),
-      // Which fetch this is: the snapshot kept and the days kept from it carry it, so one is never read with the other's.
-      stamp: args.nowMs.toString(),
-    };
+    const built = buildSnapshot({
+      libraries: content,
+      collections: collections ?? [],
+      // Not synced when one could not be read: the stored lineup keeps its channel, and the kept library stays.
+      collectionsSynced: read?.complete === true,
+    });
     const t1 = args.clock();
 
     const serverId = plannerId(session.server.id.value);
@@ -711,12 +707,13 @@ export class ServerLineupSource implements LineupSource {
       built.snapshot.items.length > 0 &&
       built.snapshot.collectionsSynced;
     const dayContext: DayContext | null =
-      keepable && this.days !== undefined && built.stamp !== undefined
+      keepable && this.days !== undefined
         ? {
             server: serverId,
             user: userId,
             libraries: chosen.map((library) => library.id),
-            stamp: built.stamp,
+            // Set once the snapshot is kept, before any of these days is written (`afterShown`).
+            stamp: "",
           }
         : null;
     report("planning");
@@ -885,8 +882,9 @@ export class ServerLineupSource implements LineupSource {
     const kept = this.toKeep;
     this.toKeep = null;
     if (kept === null || !isLive()) return;
-    const written = await this.keep(kept.server, kept.user, kept.built, isLive);
-    if (!written || kept.days === null || !isLive()) return;
+    const stamp = await this.keep(kept.server, kept.user, kept.built, isLive);
+    if (stamp === false || kept.days === null || !isLive()) return;
+    kept.days.stamp = stamp;
     this.keeping = { ctx: kept.days, live: isLive };
     const waiting = this.pendingDays.filter((p) => p.ctx === kept.days);
     this.pendingDays = [];
@@ -1052,20 +1050,21 @@ export class ServerLineupSource implements LineupSource {
     user: string,
     built: BuiltSnapshot,
     live: () => boolean,
-  ): Promise<boolean> {
+  ): Promise<string | false> {
     try {
-      const kept = await this.snapshots?.write(
+      const stamp = await this.snapshots?.write(
         server,
         user,
         built,
         live,
         backgroundYield,
       );
+      const kept = typeof stamp === "string";
       trace("snapshot:save", kept === true ? "saved" : "failed");
-      if (kept === true && this.snapshots !== undefined) {
+      if (kept && this.snapshots !== undefined) {
         noteHeld(this.snapshots, server, user, built);
       }
-      return kept === true;
+      return stamp ?? false;
     } catch {
       // Nothing to do: the next start fetches again.
       return false;

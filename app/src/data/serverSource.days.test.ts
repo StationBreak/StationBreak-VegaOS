@@ -35,6 +35,8 @@ import {
 import { ServerLineupSource } from "./serverSource";
 import {
   FakeJellyfin,
+  syntheticContent,
+  type FakeContent,
   SERVER_ID,
   SYNTHETIC_TOKEN,
   USER_ID,
@@ -81,8 +83,9 @@ async function world(
   selection: LibrarySelection,
   withDays = true,
   events: DaySnapshotEvent[] = [],
+  content?: FakeContent,
 ) {
-  const fake = new FakeJellyfin();
+  const fake = new FakeJellyfin({ content });
   const media = new JellyfinMediaServer(
     fake,
     { deviceId: () => Promise.resolve("synthetic-device") },
@@ -243,8 +246,14 @@ describe("a restart with the built days kept", () => {
 
   it("falls back when the library kept is not the one the days were built from", async () => {
     const { files, libs } = await firstStart();
-    // Another fetch kept its library (another stamp) and its days never made it to disk.
-    const other = await world(files, ALL_LIBRARIES, false);
+    // Another fetch kept a changed library (another stamp) and its days never made it to disk.
+    const other = await world(
+      files,
+      ALL_LIBRARIES,
+      false,
+      [],
+      syntheticContent(231),
+    );
     const refetched = await other.load(NOW_MS + 1000n);
     if (refetched.kind !== "ok") throw new Error("load failed");
     await other.src.afterShown(() => true);
@@ -254,6 +263,31 @@ describe("a restart with the built days kept", () => {
     expect(await again.src.loadStored(ARGS)).not.toBeNull();
     expect(events).toEqual([{ kind: "Miss", reason: "Snapshot" }]);
     expect(passes().planner).toBeGreaterThan(0);
+  });
+
+  it("shows the kept days when the app closed between the two saves of the next fetch (#903)", async () => {
+    const { files, libs } = await firstStart();
+    const next = await world(files, ALL_LIBRARIES);
+    let open = true;
+    const write = next.snapshots.write.bind(next.snapshots);
+    jest.spyOn(next.snapshots, "write").mockImplementation(async (...args) => {
+      const stamp = await write(...args);
+      open = false;
+      return stamp;
+    });
+    const saves = jest.spyOn(PersistedDays.prototype, "save");
+    const run = await next.load(NOW_MS + 1000n);
+    if (run.kind !== "ok") throw new Error("load failed");
+    await next.src.afterShown(() => open);
+    expect(open).toBe(false);
+    expect(saves).not.toHaveBeenCalled();
+    planner.mockClear();
+    pools.mockClear();
+    const events: DaySnapshotEvent[] = [];
+    const again = await world(files, chosen(libs), true, events);
+    expect(await again.src.loadStored(ARGS)).not.toBeNull();
+    expect(events.map((e) => e.kind)).toEqual(["Hit"]);
+    expect(passes()).toEqual({ planner: 0, pools: 0 });
   });
 
   it("falls back when the stored lineup is not the one the days were built from", async () => {
@@ -301,24 +335,17 @@ describe("a restart with the built days kept", () => {
     const [name] = await (
       await world(files, chosen(libs))
     ).dayStore.names(account);
-    const reader = (await world(files, chosen(libs))).dayStore;
-    const stampOf = async () => {
-      const read = await reader.read(account, name);
-      return read.kind === "present"
-        ? read.text.match(/"stamp":"(\d+)"/)?.[1]
-        : undefined;
-    };
-    const before = await stampOf();
     const again = await world(files, chosen(libs));
     expect(await again.src.loadStored(ARGS)).not.toBeNull();
     planner.mockClear();
+    const saves = jest.spyOn(PersistedDays.prototype, "save");
     // The refresh: a later fetch of the same day, as `refreshBehind` runs it.
     const refreshed = await again.load(NOW_MS + 60_000n);
     if (refreshed.kind !== "ok") throw new Error("refresh failed");
     expect(passes().planner).toBeGreaterThan(0);
     await again.src.afterShown(() => true);
     expect(await again.dayStore.names(account)).toEqual([name]);
-    expect(await stampOf()).not.toBe(before);
+    expect(saves).toHaveBeenCalledTimes(1);
     // And the next restart shows the new days, again with no planner run.
     planner.mockClear();
     pools.mockClear();

@@ -10,7 +10,7 @@ import { hexId, syntheticBuilt } from "./testing/snapshotFixture";
 const SERVER = hexId(0x5e).toString();
 const USER = hexId(0x0e).toString();
 const encode = (built = syntheticBuilt(30, 40, 5)) =>
-  runSync(encodeSnapshotSteps(SERVER, USER, built));
+  runSync(encodeSnapshotSteps(SERVER, USER, built)).text;
 const decode = (text: string) => runSync(decodeSnapshotSteps(text));
 
 describe("the snapshot file", () => {
@@ -30,9 +30,7 @@ describe("the snapshot file", () => {
       built.collectionNames.get(collection),
     );
     // Same bytes again: the format is deterministic.
-    expect(
-      runSync(encodeSnapshotSteps(SERVER, USER, back.snapshot.built)),
-    ).toBe(text);
+    expect(encode(back.snapshot.built)).toBe(text);
   });
 
   it("keeps an item's provider ids, and reads a row without them", () => {
@@ -50,19 +48,23 @@ describe("the snapshot file", () => {
     );
   });
 
-  it("keeps the stamp of the fetch, reads a file with none, and refuses a stamp that is not a word", () => {
-    const stamped = { ...syntheticBuilt(3), stamp: "1792411200000" };
-    const back = decode(encode(stamped));
-    expect(back.kind === "ok" && back.snapshot.built.stamp).toBe(
-      "1792411200000",
-    );
-    const bare = decode(encode(syntheticBuilt(3)));
+  it("stamps a file with its content, reads one with no stamp, and refuses a stamp that is not a word", () => {
+    const stampIn = (built: ReturnType<typeof syntheticBuilt>) => {
+      const back = decode(encode(built));
+      return back.kind === "ok" ? back.snapshot.built.stamp : undefined;
+    };
+    const stamp = stampIn(syntheticBuilt(3));
+    expect(stamp).toMatch(/^[0-9a-f]{8}-\d+$/);
+    // The same library fetched again keeps its stamp; another does not.
+    expect(stampIn(syntheticBuilt(3))).toBe(stamp);
+    expect(stampIn(syntheticBuilt(4))).not.toBe(stamp);
+    const text = encode(syntheticBuilt(3));
+    const field = `,"stamp":"${stamp}"`;
+    const bare = decode(text.replace(field, ""));
+    expect(bare.kind).toBe("ok");
     expect(bare.kind === "ok" && bare.snapshot.built.stamp).toBeUndefined();
-    const text = encode(stamped);
-    expect(decode(text.replace("1792411200000", "a b")).kind).toBe("invalid");
-    expect(
-      decode(text.replace('"stamp":"1792411200000"', '"stamp":7')).kind,
-    ).toBe("invalid");
+    expect(decode(text.replace(field, ',"stamp":"a b"')).kind).toBe("invalid");
+    expect(decode(text.replace(field, ',"stamp":7')).kind).toBe("invalid");
   });
 
   it("writes runtimes and times as strings, never numbers", () => {

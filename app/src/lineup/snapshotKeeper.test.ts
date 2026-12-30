@@ -34,7 +34,9 @@ describe("SnapshotKeeper", () => {
   it("reads back what it wrote, in a keeper made after a restart", async () => {
     const files = new FakeFiles();
     const built = syntheticBuilt(20, 10, 3);
-    expect(await keeperOver(files).write(A.server, A.user, built)).toBe(true);
+    expect(await keeperOver(files).write(A.server, A.user, built)).toEqual(
+      expect.any(String),
+    );
     const read = await keeperOver(files).read(A.server, A.user);
     if (read.kind !== "present") throw new Error(read.kind);
     expect(read.snapshot.built.snapshot).toEqual(built.snapshot);
@@ -99,7 +101,9 @@ describe("SnapshotKeeper", () => {
     expect([...files.files.keys()]).toEqual([]);
     expect((await keeper.read(A.server, A.user)).kind).toBe("absent");
     // After the clear, a new write works.
-    expect(await keeper.write(A.server, A.user, syntheticBuilt(3))).toBe(true);
+    expect(await keeper.write(A.server, A.user, syntheticBuilt(3))).toEqual(
+      expect.any(String),
+    );
   });
 
   it("a write that fails is false and leaves the earlier file", async () => {

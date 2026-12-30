@@ -129,7 +129,7 @@ export { LineupLimits } from "./model/lineupLimits";
 export type { ScheduleBlock } from "./model/schedule";
 export { scheduleItemProblem } from "./model/types";
 export type { RuleCollection, RuleItem, RuleSeries, RuleSnapshot, ScheduleItem, ScheduleItemKind } from "./model/types";
-export { crc32 } from "./primitives/crc32";
+export { crc32, crc32Update } from "./primitives/crc32";
 export { Day, RunPlan } from "./scheduler/day";
 export { epochNumber, epochStart } from "./scheduler/epochs";
 // The generated demo library (the synthetic source and the demo guide).
