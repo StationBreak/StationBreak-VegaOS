@@ -50,8 +50,8 @@ export interface BuiltSnapshot {
   readonly fetched: number;
   readonly dropped: Readonly<Record<string, number>>;
   /**
-   * Which fetch made this snapshot (the moment it was made, as text), kept in the file beside it. The days kept on disk name
-   * it (lineup/dayKeeper.ts), so days built from another snapshot are not used. Absent from a snapshot not yet written, and
+   * What the snapshot holds (`encodeSnapshotSteps`), as read from its file. The days kept on disk name it
+   * (lineup/dayKeeper.ts), so days built from another library are not used. Absent from a snapshot not read from a file, and
    * from a file written before the days were kept.
    */
   readonly stamp?: string;

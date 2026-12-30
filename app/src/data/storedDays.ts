@@ -28,8 +28,8 @@ export interface DayContext {
   readonly server: CanonicalId;
   readonly user: CanonicalId;
   readonly libraries: readonly string[];
-  /** `BuiltSnapshot.stamp`: the fetch that made the snapshot. */
-  readonly stamp: string;
+  /** `BuiltSnapshot.stamp`: the content of the snapshot kept. */
+  stamp: string;
   /** The account's move marker (plan.ts `PlanArgs.moveMarkerMs`). */
   moveMarkerMs?: bigint | null;
 }

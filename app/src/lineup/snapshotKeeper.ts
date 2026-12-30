@@ -78,17 +78,20 @@ export class SnapshotKeeper {
     }
   }
 
-  /** Replaces the file with `built` for the account; false when it was refused, dropped by a sign-out, or not written. Never throws. */
+  /**
+   * Replaces the file with `built` for the account: the stamp it was kept under, or false when it was refused, dropped by a
+   * sign-out, or not written. Never throws.
+   */
   async write(
     server: string,
     user: string,
     built: BuiltSnapshot,
     isLive?: () => boolean,
     pause?: YieldNow,
-  ): Promise<boolean> {
+  ): Promise<string | false> {
     const began = this.epoch;
     try {
-      const text = await runAsync(
+      const { text, stamp } = await runAsync(
         encodeSnapshotSteps(server, user, built),
         this.options(isLive, pause),
       );
@@ -96,7 +99,7 @@ export class SnapshotKeeper {
       return await this.inOrder(async () => {
         if (this.epoch !== began) return false;
         await this.kv.setItem(KEY, text);
-        return true;
+        return stamp;
       });
     } catch {
       return false;

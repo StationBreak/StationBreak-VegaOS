@@ -2,6 +2,7 @@
 
 import {
   canonicalId,
+  crc32Update,
   CollectionNames,
   scheduleItemProblem,
   type CanonicalId,
@@ -63,30 +64,39 @@ const KIND_CODE: Record<ScheduleItemKind, string> = {
   Episode: "E",
 };
 
-/** The text of `snapshot` for `server` and `user`, in steps (a pause is the driver's). Never throws for a snapshot `buildSnapshot` made. */
+/**
+ * The text of `snapshot` for `server` and `user`, and its stamp, in steps (a pause is the driver's). The stamp is made from
+ * the content (a CRC-32 and a length, as the days key's digests), so a fetch that found the library unchanged keeps it, as
+ * the content generation does on Fire: the days kept from the last fetch still match if the app closes before it has kept
+ * its own (#903). Never throws for a snapshot `buildSnapshot` made.
+ */
 export function* encodeSnapshotSteps(
   server: string,
   user: string,
   built: BuiltSnapshot,
-): Steps<string> {
+): Steps<{ readonly text: string; readonly stamp: string }> {
   const { snapshot } = built;
-  const lines: string[] = [
-    JSON.stringify({
-      v: SNAPSHOT_VERSION,
-      server,
-      user,
-      libraries: [...snapshot.libraries],
-      synced: snapshot.collectionsSynced,
-      fetched: built.fetched,
-      dropped: built.dropped,
-      items: snapshot.items.length,
-      series: snapshot.series.size,
-      collections: snapshot.collections.size,
-      ...(built.stamp === undefined ? {} : { stamp: built.stamp }),
-    }),
-  ];
+  const header = {
+    v: SNAPSHOT_VERSION,
+    server,
+    user,
+    libraries: [...snapshot.libraries],
+    synced: snapshot.collectionsSynced,
+    fetched: built.fetched,
+    dropped: built.dropped,
+    items: snapshot.items.length,
+    series: snapshot.series.size,
+    collections: snapshot.collections.size,
+  };
+  const lines: string[] = [JSON.stringify(header)];
+  let crc = crc32Update(0, lines[0]);
+  let length = lines[0].length;
   let n = 0;
+  // After each line: it goes into the stamp here, so no one step reads the whole text.
   const step = function* (): Steps<void> {
+    const line = lines[lines.length - 1];
+    crc = crc32Update(crc, line);
+    length += line.length;
     if (++n % LINES_PER_STEP === 0) yield "snapshot-encode";
   };
   for (const row of snapshot.items) {
@@ -142,7 +152,9 @@ export function* encodeSnapshotSteps(
     );
     yield* step();
   }
-  return lines.join("\n");
+  const stamp = `${crc.toString(16).padStart(8, "0")}-${length}`;
+  lines[0] = JSON.stringify({ ...header, stamp });
+  return { text: lines.join("\n"), stamp };
 }
 
 /** `text` as a snapshot, in steps. Never throws: what does not read is `invalid`. */
