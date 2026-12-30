@@ -613,6 +613,23 @@ describe("createShakaEngine", () => {
     expect(next.calls.map((c) => c.url)).toContain(late);
   });
 
+  it("gives a folder two engines share to the newest, as when one item follows itself", async () => {
+    const old = fakeFeederFetch();
+    const next = fakeFeederFetch();
+    const playlistUrl = "https://media.example/Videos/same/master.m3u8";
+    createShakaEngine(MEDIA_ELEMENT, { ...sourceWith(old.fetch), playlistUrl });
+    createShakaEngine(
+      { name: "second" },
+      { ...sourceWith(next.fetch), playlistUrl },
+    );
+
+    const uri = "https://media.example/Videos/same/0.ts";
+    await pluginFor("http")(uri, { uris: [uri] }, 1).promise;
+
+    expect(old.calls).toEqual([]);
+    expect(next.calls.map((c) => c.url)).toEqual([uri]);
+  });
+
   it("fetches through the app's own fetch and headers", async () => {
     const feeder = fakeFeederFetch();
     const source = sourceWith(feeder.fetch);
