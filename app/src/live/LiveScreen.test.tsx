@@ -174,6 +174,7 @@ let mockGuideProps: {
   firstVisitNote?: boolean;
   held?: unknown;
   library?: unknown;
+  libraries?: unknown;
 } | null = null;
 // Whether the stood-in guide is mounted now (it renders nothing; its props are kept above).
 let mockGuideMounted = false;
@@ -1637,6 +1638,14 @@ describe("LiveScreen", () => {
         (days ?? []).map(
           (d) => (d as { channel: { id: { value: string } } }).channel.id.value,
         );
+
+      it("the guide is handed the read of the server's library names", async () => {
+        const readLibraries = jest.fn();
+        const { source } = fakePlayback();
+        mount(source, { run: KRUN, readLibraries });
+        openGuideNow();
+        expect(mockGuideProps?.libraries).toBe(readLibraries);
+      });
 
       it("the guide is handed the programme on screen once its picture is up", async () => {
         await open(null, KRUN);

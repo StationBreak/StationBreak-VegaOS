@@ -24,6 +24,7 @@ import {
 import { trackPickers, type TrackPickerChoice } from "@stationbreak/core";
 import { PAUSE_HOLD_MS, SLATE_HOLD_MS } from "./liveTimings";
 import { Guide } from "../guide/Guide";
+import type { ReadLibraries } from "../channels/useNamedLibrary";
 import { MovedNote } from "../guide/MovedNote";
 import { useMovedNote } from "../guide/movedNote";
 import { LiveReporting } from "./report/liveReporting";
@@ -250,6 +251,8 @@ export interface LiveScreenProps {
   readonly serverName?: string | null;
   /** The Settings sheet's Libraries row: opens the library picker, which replaces this screen (live TV re-tunes on return; a server lineup only; absent, the sheet has no such row). */
   readonly onLibraries?: () => void;
+  /** Reads the server's library names, for the guide; absent without a server. */
+  readonly readLibraries?: ReadLibraries;
   /** The Settings sheet's Update library row (with Libraries, a server lineup only): rebuilds the lineup from the server for the stored choice. */
   readonly onUpdate?: () => void;
   /** The line under that row: updating, when it updated, or why it did not. */
@@ -4269,6 +4272,7 @@ export function LiveScreen(props: LiveScreenProps) {
             nowMs={nowMs}
             describe={describe}
             library={run.library}
+            libraries={props.readLibraries}
             held={status.kind === "playing" ? onAirNow.current : null}
             currentChannel={channel}
             onTune={onGuideTune}
