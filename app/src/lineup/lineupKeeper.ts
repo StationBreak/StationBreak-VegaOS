@@ -196,6 +196,8 @@ export class LineupKeeper {
           entry,
           outcome.lineup,
           start.meta,
+          undefined,
+          true,
         ))
           ? { kind: "saved", lineup: outcome.lineup }
           : { kind: "failed" };
@@ -211,6 +213,7 @@ export class LineupKeeper {
     lineup: Lineup,
     meta: RefreshMeta,
     pause?: YieldNow,
+    onlyIfChanged = false,
   ): Promise<boolean> {
     if (!entry.writable) return false;
     const bytes = await runAsync(
@@ -231,6 +234,8 @@ export class LineupKeeper {
       decodeUtf8StrictSteps(bytes),
       this.options(pause),
     );
+    // Fire: an edit that changes nothing is not saved and makes no new revision, so a plan under way is not given up.
+    if (onlyIfChanged && text === entry.decoded?.text) return true;
     if (text === null || !(await this.diskKnown(server, user, entry, pause))) {
       return false;
     }
