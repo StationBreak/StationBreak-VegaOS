@@ -79,6 +79,8 @@ export interface ChannelRow {
   readonly hasOverride: boolean;
   /** The key of the channel's mark (a starter or leftovers recipe key); null for a custom channel, which shows initials. */
   readonly markKey: string | null;
+  /** Its actions say why it cannot be edited (Fire `NEWER_APP`). */
+  readonly newerApp?: boolean;
 }
 
 /** The number picker: three digits, and which of them the focus is on. */
@@ -224,6 +226,19 @@ function groupRank(group: ChannelGroup): number {
   return 1;
 }
 
+export const NEWER_APP_LINE =
+  "Made by a newer version of the app. Update the app to edit or delete it.";
+
+/** A channel of the viewer's own that this version cannot read (Fire `UnusableCustom`). */
+export function fromNewerApp(channel: LineupChannel): boolean {
+  if (channel.source.kind !== "unusable") return false;
+  try {
+    return JSON.parse(channel.source.rawJson)?.kind === "custom";
+  } catch {
+    return false;
+  }
+}
+
 /** Fire `labelsOf` (channels_label_*): Tots for a kids channel, then the kind when it is not a starter. */
 function labelsOf(channel: LineupChannel): string {
   const parts: string[] = [];
@@ -287,6 +302,7 @@ function rowOf(channel: LineupChannel, ctx: ChannelsContext): ChannelRow {
     hasOverride:
       defaultNumber !== null && number !== null && number !== defaultNumber,
     markKey: markKeyOfChannel(channel),
+    ...(fromNewerApp(channel) && { newerApp: true }),
   };
 }
 

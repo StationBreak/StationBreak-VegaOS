@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { LineupResult } from "../data/lineupSource";
 import { ChannelsRoute } from "./ChannelsRoute";
 import { ChannelsScreen } from "./ChannelsScreen";
+import { NEWER_APP_LINE } from "./channelsModel";
 import type { ChoicesKeeper } from "./choicesWriter";
 import { flatStyle, withTheme } from "../layout/testing";
 import { runEngine } from "../runEngine";
@@ -210,5 +211,54 @@ describe("a builder being made ready", () => {
     onMoved.mockClear();
     await press("select");
     expect(onMoved).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the actions of a channel from a newer app (Fire `UnusableCustom`)", () => {
+  it.each([
+    ['{"kind":"custom"}', true],
+    ["{}", false],
+  ])("says why it cannot be edited for %s: %s", async (rawJson, newer) => {
+    const first = RUN.lineup.channels[0];
+    const lineup = {
+      ...RUN.lineup,
+      channels: RUN.lineup.channels.map((c) =>
+        c === first
+          ? { ...c, source: { kind: "unusable" as const, rawJson } }
+          : c,
+      ),
+    };
+    let tree!: ReactTestRenderer;
+    await act(async () => {
+      tree = create(
+        withTheme(
+          <ChannelsScreen
+            ctx={{
+              lineup,
+              hidden: new Map(),
+              nowMs: RUN.nowMs,
+              boundaryMs: RUN.boundaryMs,
+            }}
+            choices={[]}
+            focus={first.id.value}
+            onSave={jest.fn()}
+            onReset={jest.fn()}
+            onHousehold={jest.fn()}
+            onWatch={jest.fn()}
+            onClose={jest.fn()}
+          />,
+          null,
+        ),
+      );
+    });
+    await act(async () => {
+      mockRemote({ eventType: "select", eventKeyAction: 0 });
+    });
+    const lines = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    expect(lines).toContain("About this channel");
+    expect(lines.includes(NEWER_APP_LINE)).toBe(newer);
+    act(() => tree.unmount());
   });
 });
