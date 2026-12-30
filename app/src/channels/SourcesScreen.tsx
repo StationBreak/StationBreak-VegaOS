@@ -85,12 +85,13 @@ export function SourcesScreen(props: {
       <Text style={styles.text}>{leaving ? "Leave out" : "Sources"}</Text>
       <View style={styles.columns}>
         {/* The tabs, one under another, beside the list (Fire `SourceTabs`). */}
-        {/* It scrolls: the buttons are taller than what a step's heading and preview leave. */}
+        {/* Short buttons, so that all of them fit under a step's heading; it still scrolls if a long heading leaves less. */}
         <ScrollView style={styles.tabs} contentContainerStyle={styles.tabList}>
           {SOURCE_TABS.map(([key, label]) => (
             <SetupButton
               key={key}
               label={label}
+              compact
               emphasis={key === tab}
               selected={key === tab}
               preferred={!arrivedOpen && key === "library"}
@@ -158,7 +159,7 @@ const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
     // Left of the picture's hole, as the sheet is (Fire `BuilderSteps`).
     page: { flex: 1, width: "50%", rowGap: dp(8) },
     columns: { flex: 1, flexDirection: "row", columnGap: dp(16) },
-    // Wider than Fire's 168 dp: a setup button's padding left "Collections" breaking mid-word.
+    // Wider than Fire's 168 dp: a button's pill padding left "Collections" breaking mid-word.
     tabs: { width: dp(192), flexGrow: 0 },
     tabList: { rowGap: dp(4) },
     entries: { flex: 1 },
