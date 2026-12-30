@@ -328,7 +328,11 @@ const plugins: Array<{
   readonly plugin: ShakaSchemePlugin;
 }> = [];
 
-/** A request goes to the engine whose folder it is under, else (and among equals) to the newest. */
+/**
+ * A request goes to the engine whose folder it is under, else (and among equals) to the newest. Two blocks of one item
+ * share a folder: the newest takes both, which is the same session's fetch to the same server, and each request is
+ * still aborted by whichever engine made it (the operation is per request).
+ */
 const routeFetch: ShakaSchemePlugin = (uri, request, requestType) => {
   const own =
     [...plugins].reverse().find((entry) => uri.startsWith(entry.folder)) ??
