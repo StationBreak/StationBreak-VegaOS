@@ -11,6 +11,7 @@ import { runEngine } from "../runEngine";
 import { SetupButton, SetupField, SetupRow } from "../setup/SetupFrame";
 import {
   sameSource,
+  SOURCE_TABS,
   sourceRows,
   sourcesText,
   toggled,
@@ -457,6 +458,13 @@ describe("the Sources page on a TV 960 wide", () => {
     ) as { width: number };
     // Half the screen, less a safe area of 48 a side and the gap between the columns.
     expect(960 / 2 - 48 - 16 - tabs.width).toBeGreaterThan(tabs.width);
+    // Every tab is short, the open one too, so the last is not cut off under a step's heading (PR 1053's stick check).
+    for (const [, label] of SOURCE_TABS) {
+      const tab = tree.root
+        .findAllByType(SetupButton)
+        .find((b) => b.props.label === label)!;
+      expect(tab.props.compact).toBe(true);
+    }
     act(() => tree.unmount());
     jest.restoreAllMocks();
   });

@@ -65,6 +65,45 @@ describe("a setup button's focus (Fire's FocusStyle)", () => {
   const style = (node: { props: { style?: unknown } }) =>
     StyleSheet.flatten(node.props.style as never) as Record<string, unknown>;
 
+  it("is short when compact, at rest, weighted and focused alike (Fire SourceTabs)", () => {
+    for (const emphasis of [false, true]) {
+      const tree = mount(
+        <SetupButton
+          label="Test"
+          compact
+          emphasis={emphasis}
+          onPress={() => undefined}
+        />,
+      );
+      const button = () =>
+        tree.root.find(
+          (n) =>
+            n.props.role === "button" && typeof n.props.onFocus === "function",
+        );
+      const height = () => {
+        const s = style(button());
+        return Number(s.paddingVertical) + Number(s.borderWidth);
+      };
+      const rest = height();
+      act(() => (button().props.onFocus as () => void)());
+      expect(height()).toBe(rest);
+      const full = mount(
+        <SetupButton label="Full" onPress={() => undefined} />,
+      );
+      const long = style(
+        full.root.find(
+          (n) =>
+            n.props.role === "button" && typeof n.props.onFocus === "function",
+        ),
+      );
+      expect(rest).toBeLessThan(
+        Number(long.paddingVertical) + Number(long.borderWidth),
+      );
+      act(() => tree.unmount());
+      act(() => full.unmount());
+    }
+  });
+
   it("rests on a line, fills with the accent when focused, and keeps its edge when it loses focus", () => {
     const tree = mount(<SetupButton label="Test" onPress={() => undefined} />);
     const button = () =>

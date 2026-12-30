@@ -200,6 +200,8 @@ export const SetupButton = (props: {
   readonly emphasis?: boolean;
   /** Told to a screen reader as selected: the open one of a set of tabs. */
   readonly selected?: boolean;
+  /** A short button, for a list that has to fit a fixed height (Fire `SourceTabs`). */
+  readonly compact?: boolean;
   readonly preferred?: boolean;
   readonly disabled?: boolean;
   readonly testID?: string;
@@ -240,6 +242,10 @@ export const SetupButton = (props: {
         styles.button,
         props.emphasis === true && styles.emphasis,
         focused && styles.buttonFocused,
+        props.compact === true && styles.compact,
+        props.compact === true &&
+          (focused || props.emphasis === true) &&
+          styles.compactHeavy,
         props.disabled === true && styles.disabled,
       ]}
     >
@@ -468,6 +474,9 @@ const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
       paddingHorizontal: dp(28),
     },
     buttonTextFocused: { color: c.focusText },
+    // Fire's tabs are 6 by 12 dp. As above, the padding gives up what the heavier border takes.
+    compact: { paddingVertical: dp(6), paddingHorizontal: dp(14) },
+    compactHeavy: { paddingVertical: dp(5), paddingHorizontal: dp(13) },
     disabled: { opacity: 0.4 },
     row: {
       minHeight: dp(64),
