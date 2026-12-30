@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 import React from "react";
+import { canonicalId, CollectionNames } from "@stationbreak/core";
+import { customSource } from "@stationbreak/core/src/engine/lineup/lineup";
+import { Src, rules } from "@stationbreak/core/src/testing/snapshots";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { Guide } from "./Guide";
@@ -188,4 +191,33 @@ describe("Guide channel box holdings", () => {
     await rest(200);
     expect(words().join()).not.toContain("of programmes");
   });
+});
+
+it("names a custom channel's collection from the library (Fire `firstPlaysRow`)", async () => {
+  const id = canonicalId("c".repeat(32));
+  const base = dayOf(40, [[0, 60, "a", 0]]);
+  const source = customSource(rules([Src.collection(id)], {}));
+  const days = [
+    { ...base, channel: { ...base.channel, source } },
+  ] as unknown as React.ComponentProps<typeof Guide>["days"];
+  const library = {
+    snapshot: { items: [], series: new Map() },
+    collectionNames: new CollectionNames(new Map([[id, "Synthetic set"]])),
+  } as unknown as React.ComponentProps<typeof Guide>["library"];
+  act(() => {
+    tree = create(
+      <Guide
+        days={days}
+        nowMs={DAY_START + 10 * MIN}
+        describe={() => null}
+        library={library}
+        onTune={jest.fn()}
+        onClose={jest.fn()}
+        dayEndMs={DAY_START + 1440 * MIN}
+      />,
+    );
+  });
+  press("left");
+  await rest(0);
+  expect(words()).toContain("Collections: Synthetic set");
 });

@@ -171,6 +171,7 @@ let mockGuideProps: {
   onNeedNextDay?: () => void;
   firstVisitNote?: boolean;
   held?: unknown;
+  library?: unknown;
 } | null = null;
 // Whether the stood-in guide is mounted now (it renders nothing; its props are kept above).
 let mockGuideMounted = false;
@@ -1638,6 +1639,8 @@ describe("LiveScreen", () => {
       it("the guide is handed the programme on screen once its picture is up", async () => {
         await open(null, KRUN);
         openGuideNow();
+        // The channel box names a channel's collections from it.
+        expect(mockGuideProps?.library).toBe(KRUN.library);
         expect(mockGuideProps?.held ?? null).toBeNull();
         act(() => controllerPlays());
         expect(mockGuideProps?.held).toMatchObject({

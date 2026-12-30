@@ -15,6 +15,7 @@ import {
   twoLinesFit,
 } from "./guideCells";
 import { playsLine, sheetWords } from "../channels/channelSheetText";
+import type { ChannelLibrary } from "../channels/channelSources";
 import { RunLabel } from "./RunLabel";
 import { useRowRuns } from "./useRowRuns";
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
@@ -223,6 +224,8 @@ export interface GuideProps {
   readonly loadDetails?: LoadDetails;
   /** The details panel's logos (Fire `GuideLogos`): the logo of the focused programme stands for its title; absent, the text title always. */
   readonly logos?: GuideLogos;
+  /** The library's names, for what a channel with no personality plays; absent, only what its day tells. */
+  readonly library?: ChannelLibrary;
   /** The catalog the channel box reads a starter's personality and tags from; default `StarterCatalog`. */
   readonly catalog?: StarterCatalogView;
 }
@@ -753,6 +756,7 @@ export function Guide(props: GuideProps) {
     [days, nextDays, origin, props.hours, describe, held],
   );
   const catalog = props.catalog ?? StarterCatalog;
+  const { library } = props;
   // Every channel's identity, read once per lineup: the box shows it the moment focus reaches the channel.
   const identities = useMemo(() => {
     const out = new Map<string, ChannelIdentity>();
@@ -903,7 +907,7 @@ export function Guide(props: GuideProps) {
   }, [boxDay, describe]);
 
   // A channel with no personality says what it plays instead (Fire `ChannelIdentity.plays`); no rest needed, as the
-  // lookups are the day's own.
+  // lookups are the day's and the library's own.
   const [shownPlays, setShownPlays] = useState<{
     readonly day: ChannelDay;
     readonly line: string | null;
@@ -918,7 +922,7 @@ export function Guide(props: GuideProps) {
     channelPropertiesOf(
       boxDay.channel,
       catalog,
-      sheetWords(boxDay, describe),
+      sheetWords(boxDay, describe, library),
     ).then(
       (properties) => {
         if (live) {
@@ -931,7 +935,7 @@ export function Guide(props: GuideProps) {
     return () => {
       live = false;
     };
-  }, [boxDay, catalog, describe, identities]);
+  }, [boxDay, catalog, describe, library, identities]);
 
   // The next day is wanted once the guide's window (Fire's 6 h, from now or the viewport start, whichever is later) reaches
   // today's day end, whatever the focus or keys, and asked for once (#292).
