@@ -55,6 +55,7 @@ import {
 } from "./channelsModel";
 import { refusalLine } from "./familyText";
 import { channelAt, numberOfChannel, replanned } from "./replanned";
+import { useNamedLibrary, type ReadLibraries } from "./useNamedLibrary";
 import type { ViewerChoices } from "./viewerChoices";
 import {
   ChoicesWriter,
@@ -88,9 +89,7 @@ export const BUILDER_WAIT_MS = 10_000;
 export interface ChannelsRouteProps {
   readonly run: LineupResult;
   /** The server's libraries, for their names; null when they can't be read. Absent with no server. */
-  readonly libraries?: () => Promise<
-    readonly { readonly id: string; readonly name: string }[] | null
-  >;
+  readonly libraries?: ReadLibraries;
   readonly store: ChoicesKeeper | null;
   /** True for a server lineup, whose changes must be stored: with no keeper for one, the screen says so. */
   readonly mustStore: boolean;
@@ -141,33 +140,8 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const { page } = useGuideColors();
   const pictureLeft = pictureRect(useWindowDimensions().width, insets).left;
   const { run, onDone, onReplanning, mustStore } = props;
-  // The library the screens name sources by: the run's, with the server's library names once read (as the screen opens).
-  const [libraryNames, setLibraryNames] = useState<
-    ReadonlyMap<string, string> | null | undefined
-  >(undefined);
-  const readLibraries = useRef(props.libraries);
-  useEffect(() => {
-    let open = true;
-    void readLibraries
-      .current?.()
-      .catch(() => null)
-      .then((list) => {
-        if (open)
-          setLibraryNames(
-            list && new Map(list.map((l) => [l.id, l.name] as const)),
-          );
-      });
-    return () => {
-      open = false;
-    };
-  }, []);
-  const library = useMemo(
-    () =>
-      libraryNames === undefined
-        ? run.library
-        : { ...run.library, libraryNames },
-    [run.library, libraryNames],
-  );
+  // The library the screens name sources by: the run's, with the server's library names once read.
+  const library = useNamedLibrary(run.library, props.libraries);
   // Changes go to the stored lineup, so the viewer's choices are neither read nor written.
   const stored = run.edit !== undefined;
   const [opened, setOpened] = useState<ViewerChoices | null>(null);

@@ -221,3 +221,35 @@ it("names a custom channel's collection from the library (Fire `firstPlaysRow`)"
   await rest(0);
   expect(words()).toContain("Collections: Synthetic set");
 });
+
+it("names a whole library by the server's name, read as the guide opens (Fire `firstPlaysRow`)", async () => {
+  const id = canonicalId("d".repeat(32));
+  const base = dayOf(40, [[0, 60, "a", 0]]);
+  const source = customSource(rules([Src.library(id)], {}));
+  const days = [
+    { ...base, channel: { ...base.channel, source } },
+  ] as unknown as React.ComponentProps<typeof Guide>["days"];
+  const library = {
+    snapshot: { items: [], series: new Map() },
+    collectionNames: new CollectionNames(new Map()),
+  } as unknown as React.ComponentProps<typeof Guide>["library"];
+  const read = jest.fn().mockResolvedValue([{ id, name: "Synthetic shelf" }]);
+  act(() => {
+    tree = create(
+      <Guide
+        days={days}
+        nowMs={DAY_START + 10 * MIN}
+        describe={() => null}
+        library={library}
+        libraries={read}
+        onTune={jest.fn()}
+        onClose={jest.fn()}
+        dayEndMs={DAY_START + 1440 * MIN}
+      />,
+    );
+  });
+  press("left");
+  await rest(0);
+  expect(words().join()).toContain("Synthetic shelf");
+  expect(read).toHaveBeenCalledTimes(1);
+});

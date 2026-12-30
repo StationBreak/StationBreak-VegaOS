@@ -15,6 +15,10 @@ import {
   twoLinesFit,
 } from "./guideCells";
 import { playsLine, sheetWords } from "../channels/channelSheetText";
+import {
+  useNamedLibrary,
+  type ReadLibraries,
+} from "../channels/useNamedLibrary";
 import type { ChannelLibrary } from "../channels/channelSources";
 import { RunLabel } from "./RunLabel";
 import { useRowRuns } from "./useRowRuns";
@@ -226,6 +230,8 @@ export interface GuideProps {
   readonly logos?: GuideLogos;
   /** The library's names, for what a channel with no personality plays; absent, only what its day tells. */
   readonly library?: ChannelLibrary;
+  /** Reads the server's names for its libraries, for a channel that plays a whole one. */
+  readonly libraries?: ReadLibraries;
   /** The catalog the channel box reads a starter's personality and tags from; default `StarterCatalog`. */
   readonly catalog?: StarterCatalogView;
 }
@@ -756,7 +762,7 @@ export function Guide(props: GuideProps) {
     [days, nextDays, origin, props.hours, describe, held],
   );
   const catalog = props.catalog ?? StarterCatalog;
-  const { library } = props;
+  const library = useNamedLibrary(props.library, props.libraries);
   // Every channel's identity, read once per lineup: the box shows it the moment focus reaches the channel.
   const identities = useMemo(() => {
     const out = new Map<string, ChannelIdentity>();

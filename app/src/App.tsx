@@ -80,6 +80,7 @@ import {
 } from "./live/lastChannel";
 import { DeviceTrackChoiceStore } from "./tracks/deviceTrackChoiceStore";
 import { ChannelsRoute, type ChoicesKeeper } from "./channels/ChannelsRoute";
+import type { ReadLibraries } from "./channels/useNamedLibrary";
 import { readyLine } from "./channels/readyLine";
 import { collectionsStartOf } from "./libraries/collectionsSetup";
 import type { PickerState } from "./libraries/libraryPicker";
@@ -265,6 +266,8 @@ const LiveRoute = (props: {
   onCloseSlot?: () => void;
   /** The Settings sheet's Libraries row (a server lineup): the library picker, which replaces the live screen. Absent for the demo data. */
   onLibraries?: () => void;
+  /** Reads the server's library names, for the guide (a server lineup). */
+  readLibraries?: ReadLibraries;
   /** The Settings sheet's Update library row (a server lineup): rebuilds the lineup for the stored choice. Absent for the demo data. */
   onUpdate?: () => void;
   /** The line under that row: updating, when it updated, or why it did not. */
@@ -338,6 +341,7 @@ const LiveRoute = (props: {
           channelsSlot={props.channelsSlot}
           onCloseSlot={props.onCloseSlot}
           onLibraries={props.onLibraries}
+          readLibraries={props.readLibraries}
           onUpdate={props.onUpdate}
           updateLine={props.updateLine}
           startChannel={props.startChannel}
@@ -1556,9 +1560,20 @@ const AppScreens = ({
     const live = screen;
     const run = screen.run;
     const signedIn = holder.current();
+    // The server's library names, for the guide and the Channels screen.
+    const readLibraries =
+      run.source === "server"
+        ? async () => {
+            const session = holder.current();
+            if (session === null) return null;
+            const read = await service.server.libraries(session);
+            return read.kind === "failure" ? null : read.value;
+          }
+        : undefined;
     return (
       <>
         <LiveRoute
+          readLibraries={readLibraries}
           lastChannels={services.lastChannels}
           cover={
             cheerCover !== null ? (
@@ -1576,16 +1591,7 @@ const AppScreens = ({
             live.view === "manage" ? (
               <ChannelsRoute
                 run={run}
-                libraries={
-                  run.source === "server"
-                    ? async () => {
-                        const session = holder.current();
-                        if (session === null) return null;
-                        const read = await service.server.libraries(session);
-                        return read.kind === "failure" ? null : read.value;
-                      }
-                    : undefined
-                }
+                libraries={readLibraries}
                 about={live.about}
                 playing={live.playing}
                 leaveRef={leaveChannels}
