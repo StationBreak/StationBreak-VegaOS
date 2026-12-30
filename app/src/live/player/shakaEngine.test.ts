@@ -582,6 +582,37 @@ describe("createShakaEngine", () => {
     expect(shakaMock.net.NetworkingEngine.PluginPriority.APPLICATION).toBe(3);
   });
 
+  it("keeps each engine's requests on its own fetch while two are up, at a cut", async () => {
+    const old = fakeFeederFetch();
+    const next = fakeFeederFetch();
+    const at = (item: string) => `https://media.example/Videos/${item}/`;
+    const first = createShakaEngine(MEDIA_ELEMENT, {
+      ...sourceWith(old.fetch),
+      playlistUrl: `${at("old")}master.m3u8`,
+    });
+    createShakaEngine(
+      { name: "second" },
+      {
+        ...sourceWith(next.fetch),
+        playlistUrl: `${at("next")}master.m3u8`,
+      },
+    );
+
+    for (const uri of [`${at("old")}0.ts`, `${at("next")}0.ts`]) {
+      await pluginFor("http")(uri, { uris: [uri] }, 1).promise;
+    }
+
+    expect(old.calls.map((c) => c.url)).toEqual([`${at("old")}0.ts`]);
+    expect(next.calls.map((c) => c.url)).toEqual([`${at("next")}0.ts`]);
+
+    // Once the old one is destroyed its plugin is out: even its own folder goes to the one left.
+    await first.destroy();
+    const late = `${at("old")}1.ts`;
+    await pluginFor("http")(late, { uris: [late] }, 1).promise;
+    expect(old.calls).toHaveLength(1);
+    expect(next.calls.map((c) => c.url)).toContain(late);
+  });
+
   it("fetches through the app's own fetch and headers", async () => {
     const feeder = fakeFeederFetch();
     const source = sourceWith(feeder.fetch);

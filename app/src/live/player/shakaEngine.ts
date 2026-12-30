@@ -27,6 +27,7 @@ import {
   makeShakaFetch,
   type AbortableLike,
   type ShakaFailure,
+  type ShakaSchemePlugin,
 } from "./shakaFetch";
 import type { StreamFetch } from "../streamFetch";
 import type {
@@ -318,26 +319,51 @@ function prepareShaka(player: object): void {
   prepared = true;
 }
 
-/** Points Shaka's fetches at the app's own fetcher, for the playlist's origin only. */
-function registerFetchPlugin(source: EngineSource): void {
-  const plugin = makeShakaFetch({
-    fetch: source.fetch,
-    headers: source.headers,
-    playlistUrl: source.playlistUrl,
-    subtitleUrl: source.subtitle?.url,
-    operation: newOperation,
-    error: shakaErrorFor,
-  });
-  // Registering again replaces the previous tune's plugin, which is what the app wants: one engine plays at a time.
+/**
+ * Shaka's scheme registry is one for the app, and at a cut two engines are up: the fetch plugin of each engine that is
+ * not destroyed, by the folder of its playlist (`/Videos/{item}/`), oldest first. The last one is never taken out.
+ */
+const plugins: Array<{
+  readonly folder: string;
+  readonly plugin: ShakaSchemePlugin;
+}> = [];
+
+/** A request goes to the engine whose folder it is under, else (and among equals) to the newest. */
+const routeFetch: ShakaSchemePlugin = (uri, request, requestType) => {
+  const own =
+    [...plugins].reverse().find((entry) => uri.startsWith(entry.folder)) ??
+    plugins[plugins.length - 1];
+  return own.plugin(uri, request, requestType);
+};
+
+/** Points Shaka's fetches at the app's own fetcher, for the playlist's origin only. Returns what takes it out again. */
+function registerFetchPlugin(source: EngineSource): () => void {
+  const path = source.playlistUrl.split(/[?#]/, 1)[0];
+  const entry = {
+    folder: path.slice(0, path.lastIndexOf("/") + 1),
+    plugin: makeShakaFetch({
+      fetch: source.fetch,
+      headers: source.headers,
+      playlistUrl: source.playlistUrl,
+      subtitleUrl: source.subtitle?.url,
+      operation: newOperation,
+      error: shakaErrorFor,
+    }),
+  };
+  plugins.push(entry);
   for (const scheme of FETCH_SCHEMES) {
     const engine = networkingEngine();
     engine.registerScheme(
       scheme,
-      plugin,
+      routeFetch,
       engine.PluginPriority.APPLICATION,
       false,
     );
   }
+  return () => {
+    const at = plugins.indexOf(entry);
+    if (at !== -1 && plugins.length > 1) plugins.splice(at, 1);
+  };
 }
 
 /**
@@ -420,7 +446,7 @@ export function createShakaEngine(
     }
     return response;
   };
-  registerFetchPlugin({ ...source, fetch });
+  const unregister = registerFetchPlugin({ ...source, fetch });
 
   let maybePlayer: ShakaPlayerLike | null = null;
   let creationFailure: unknown = null;
@@ -530,6 +556,7 @@ export function createShakaEngine(
         }
       }
       releaseShakaMediaElement(player);
+      unregister();
     })();
     return destroying;
   };

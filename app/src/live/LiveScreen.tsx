@@ -380,6 +380,15 @@ interface Banner {
 /** A block of a programme, the only kind of air the transport runs on. */
 type ProgramAir = Extract<OnAir, { kind: "program" }>;
 
+/** A player and the views it draws on. */
+interface Screen {
+  readonly key: number;
+  readonly player: PlayerController<VideoPlayer>;
+}
+
+/** `statusCode` while a picture is up. */
+const PICTURE_UP = 1;
+
 /** `playerToken` for a held player kept up only for its frozen frame (#821): it is no tune's. */
 const KEPT_FOR_FRAME = -2;
 
@@ -530,7 +539,7 @@ export function LiveScreen(props: LiveScreenProps) {
   // Debug builds only: the screen's own fields for the periodic `live:tick` line, and the stamps for the first-frame line.
   const statusCode = useRef(0);
   statusCode.current =
-    status.kind === "loading" ? 0 : status.kind === "playing" ? 1 : 2;
+    status.kind === "loading" ? 0 : status.kind === "playing" ? PICTURE_UP : 2;
   // When the last flip key went down, and when the tune that followed was asked for (`flip:first-frame`).
   const keyAt = useRef(0);
   const tuneAskAt = useRef(0);
@@ -819,228 +828,301 @@ export function LiveScreen(props: LiveScreenProps) {
     props.reusePlayerAcrossTunes ?? REUSE_PLAYER_ACROSS_TUNES,
   );
   const controller = useRef<PlayerController<VideoPlayer> | null>(null);
-  if (controller.current === null) {
-    controller.current = new PlayerController<VideoPlayer>({
-      platform: w3cPlatform,
-      // A new player per tune (#124): keeping one and switching its source froze the app for minutes on the stick by the
-      // 8th tune. Each old player's engine (Shaka) is destroyed, the player is deinitialised, and it gets a moment to be
-      // freed before the next one is made.
-      releaseSettleMs: RELEASE_SETTLE_MS,
-      // Keeping a player across tunes needs the controller's reuse on, so it turns it on by itself.
-      reusePlayer: REUSE_PLAYER_FOR_FALLBACK || reuseAcrossRef.current,
-      // Absent when off, so the controller is exactly as before.
-      reuseAcrossTunes: reuseAcrossRef.current ? true : undefined,
-      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      // The picture is one surface for the screen's life (#124): each player is given its handle, and gives it back
-      // before it is dropped, instead of a new view per player.
-      onPlayer: () => undefined,
-      // The platform's player paused or lost the audio focus, or got it back (#199).
-      onAudioFocus: (event) => {
-        // A held picture never plays without a press: what its player says of the focus starts and drops nothing.
-        if (heldBroken.current === tuneToken.current) {
-          // Except a player kept for its frame: one that says it resumed is paused again, one that lost the focus goes.
-          if (playerToken.current === KEPT_FOR_FRAME) {
-            if (event === "lost") {
-              controller.current?.stop();
-              latest.current.playback.release?.();
-            } else {
-              controller.current?.pause();
-            }
-          }
-          return;
-        }
-        // A pause by the platform is a pause for the ledger too: the paused minutes are not watched time (#87). The grant
-        // that follows tunes the channel again, which ends this visit.
-        if (event === "paused") {
-          reporting.current?.paused(controller.current?.positionMs() ?? null);
-        }
-        focusPolicy.current?.handle(event);
-      },
-      onError: (kind, httpStatus) => {
-        // Only a failure of the current tune's player counts: asking for the next stream stops the old one's transcode, so
-        // that player fails, and acting on it would undo the describe that is about to recover.
-        if (playerToken.current !== tuneToken.current) return;
-        if (heldBroken.current === tuneToken.current) return;
-        const seekTo = pendingSeek.current;
-        if (kind === "timeout" && seekingInPlace.current && seekTo !== null) {
-          // A paused one holds instead, as any paused play that breaks (Fire `heldBroken`). Its player has only run out of
-          // data, so it stays up for its frozen frame (#821).
-          // While the platform has the player paused for the audio focus nothing is tuned over it: the grant tunes live.
-          if (!holdRef.current(true) && !focusPolicy.current?.waiting) {
-            seekAnewRef.current(seekTo);
-          }
-          return;
-        }
-        // The tune's one fallback first (a failed copy goes to a forced transcode of the same version); the policy refuses a
-        // timeout, a 401 or a 403 (the session's), so those go on to the retry below like any other failure.
-        if (fallbackRef.current({ kind: "error", failure: kind, httpStatus }))
-          return;
-        // A switch's new choice that did not play: the previous one is tuned again, not the block retried (Fire `retuneTo`).
-        if (retreatRef.current(tuneToken.current)) return;
-        // The copy's one fallback and a switch's way back come first, above.
-        if (holdRef.current()) return;
-        // One retry for a failed play, from the clock and under the snow; none after a timeout (it would only cost another
-        // 20 s), none once the block's retry is taken (Fire's Sitting: `!retries.take() || outcome.timedOut`).
-        if (kind !== "timeout" && retryRef.current()) return;
-        loseRef.current();
-      },
-      onLandingMiss: () => {
-        // The picture plays, but later than it was asked to start (Fire's SeekCheck): a copy gets the tune's one fallback, the
-        // same as a failure; a transcode, or a tune that already had it, has nowhere to go and plays on.
-        if (playerToken.current !== tuneToken.current) return;
-        // A visit already open is not watching while the replacement loads, as for a failed play.
-        if (fallbackRef.current({ kind: "landingMiss" })) {
-          reporting.current?.failed();
-        }
-      },
-      // Debug builds only (absent otherwise: the controller then reads nothing for it): how far the tune's first picture is from the
-      // schedule, in whole seconds (the tune's own describe, settle and load time shows here: the picture lands on the offset asked at the
-      // tune, not on the clock at the picture). From the controller's first readable position, not the first `playing` (the platform
-      // reports 0 then). A seek marks its token as traced: a Back press is the viewer's own step, not tune latency.
-      onFirstPosition: debugBuild
-        ? (positionMs) => {
-            if (
-              playerToken.current !== tuneToken.current ||
-              driftTraced.current === tuneToken.current
-            ) {
+  // The other player of a cut (see `cutToNext`): the one that was on screen. Kept after its release starts, so going to the
+  // background can still free it before returning.
+  const retiring = useRef<PlayerController<VideoPlayer> | null>(null);
+  const cutting = useRef(false);
+  // A player and its own video surface and captions views. One is up; a second only during a cut.
+  const [makeScreen] = useState(() => {
+    let keys = 0;
+    return (): Screen => {
+      // What a player says counts only while it is the one in `controller`: nothing of an outgoing one does.
+      const own: PlayerController<VideoPlayer> =
+        new PlayerController<VideoPlayer>({
+          platform: w3cPlatform,
+          // A new player per tune (#124): keeping one and switching its source froze the app for minutes on the stick by the
+          // 8th tune. Each old player's engine (Shaka) is destroyed, the player is deinitialised, and it gets a moment to be
+          // freed before the next one is made.
+          releaseSettleMs: RELEASE_SETTLE_MS,
+          // Keeping a player across tunes needs the controller's reuse on, so it turns it on by itself.
+          reusePlayer: REUSE_PLAYER_FOR_FALLBACK || reuseAcrossRef.current,
+          // Absent when off, so the controller is exactly as before.
+          reuseAcrossTunes: reuseAcrossRef.current ? true : undefined,
+          sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+          // A player keeps one surface for its life (#124): it is given the handle, and gives it back before it is dropped.
+          onPlayer: () => undefined,
+          // The platform's player paused or lost the audio focus, or got it back (#199).
+          onAudioFocus: (event) => {
+            if (controller.current !== own) return;
+            // Paused or lost: the player coming up may never play, so the outgoing one does not wait for it.
+            if (event !== "granted") endCut();
+            // A held picture never plays without a press: what its player says of the focus starts and drops nothing.
+            if (heldBroken.current === tuneToken.current) {
+              // Except a player kept for its frame: one that says it resumed is paused again, one that lost the focus goes.
+              if (playerToken.current === KEPT_FOR_FRAME) {
+                if (event === "lost") {
+                  stopPlayer();
+                  latest.current.playback.release?.();
+                } else {
+                  controller.current?.pause();
+                }
+              }
               return;
             }
-            driftTraced.current = tuneToken.current;
-            const drift = transport.current?.driftMs(vnow(), positionMs);
-            if (drift === undefined || !Number.isFinite(drift)) return;
-            const seconds = Math.round(Math.abs(drift) / 1000);
-            trace(
-              "play:drift",
-              seconds === 0 ? "ontime" : drift > 0 ? "behind" : "ahead",
-              seconds,
-            );
-          }
-        : undefined,
-      onEnded: () => endedRef.current(),
-      onSeeked: () => {
-        const seek = pendingSeek.current;
-        if (seek === null || playerToken.current !== tuneToken.current) return;
-        pendingSeek.current = null;
-        seekingInPlace.current = false;
-        reporting.current?.seeked(seek);
-        setSeekTick((n) => n + 1);
-      },
-      onPlaying: () => {
-        // One-way: a picture did play, whichever player it was (unlike the status below, which is the current tune's).
-        setHasPlayed(true);
-        if (playerToken.current === tuneToken.current) {
-          pictured.current = transport.current;
-        }
-        // Only the current tune's player opens the visit: an old one still current while a describe is in flight is not
-        // its first picture (#87).
-        if (playerToken.current === tuneToken.current) {
-          // The ledger starts from where the player really is at this picture (#208); it stays in the ledger.
-          reporting.current?.playing(controller.current?.positionMs() ?? null);
-        }
-        // The picture of a seek is up (the new player's, not the old one still current while the describe is in flight):
-        // watched time runs on from the landing.
-        const seek = pendingSeek.current;
-        if (seek !== null && playerToken.current === tuneToken.current) {
-          pendingSeek.current = null;
-          seekingInPlace.current = false;
-          // A switch's picture, or a held one's, is back: a viewer behind gets the strip's words again (Fire `BehindPlay.shown`).
-          if (switchToken.current === tuneToken.current) {
-            transport.current?.show(vnow());
-          }
-          reporting.current?.seeked(seek);
-        }
-        // A new player plays at once (a first load's, a seek's, a track choice's, the fallback's): one for a paused viewer is
-        // held paused, as Fire holds it.
-        if (
-          playerToken.current === tuneToken.current &&
-          transport.current?.paused === true
-        ) {
-          controller.current?.pause();
-          reporting.current?.paused(
-            seek ?? controller.current?.positionMs() ?? null,
-          );
-        }
-        // Only the current tune's player says the picture is up: a stale one (an old player still current while a describe
-        // is in flight, a released one) must not clear "Tuning...".
-        if (playerToken.current === tuneToken.current) {
-          const token = tuneToken.current;
-          const from = snowFrom.current;
-          snowFrom.current = null;
-          const showPicture = () => {
-            snowTimer.current = null;
-            if (tuneToken.current !== token) return;
-            setOnItsWay(null);
-            setStatus({ kind: "playing" });
-            // "Tuning in" becomes "Now" once the picture plays (Fire `showWatching`); the banner of a channel change lingers from it.
-            setBanner((b) =>
-              b !== null &&
-              b.label !== null &&
-              b.channel === airing.current?.channel
-                ? { ...b, label: labelAtPicture(b.label) }
-                : b,
-            );
-            if (bannerWaiting.current) armBanner();
-            landedRef.current(token);
-            // A programme that started on its own shows its banner now, unless the viewer is choosing another channel (that banner is
-            // the flip's).
-            const atPlay = bannerAtPlay.current;
-            bannerAtPlay.current = null;
-            if (atPlay !== null && settler.current?.choosing !== true) atPlay();
-            // The picture of the current tune is up: the neighbours are described ahead (Fire's resolve-only look-ahead).
-            lookAheadRef.current();
-          };
-          // The snow shows for at least `MIN_SNOW_MS` from the start of the tune, even when the picture is ready sooner.
-          const left = snowLeftMs(from, Date.now());
-          if (left > 0) snowTimer.current = setTimeout(showPicture, left);
-          else showPicture();
-        }
-        // A picture that came up for a channel the lock now refuses is stopped (a describe that answered before the lock's effect ran).
-        checkLockRef.current();
-      },
-      watchdogMs: debugBuild ? 10000 : undefined,
-      // Debug builds only: the alive trace (position, ready state, frames) every 5 s while a tune is loaded.
-      aliveMs: debugBuild ? 5000 : undefined,
-      // Debug builds only: the screen's fields on the tick line, and the first-frame line (key to frame, from the player's signs of a picture).
-      tickExtras: debugBuild
-        ? () => ({
-            st: statusCode.current,
-            tn: tuneToken.current,
-            gd: guideOpenRef.current ? 1 : 0,
-          })
-        : undefined,
-      onFrameSignals: debugBuild
-        ? (signals) => {
+            // A pause by the platform is a pause for the ledger too: the paused minutes are not watched time (#87). The grant
+            // that follows tunes the channel again, which ends this visit.
+            if (event === "paused") {
+              reporting.current?.paused(
+                controller.current?.positionMs() ?? null,
+              );
+            }
+            focusPolicy.current?.handle(event);
+          },
+          onError: (kind, httpStatus) => {
+            if (controller.current !== own) return;
+            // Only a failure of the current tune's player counts: asking for the next stream stops the old one's transcode, so
+            // that player fails, and acting on it would undo the describe that is about to recover.
             if (playerToken.current !== tuneToken.current) return;
-            const ask = tuneAskAt.current;
-            const after = (stamp: number | null): number =>
-              stamp === null ? -1 : stamp - ask;
-            // The press to the tune ask (the settle) when a settled flip began this tune, else -1 (a guide pick, a number, a block end).
-            const kk = tuneKk.current;
-            const pg = after(signals.playing);
-            const tu = after(signals.update);
-            const fr = after(signals.frames);
-            // The latest of the signs that came (the picture is up once the label can go AND a frame was decoded), else the first timeupdate.
-            const best = Math.max(pg, fr) >= 0 ? Math.max(pg, fr) : tu;
-            // ms: the press (or, with kk -1, the tune ask) to the best sign of a picture: the later of the playing event (pg, when "Tuning..."
-            // goes) and the first decoded frame (fr), else the first timeupdate (tu). fq: whether the platform has a frame counter at all
-            // (fr -1 with fq 1 is "not seen yet", with fq 0 "cannot say"). Every value is whole milliseconds, a count or a 0/1 flag.
-            traceFields("flip:first-frame", {
-              ms: best < 0 ? -1 : (kk >= 0 ? kk : 0) + best,
-              kk,
-              pl: after(signals.playCalledAt),
-              pg,
-              tu,
-              fr,
-              fq: signals.counter ? 1 : 0,
-              tn: tuneToken.current,
-              ch: latest.current.channel ?? -1,
-            });
-          }
-        : undefined,
-      playTimeoutMs: PLAY_TIMEOUT_MS,
-      coldPlay: { timeoutMs: COLD_PLAY_TIMEOUT_MS, claim: claimColdPlay },
-    });
-  }
+            if (heldBroken.current === tuneToken.current) return;
+            const seekTo = pendingSeek.current;
+            if (
+              kind === "timeout" &&
+              seekingInPlace.current &&
+              seekTo !== null
+            ) {
+              // A paused one holds instead, as any paused play that breaks (Fire `heldBroken`). Its player has only run out of
+              // data, so it stays up for its frozen frame (#821).
+              // While the platform has the player paused for the audio focus nothing is tuned over it: the grant tunes live.
+              if (!holdRef.current(true) && !focusPolicy.current?.waiting) {
+                seekAnewRef.current(seekTo);
+              }
+              return;
+            }
+            // The tune's one fallback first (a failed copy goes to a forced transcode of the same version); the policy refuses a
+            // timeout, a 401 or a 403 (the session's), so those go on to the retry below like any other failure.
+            if (
+              fallbackRef.current({ kind: "error", failure: kind, httpStatus })
+            )
+              return;
+            // A switch's new choice that did not play: the previous one is tuned again, not the block retried (Fire `retuneTo`).
+            if (retreatRef.current(tuneToken.current)) return;
+            // The copy's one fallback and a switch's way back come first, above.
+            if (holdRef.current()) return;
+            // One retry for a failed play, from the clock and under the snow; none after a timeout (it would only cost another
+            // 20 s), none once the block's retry is taken (Fire's Sitting: `!retries.take() || outcome.timedOut`).
+            if (kind !== "timeout" && retryRef.current()) return;
+            loseRef.current();
+          },
+          onLandingMiss: () => {
+            if (controller.current !== own) return;
+            // The picture plays, but later than it was asked to start (Fire's SeekCheck): a copy gets the tune's one fallback, the
+            // same as a failure; a transcode, or a tune that already had it, has nowhere to go and plays on.
+            if (playerToken.current !== tuneToken.current) return;
+            // A visit already open is not watching while the replacement loads, as for a failed play.
+            if (fallbackRef.current({ kind: "landingMiss" })) {
+              reporting.current?.failed();
+            }
+          },
+          // Debug builds only (absent otherwise: the controller then reads nothing for it): how far the tune's first picture is from the
+          // schedule, in whole seconds (the tune's own describe, settle and load time shows here: the picture lands on the offset asked at the
+          // tune, not on the clock at the picture). From the controller's first readable position, not the first `playing` (the platform
+          // reports 0 then). A seek marks its token as traced: a Back press is the viewer's own step, not tune latency.
+          onFirstPosition: debugBuild
+            ? (positionMs) => {
+                if (
+                  controller.current !== own ||
+                  playerToken.current !== tuneToken.current ||
+                  driftTraced.current === tuneToken.current
+                ) {
+                  return;
+                }
+                driftTraced.current = tuneToken.current;
+                const drift = transport.current?.driftMs(vnow(), positionMs);
+                if (drift === undefined || !Number.isFinite(drift)) return;
+                const seconds = Math.round(Math.abs(drift) / 1000);
+                trace(
+                  "play:drift",
+                  seconds === 0 ? "ontime" : drift > 0 ? "behind" : "ahead",
+                  seconds,
+                );
+              }
+            : undefined,
+          onEnded: () => {
+            if (controller.current === own) endedRef.current();
+          },
+          onSeeked: () => {
+            if (controller.current !== own) return;
+            const seek = pendingSeek.current;
+            if (seek === null || playerToken.current !== tuneToken.current)
+              return;
+            pendingSeek.current = null;
+            seekingInPlace.current = false;
+            reporting.current?.seeked(seek);
+            setSeekTick((n) => n + 1);
+          },
+          onPlaying: () => {
+            if (controller.current !== own) return;
+            // The new picture of a cut is up: the outgoing view goes, and its player with it.
+            if (playerToken.current === tuneToken.current) retire();
+            // One-way: a picture did play, whichever player it was (unlike the status below, which is the current tune's).
+            setHasPlayed(true);
+            if (playerToken.current === tuneToken.current) {
+              pictured.current = transport.current;
+            }
+            // Only the current tune's player opens the visit: an old one still current while a describe is in flight is not
+            // its first picture (#87).
+            if (playerToken.current === tuneToken.current) {
+              // The ledger starts from where the player really is at this picture (#208); it stays in the ledger.
+              reporting.current?.playing(
+                controller.current?.positionMs() ?? null,
+              );
+            }
+            // The picture of a seek is up (the new player's, not the old one still current while the describe is in flight):
+            // watched time runs on from the landing.
+            const seek = pendingSeek.current;
+            if (seek !== null && playerToken.current === tuneToken.current) {
+              pendingSeek.current = null;
+              seekingInPlace.current = false;
+              // A switch's picture, or a held one's, is back: a viewer behind gets the strip's words again (Fire `BehindPlay.shown`).
+              if (switchToken.current === tuneToken.current) {
+                transport.current?.show(vnow());
+              }
+              reporting.current?.seeked(seek);
+            }
+            // A new player plays at once (a first load's, a seek's, a track choice's, the fallback's): one for a paused viewer is
+            // held paused, as Fire holds it.
+            if (
+              playerToken.current === tuneToken.current &&
+              transport.current?.paused === true
+            ) {
+              controller.current?.pause();
+              reporting.current?.paused(
+                seek ?? controller.current?.positionMs() ?? null,
+              );
+            }
+            // Only the current tune's player says the picture is up: a stale one (an old player still current while a describe
+            // is in flight, a released one) must not clear "Tuning...".
+            if (playerToken.current === tuneToken.current) {
+              const token = tuneToken.current;
+              const from = snowFrom.current;
+              snowFrom.current = null;
+              const showPicture = () => {
+                snowTimer.current = null;
+                if (tuneToken.current !== token) return;
+                setOnItsWay(null);
+                setStatus({ kind: "playing" });
+                // "Tuning in" becomes "Now" once the picture plays (Fire `showWatching`); the banner of a channel change lingers from it.
+                setBanner((b) =>
+                  b !== null &&
+                  b.label !== null &&
+                  b.channel === airing.current?.channel
+                    ? { ...b, label: labelAtPicture(b.label) }
+                    : b,
+                );
+                if (bannerWaiting.current) armBanner();
+                landedRef.current(token);
+                // A programme that started on its own shows its banner now, unless the viewer is choosing another channel (that banner is
+                // the flip's).
+                const atPlay = bannerAtPlay.current;
+                bannerAtPlay.current = null;
+                if (atPlay !== null && settler.current?.choosing !== true)
+                  atPlay();
+                // The picture of the current tune is up: the neighbours are described ahead (Fire's resolve-only look-ahead).
+                lookAheadRef.current();
+              };
+              // The snow shows for at least `MIN_SNOW_MS` from the start of the tune, even when the picture is ready sooner.
+              const left = snowLeftMs(from, Date.now());
+              if (left > 0) snowTimer.current = setTimeout(showPicture, left);
+              else showPicture();
+            }
+            // A picture that came up for a channel the lock now refuses is stopped (a describe that answered before the lock's effect ran).
+            checkLockRef.current();
+          },
+          watchdogMs: debugBuild ? 10000 : undefined,
+          // Debug builds only: the alive trace (position, ready state, frames) every 5 s while a tune is loaded.
+          aliveMs: debugBuild ? 5000 : undefined,
+          // Debug builds only: the screen's fields on the tick line, and the first-frame line (key to frame, from the player's signs of a picture).
+          tickExtras: debugBuild
+            ? () => ({
+                st: statusCode.current,
+                tn: tuneToken.current,
+                gd: guideOpenRef.current ? 1 : 0,
+              })
+            : undefined,
+          onFrameSignals: debugBuild
+            ? (signals) => {
+                if (
+                  controller.current !== own ||
+                  playerToken.current !== tuneToken.current
+                ) {
+                  return;
+                }
+                const ask = tuneAskAt.current;
+                const after = (stamp: number | null): number =>
+                  stamp === null ? -1 : stamp - ask;
+                // The press to the tune ask (the settle) when a settled flip began this tune, else -1 (a guide pick, a number, a block end).
+                const kk = tuneKk.current;
+                const pg = after(signals.playing);
+                const tu = after(signals.update);
+                const fr = after(signals.frames);
+                // The latest of the signs that came (the picture is up once the label can go AND a frame was decoded), else the first timeupdate.
+                const best = Math.max(pg, fr) >= 0 ? Math.max(pg, fr) : tu;
+                // ms: the press (or, with kk -1, the tune ask) to the best sign of a picture: the later of the playing event (pg, when "Tuning..."
+                // goes) and the first decoded frame (fr), else the first timeupdate (tu). fq: whether the platform has a frame counter at all
+                // (fr -1 with fq 1 is "not seen yet", with fq 0 "cannot say"). Every value is whole milliseconds, a count or a 0/1 flag.
+                traceFields("flip:first-frame", {
+                  ms: best < 0 ? -1 : (kk >= 0 ? kk : 0) + best,
+                  kk,
+                  pl: after(signals.playCalledAt),
+                  pg,
+                  tu,
+                  fr,
+                  fq: signals.counter ? 1 : 0,
+                  tn: tuneToken.current,
+                  ch: latest.current.channel ?? -1,
+                });
+              }
+            : undefined,
+          playTimeoutMs: PLAY_TIMEOUT_MS,
+          coldPlay: { timeoutMs: COLD_PLAY_TIMEOUT_MS, claim: claimColdPlay },
+        });
+      return { key: ++keys, player: own };
+    };
+  });
+  const [screens, setScreens] = useState<readonly Screen[]>(() => [
+    makeScreen(),
+  ]);
+  controller.current ??= screens[0].player;
+
+  // Ends a cut: the outgoing view goes and its player is released. False when there is no cut.
+  const retire = useCallback(() => {
+    if (!cutting.current) return false;
+    cutting.current = false;
+    void retiring.current?.stop();
+    setScreens((up) => up.slice(0, 1));
+    return true;
+  }, []);
+  // The same, when the new picture is not up and no longer waited for: what follows loads as any tune does.
+  const endCut = useCallback(() => {
+    if (retire()) {
+      setStatus((s) => (s.kind === "playing" ? { kind: "loading" } : s));
+    }
+  }, [retire]);
+  const stopPlayer = useCallback(() => {
+    endCut();
+    void controller.current?.stop();
+  }, [endCut]);
+  // A cut at a block's end with a picture up: the next programme starts on a second player and a second surface, under the
+  // one on screen, which is left as it is until the new one plays (Amazon's two players and two surfaces, as for ads; one
+  // shared surface goes black at `clearSurfaceHandle`). Fire cuts straight.
+  const cutToNext = useCallback(() => {
+    retiring.current = controller.current;
+    const next = makeScreen();
+    controller.current = next.player;
+    cutting.current = true;
+    // Put before the outgoing one, so it is drawn under it and the outgoing view is never moved.
+    setScreens((up) => [next, ...up.slice(0, 1)]);
+  }, [makeScreen]);
 
   // The entry's timer calls these through refs, so it uses the render it fires in, not the one the last digit was typed in (the commit's
   // `tune` is the one `applyTypedRef` holds, from the latest render).
@@ -1134,8 +1216,8 @@ export function LiveScreen(props: LiveScreenProps) {
     onAirNow.current = null;
     transport.current = null;
     reporting.current?.leave();
-    controller.current?.stop();
-  }, []);
+    stopPlayer();
+  }, [stopPlayer]);
 
   endedRef.current = () => {
     if (playerToken.current !== tuneToken.current) return;
@@ -1274,6 +1356,8 @@ export function LiveScreen(props: LiveScreenProps) {
         dropTune();
         // Before this returns: Vega ends an app that still holds its player shortly after it leaves (#921).
         controller.current?.releaseNow();
+        // And the outgoing player of a cut.
+        retiring.current?.releaseNow();
         // Fire `CloseGuideOnPause`: the return shows the picture, not the guide or what was open in it. Kept while a sign-out runs
         // (its "server couldn't be told" step is in the guide) and under an app screen that cannot be closed from here (`onCloseSlot`).
         const { up, close } = slot.current;
@@ -1566,9 +1650,13 @@ export function LiveScreen(props: LiveScreenProps) {
       offsetMs: number,
       token: number,
       options?: DescribeOptions,
+      // A cut at a block's end keeps the picture on screen until the new one or a failure: no stand-by card (Fire `Sitting`,
+      // `snow`). A card still up then (a slate, a dead tune) gives way to the stand-by card as before.
+      cut?: boolean,
     ) => {
-      // Whatever is described now, a seek in place is no longer awaited.
+      // Whatever is described now, a seek in place is no longer awaited, nor is the picture of a cut.
       seekingInPlace.current = false;
+      endCut();
       // Kids Mode: every describe, a seek's, a track choice's and the fallback's included, goes through here.
       if (!airAllowed(air)) {
         // Debug builds only: why a describe was not made.
@@ -1577,9 +1665,11 @@ export function LiveScreen(props: LiveScreenProps) {
         return;
       }
       const { playback: source } = latest.current;
-      setStatus({ kind: "loading" });
+      setStatus((s) =>
+        cut === true && s.kind === "playing" ? s : { kind: "loading" },
+      );
       // One held for its frozen frame goes now instead: a Pause and Play meanwhile must not resume it.
-      if (playerToken.current === KEPT_FOR_FRAME) controller.current?.stop();
+      if (playerToken.current === KEPT_FOR_FRAME) stopPlayer();
       // A seek's, a restart's or a fallback's old player keeps playing while the describe is in flight (a channel change has
       // released it already, `playAir`); its position is no longer the viewer's (#125).
       controller.current?.dropPosition();
@@ -1593,7 +1683,7 @@ export function LiveScreen(props: LiveScreenProps) {
         setTransportLine("");
         pendingSeek.current = null;
         reporting.current?.failed();
-        controller.current?.stop();
+        stopPlayer();
         source.release?.();
         setStatus(TROUBLE);
         deadRef.current();
@@ -1646,7 +1736,7 @@ export function LiveScreen(props: LiveScreenProps) {
               setTransportLine("");
               pendingSeek.current = null;
               reporting.current?.failed();
-              controller.current?.stop();
+              stopPlayer();
               setStatus({ kind: "card", text: CARD_TEXT.none });
             } else {
               reporting.current?.described(target.report);
@@ -1664,6 +1754,8 @@ export function LiveScreen(props: LiveScreenProps) {
               // The fallback of a failed copy is the only describe that forces a transcode, and (without `REUSE_PLAYER_ACROSS_TUNES`) the
               // only tune that keeps the player and replaces its engine (`fallbackRef` dropped it); a seek or a tune never forces one.
               // With the switch on, every tune keeps the player: the engine was dropped at the ask (or is dropped now).
+              if (cut === true && statusCode.current === PICTURE_UP)
+                cutToNext();
               if (options?.forceTranscode === true || reuseAcrossRef.current) {
                 controller.current?.start(target, { keepPlayer: true });
               } else {
@@ -1682,7 +1774,7 @@ export function LiveScreen(props: LiveScreenProps) {
         },
       );
     },
-    [airAllowed, holdForLock],
+    [airAllowed, holdForLock, endCut, stopPlayer, cutToNext],
   );
 
   // The last-channel record, as of the latest render (the callbacks below are made once).
@@ -1893,9 +1985,9 @@ export function LiveScreen(props: LiveScreenProps) {
           trace("tune:release");
           // One player across tunes: only its engine is let go now (the player, its surface and captions stay).
           if (reuseAcrossRef.current) controller.current?.dropEngine();
-          else controller.current?.stop();
+          else stopPlayer();
         }
-        startAt(air, fromMs, token);
+        startAt(air, fromMs, token, undefined, atBlockStart);
       }
 
       const wait = msUntilBlockEnd(air, nowTune);
@@ -1958,6 +2050,7 @@ export function LiveScreen(props: LiveScreenProps) {
       props.run.source,
       vnow,
       cancelDead,
+      stopPlayer,
     ],
   );
   playAirRef.current = playAir;
@@ -1966,6 +2059,8 @@ export function LiveScreen(props: LiveScreenProps) {
   // `anew`: a seek that must describe the stream again (a track choice, and going back from one that failed).
   const applyTransport = useCallback(
     (actions: TransportAction[], anew = false) => {
+      // A key or a catch-up during a cut is about the new programme: the outgoing one does not play on behind it.
+      if (actions.length > 0) endCut();
       // In the same player where its stream is this item's and playing (Fire `play.control.seekTo`): no stand-by card, and
       // a paused picture stays paused. False when there is no such player.
       const seekInPlace = (air: ProgramAir, toMs: number): boolean => {
@@ -2171,7 +2266,7 @@ export function LiveScreen(props: LiveScreenProps) {
       if (behind) latest.current.playback.dropNextUp?.();
       else armNextUpRef.current();
     },
-    [startAt, airAllowed, refreshDays, vnow],
+    [startAt, airAllowed, refreshDays, vnow, endCut],
   );
 
   // A picker row chosen (#88): the source applies it to the programme on air and the stream is described again at the
@@ -2620,7 +2715,7 @@ export function LiveScreen(props: LiveScreenProps) {
     }
     sw.chosen.revert();
     sw.phase = "back";
-    controller.current?.stop();
+    stopPlayer();
     applyTransport([{ kind: "seek", toMs: sw.atMs }], true);
     sw.token = tuneToken.current;
     switchToken.current = tuneToken.current;
@@ -2686,7 +2781,7 @@ export function LiveScreen(props: LiveScreenProps) {
       // Nothing more it says counts, and it is not sought again: Play tunes anew, which stops it.
       playerToken.current = KEPT_FOR_FRAME;
     } else {
-      controller.current?.stop();
+      stopPlayer();
       latest.current.playback.release?.();
     }
     setStatus({ kind: "playing" });
@@ -2705,7 +2800,7 @@ export function LiveScreen(props: LiveScreenProps) {
     // Nothing plays now: the failed player is stopped (Shaka does not retry an on-demand stream after an error event,
     // #182, so it would only sit there holding the decoder) and the source frees the failed stream's transcode, as for
     // a slate.
-    controller.current?.stop();
+    stopPlayer();
     latest.current.playback.release?.();
     deadRef.current();
   };
@@ -2724,7 +2819,7 @@ export function LiveScreen(props: LiveScreenProps) {
       );
       heldBroken.current = tuneToken.current;
       reporting.current?.failed();
-      controller.current?.stop();
+      stopPlayer();
       latest.current.playback.release?.();
       applyTransport([{ kind: "resume" }]);
       return true;
@@ -2748,7 +2843,7 @@ export function LiveScreen(props: LiveScreenProps) {
     trace("tune:retry");
     reporting.current?.failed();
     pendingSeek.current = null;
-    controller.current?.stop();
+    stopPlayer();
     latest.current.playback.release?.();
     airing.current = null;
     playAirRef.current(fresh, true);
@@ -3869,9 +3964,9 @@ export function LiveScreen(props: LiveScreenProps) {
     if (signingOut.current) return;
     // Back in the guide leaves live TV (spec 17, P1), which is not a sign-out. The player is released first.
     settler.current?.cancel();
-    controller.current?.stop();
+    stopPlayer();
     onExit();
-  }, [onExit]);
+  }, [onExit, stopPlayer]);
 
   // The Fire asks "Sign out?" before it signs out (SignOutDestination): Select on the menu's Sign out only opens the question.
   const [askSignOut, setAskSignOut] = useState(false);
@@ -4029,29 +4124,35 @@ export function LiveScreen(props: LiveScreenProps) {
         },
       ]}
     >
-      <KeplerVideoSurfaceView
-        style={
-          corner ? [styles.video, styles.videoInGuide, corner] : styles.video
-        }
-        onSurfaceViewCreated={(handle: string) =>
-          controller.current?.attachSurface(handle)
-        }
-        onSurfaceViewDestroyed={(handle: string) =>
-          controller.current?.detachSurface(handle)
-        }
-      />
-      {/* Text subtitles (#88): the platform draws the player's selected text track here, in the viewer's system
-          caption style. Above the picture, below everything the app draws; it takes no input. */}
-      <KeplerCaptionsView
-        style={styles.captions}
-        show={!guideOpen && channelsSlot == null}
-        onCaptionViewCreated={(handle: string) =>
-          controller.current?.attachCaptions(handle)
-        }
-        onCaptionViewDestroyed={(handle: string) =>
-          controller.current?.detachCaptions(handle)
-        }
-      />
+      {screens.map(({ key, player }) => (
+        <React.Fragment key={key}>
+          <KeplerVideoSurfaceView
+            style={
+              corner
+                ? [styles.video, styles.videoInGuide, corner]
+                : styles.video
+            }
+            onSurfaceViewCreated={(handle: string) =>
+              player.attachSurface(handle)
+            }
+            onSurfaceViewDestroyed={(handle: string) =>
+              player.detachSurface(handle)
+            }
+          />
+          {/* Text subtitles (#88): the platform draws the player's selected text track here, in the viewer's system
+              caption style. Above the picture, below everything the app draws; it takes no input. */}
+          <KeplerCaptionsView
+            style={styles.captions}
+            show={!guideOpen && channelsSlot == null}
+            onCaptionViewCreated={(handle: string) =>
+              player.attachCaptions(handle)
+            }
+            onCaptionViewDestroyed={(handle: string) =>
+              player.detachCaptions(handle)
+            }
+          />
+        </React.Fragment>
+      ))}
       {debugBuild && DebugMarker !== null && (
         <DebugMarker
           read={() => controller.current?.debugSnapshot() ?? null}
