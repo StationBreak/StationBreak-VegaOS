@@ -422,3 +422,28 @@ describe("the move marker and rules format 7 (Fire's FileLineupStore.moveMarker,
     );
   });
 });
+
+describe("an edit that changes nothing (Fire's LineupService.edit)", () => {
+  it("writes nothing and makes no new revision, and one that changes something does both", async () => {
+    const { files, keeper } = setup();
+    await keeper.start(server, user);
+    await keeper.save(server, user, lineup(), refreshMeta());
+    const { revision } = await keeper.start(server, user);
+    const write = jest.spyOn(files, "write");
+
+    const same = await keeper.edit(server, user, (held) => ({
+      kind: "applied",
+      lineup: { ...held },
+    }));
+    expect(same.kind).toBe("saved");
+    expect(write).not.toHaveBeenCalled();
+    expect(keeper.changedSince(server, user, revision)).toBe(false);
+
+    await keeper.edit(server, user, () => ({
+      kind: "applied",
+      lineup: withAdded(),
+    }));
+    expect(write).toHaveBeenCalled();
+    expect(keeper.changedSince(server, user, revision)).toBe(true);
+  });
+});
