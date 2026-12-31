@@ -53,14 +53,29 @@ not in this repository.
 
 In Fire's first run, fetching the library took about 11 s, building channels 6 s and tuning 5 s.
 
-Against Vega, both debug builds, so this does not yet settle #464's "within Fire's time":
+Against the Vega debug builds (release figures are below):
 
 - First load: Vega (2cbd4df) showed the channels screen at 21.5 s and the picture at 28.9 s. Planning and channel days
   together took 12.6 s.
 - Restart with saved days used: Vega (4c91ddf) showed the picture at 8.3 to 10.7 s, from the
   [stick run on #903](https://github.com/StationBreak/StationBreak-VegaOS/issues/903#issuecomment-8223583448).
 
+## Vega release build
+
+Measured 2026-12-31 on the Vega 4K stick: main at 35baa64, release build plus a local change (not committed) that keeps
+the trace lines printing, against the same kind of server as the Fire run (2,000 films, 3,000 episodes, 75 series). Vega
+has no screen recording, so times are from the device log, and "picture" is when the OS starts audio output. Fire was
+timed from video on a different stick, so treat differences of about 1 s as noise. The logs are not in this repository.
+
+| Seconds | Vega, 3 runs | Fire, 3 runs |
+| --- | --- | --- |
+| First load: channels screen | 17.7 to 18.0 | 20.4 to 22.7 (with the picture) |
+| First load: first picture | 22.8 to 24.2 | 20.4 to 22.7 |
+| Restart: first picture, saved days used | 9.3 to 11.1 (3 of 4 runs logged it) | 8.5 to 11.0 |
+
+On first load, fetching the library took about 3.9 s and building channels 11.5 to 11.7 s, against 6 s for Fire's one
+split run. So #464's "within Fire's time" is not met for channel building (#1067).
+
 ## Not measured
 
-- A release build.
 - A real library (#462 asks for one; only Phil's go allows that).
