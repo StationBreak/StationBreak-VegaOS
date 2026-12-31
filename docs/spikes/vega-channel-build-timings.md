@@ -1,9 +1,9 @@
 # Channel building on the stick: step timings (#464, #462)
 
-Measured 2026-12-28 on the Vega 4K stick, debug builds, against a throwaway server with a synthetic library of 5,000
-items (2,000 films, about a third of them 5 h long). One run of each, so differences of a second or two may be noise.
-The figures were read from the device during the two runs. The logs are not in this repository, so they cannot be checked
-from it.
+The sections up to "Fire on a stick" are the Vega 4K stick, measured 2026-12-28, debug builds, against a throwaway
+server with a synthetic library of 5,000 items (2,000 films, about a third of them 5 h long). One run of each there, so
+differences of a second or two may be noise. The figures were read from the device during the two runs. The logs are not
+in this repository, so they cannot be checked from it.
 
 ## First load, from Continue
 
@@ -39,8 +39,28 @@ Both builds had freezes of about 2 s on some restarts.
 20 flips on each build: the app did not crash. With long films (playlists of megabytes) a flip took 4.3 to 7.0 s on
 ac47d36 and 4.5 to 6.0 s on 2cbd4df; short items took 1.9 to 3.7 s.
 
+## Fire on a stick
+
+Measured 2026-12-31 on a Fire TV Stick 4K Max (AFTKRT, Fire OS 8.1.8.7): Fire v1.0.0 (2bb2001c), a release-style
+build, against a throwaway server with 2,000 films and 3,000 episodes in 75 series. The library is the same size as
+the Vega one, not the same server. Times were read from screen recordings, which add a little load; the recordings are
+not in this repository.
+
+| Fire, 3 runs each | Time |
+| --- | --- |
+| First load: Continue to channels screen and picture, which appear together | 20.4 to 22.7 s |
+| Restart: launch to picture (no channels screen) | 8.5 to 11.0 s |
+
+In Fire's first run, fetching the library took about 11 s, building channels 6 s and tuning 5 s.
+
+Against Vega, both debug builds, so this does not yet settle #464's "within Fire's time":
+
+- First load: Vega (2cbd4df) showed the channels screen at 21.5 s and the picture at 28.9 s. Planning and channel days
+  together took 12.6 s.
+- Restart with saved days used: Vega (4c91ddf) showed the picture at 8.3 to 10.7 s, from the
+  [stick run on #903](https://github.com/StationBreak/StationBreak-VegaOS/issues/903#issuecomment-8223583448).
+
 ## Not measured
 
-- Fire's time on the same library, which #464 needs to be called done.
 - A release build.
 - A real library (#462 asks for one; only Phil's go allows that).
