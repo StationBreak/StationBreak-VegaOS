@@ -483,7 +483,7 @@ function assemble(
           stored: reset ? null : from,
           replacedOnReset: reset ? from.lineup : undefined,
         },
-        { budgetMs: BACKGROUND_BUDGET_MS, pause: backgroundYield, ...pacing },
+        { ...CHANGE_PACING, ...pacing },
       );
       // A run a newer load has overtaken shows its replan and leaves the file, but a reset is the viewer's and is stored.
       const saved =
@@ -518,7 +518,7 @@ function assemble(
         snapshot,
         names,
         replanArgs(choices, atMs, household, fromNothing),
-        { budgetMs: BACKGROUND_BUDGET_MS, pause: backgroundYield, ...pacing },
+        { ...CHANGE_PACING, ...pacing },
       );
       const keep = () => {
         // A reset is stored here too, as in `replanStored`.
@@ -641,6 +641,10 @@ class DayBuilds {
 // background preparation runs while the user plays and presses keys: shorter slices, so a key waits less.
 export const LOAD_BUDGET_MS = 40;
 export const BACKGROUND_BUDGET_MS = 16;
+// A replan is a change the viewer made and waits for (#1064): the load's slices, with the background's idle pause between
+// them, which is what keeps the thread monitor from killing the app (data/yieldNow.ts). With 16 ms slices the thread
+// idled three quarters of the time.
+const CHANGE_PACING = { budgetMs: LOAD_BUDGET_MS, pause: backgroundYield };
 
 // What `pacing` leaves out (or leaves undefined) is the app's: no entry can disable the pause or the clock.
 export function stepOptionsOf(

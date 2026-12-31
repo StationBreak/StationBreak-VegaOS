@@ -338,6 +338,34 @@ describe("the budgets", () => {
     expect(byDefault).toBeLessThan(await pausesOf(1, false));
   });
 
+  it("a viewer's change replans in the load's slices", async () => {
+    const { snapshot, names } = snapshotOf(new SyntheticLibrary(300));
+    let t = 0;
+    let pauses = 0;
+    const pacing = {
+      pause: () => {
+        pauses += 1;
+        return Promise.resolve();
+      },
+      now: () => (t += 1),
+    };
+    const planned = await planAndBuildAsync(snapshot, names, ARGS, pacing);
+    const replanPauses = async (budgetMs?: number): Promise<number> => {
+      t = 0;
+      pauses = 0;
+      await planned.replanAsync([], ARGS.nowMs, undefined, false, {
+        ...pacing,
+        ...(budgetMs === undefined ? {} : { budgetMs }),
+      });
+      return pauses;
+    };
+    // A first one fills the pool caches, so the two counted ones do the same work.
+    await replanPauses();
+    const byDefault = await replanPauses();
+    expect(byDefault).toBe(await replanPauses(LOAD_BUDGET_MS));
+    expect(byDefault).toBeLessThan(await replanPauses(BACKGROUND_BUDGET_MS));
+  });
+
   it("the background preparation pauses by its own budget, not the load's", async () => {
     const byDefault = await pausesOf(undefined, true);
     expect(byDefault).toBe(await pausesOf(BACKGROUND_BUDGET_MS, true));
