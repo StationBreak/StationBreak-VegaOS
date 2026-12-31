@@ -11,6 +11,16 @@ import { withTheme } from "../layout/testing";
 import { runEngine } from "../runEngine";
 
 const mockKeys: ((event: unknown) => void)[] = [];
+// These cases are about what a change does, so Pro is on; the free viewer's note has its own cases.
+const mockPro = { on: true };
+jest.mock("../kids/proGate", () =>
+  Object.defineProperty(
+    { ...jest.requireActual<object>("../kids/proGate") },
+    "PRO_ENTITLED",
+    { get: () => mockPro.on, enumerable: true },
+  ),
+);
+
 jest.mock("@amazon-devices/react-native-kepler", () => ({
   useTVEventHandler: (handler: (event: unknown) => void) => {
     mockKeys.push(handler);

@@ -89,11 +89,17 @@ export interface Picker {
   readonly at: 0 | 1 | 2;
 }
 
-/** An open panel: a row's actions, the consent question, the number picker, or the swap question. */
+/** An open panel: a row's actions, the consent question, the number picker, the swap question, or the Pro note. */
 export type Panel =
   | { readonly kind: "actions"; readonly id: string }
   | { readonly kind: "confirmOptIn"; readonly id: string }
   | { readonly kind: "number"; readonly id: string }
+  /** What was chosen is part of Pro (Fire `NeedsPro`): told, not asked. */
+  | {
+      readonly kind: "pro";
+      readonly id: string;
+      readonly need: "reshape" | "reset";
+    }
   | {
       readonly kind: "swap";
       /** The channel that would take the number. */
@@ -612,6 +618,13 @@ export function rangeText(): string {
   return `Choose a number from ${LineupEdits.MIN_NUMBER} to ${LineupEdits.MAX_NUMBER}.`;
 }
 
+/** Fire `channels_pro_needs_reshape` and `channels_pro_needs_reset`. */
+export function proText(need: "reshape" | "reset"): string {
+  return need === "reshape"
+    ? "Switching channels on and off, and changing their numbers, is part of StationBreak Pro."
+    : "Resetting your channels is part of StationBreak Pro.";
+}
+
 export function optInText(name: string): string {
   return `${name} shows adult content. Switch it on?`;
 }
@@ -831,6 +844,7 @@ export function rereadChannels(
 export function panelChoices(screen: ChannelsScreen): readonly PanelChoice[] {
   const panel = screen.panel;
   if (panel?.kind === "number") return [];
+  if (panel?.kind === "pro") return ["cancel"];
   if (panel?.kind === "confirmOptIn" || panel?.kind === "swap")
     return ["confirm", "cancel"];
   const id = panel?.id ?? screen.about;
@@ -913,7 +927,9 @@ function listKey(screen: ChannelsScreen, key: ChannelKey): KeyOutcome {
       ]);
     }
     if (screen.focus === "reset") {
-      return unchanged({ ...screen, confirmingReset: true, choice: 1 });
+      return PRO_ENTITLED
+        ? unchanged({ ...screen, confirmingReset: true, choice: 1 })
+        : unchanged(proNote(screen, "reset", "reset"));
     }
     if (screen.focus === NEW_FOCUS) {
       const refusal = copyRefusalText(screen.lineup, false);
@@ -1007,10 +1023,38 @@ function panelKey(
   const panel = screen.panel;
   if (panel === null) return unchanged(screen);
   if (panel.kind === "number") return numberKey(screen, key, ctx);
-  if (key === "back") {
+  // The Pro note has only its OK, so OK closes it as Back does.
+  if (key === "back" || (panel.kind === "pro" && key === "OK")) {
     return unchanged({ ...screen, panel: null, choice: 0, picker: null });
   }
   return choicesKey(screen, key, ctx);
+}
+
+// The choices that reshape the planner's lineup (Fire `RESHAPING`).
+const RESHAPING: ReadonlySet<PanelChoice> = new Set([
+  "switchOn",
+  "switchOff",
+  "changeNumber",
+  "defaultNumber",
+]);
+
+/** Whether the viewer may switch and number the channel `id`: with Pro, or one of their own (Fire `viewerMade`). */
+function mayReshape(screen: ChannelsScreen, id: string): boolean {
+  const channel = channelOf(screen.lineup, id);
+  return PRO_ENTITLED || (channel !== null && isViewerCustom(channel));
+}
+
+function proNote(
+  screen: ChannelsScreen,
+  id: string,
+  need: "reshape" | "reset",
+): ChannelsScreen {
+  return {
+    ...screen,
+    panel: { kind: "pro", id, need },
+    choice: 0,
+    picker: null,
+  };
 }
 
 // What the focused choice of a panel, or of the properties sheet, does.
@@ -1048,6 +1092,9 @@ function choiceKey(
     return unchanged({ ...screen, panel: null, choice: 0, picker: null }, [
       { kind: "edit", channelId: id },
     ]);
+  }
+  if (RESHAPING.has(name) && !mayReshape(screen, id)) {
+    return unchanged(proNote(screen, id, "reshape"));
   }
   if (name === "switchOn") {
     return applyEdit(
@@ -1196,9 +1243,7 @@ function applyEdit(
  * channel the viewer made swaps, so a number any other holds, or one that is not listed, is just taken.
  */
 function swapOffered(screen: ChannelsScreen, holder: string): boolean {
-  if (rowById(screen.rows, holder) === null) return false;
-  const channel = channelOf(screen.lineup, holder);
-  return PRO_ENTITLED || (channel !== null && isViewerCustom(channel));
+  return rowById(screen.rows, holder) !== null && mayReshape(screen, holder);
 }
 
 /**
