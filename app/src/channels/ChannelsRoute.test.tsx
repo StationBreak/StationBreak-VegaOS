@@ -1057,9 +1057,10 @@ describe("a change applied as it is made (Fire plans at the switch)", () => {
     kind: "switchOn",
     id: { value: "starter:example-off" },
   } as never;
-  const edit = () => Promise.resolve({ kind: "saved", lineup: RUN.lineup });
+  const edit: NonNullable<LineupResult["edit"]> = () =>
+    Promise.resolve({ kind: "saved", lineup: RUN.lineup });
 
-  async function openWith() {
+  async function openWith(save: LineupResult["edit"] | null = edit) {
     const lands: (() => void)[] = [];
     mockReplanned.mockClear();
     mockReplanned.mockImplementation(
@@ -1067,7 +1068,7 @@ describe("a change applied as it is made (Fire plans at the switch)", () => {
     );
     const onReplanning = jest.fn();
     const onDone = jest.fn();
-    const run = { ...RUN, edit } as unknown as LineupResult;
+    const run = (save === null ? RUN : { ...RUN, edit: save }) as LineupResult;
     const store = {
       read: () => Promise.resolve(ON),
       write: () => Promise.resolve(true),
@@ -1122,6 +1123,41 @@ describe("a change applied as it is made (Fire plans at the switch)", () => {
     await act(async () => screen()?.onClose());
     expect(onDone).toHaveBeenCalledWith(PLAN, null);
     expect(mockReplanned).toHaveBeenCalledTimes(1);
+  });
+
+  it("plans a change to the viewer's choices, and the household switch, the same way", async () => {
+    const demo = await openWith(null);
+    await demo.change();
+    expect(demo.onReplanning).toHaveBeenCalledTimes(1);
+    await act(async () => screen()?.onHousehold(true));
+    await demo.flush();
+    expect(demo.onReplanning).toHaveBeenCalledTimes(2);
+  });
+
+  it("plans again what was saved when a later change is not", async () => {
+    const save = jest.fn(edit);
+    const { onReplanning, change } = await openWith(save);
+    await change();
+    save.mockImplementationOnce(() =>
+      Promise.resolve({ kind: "failed" as const }),
+    );
+    await change();
+    expect(onReplanning).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays open for a change made while a Watch waits for its plan", async () => {
+    const { lands, onDone, flush, change } = await openWith();
+    await change();
+    await act(async () => {
+      screen()?.onWatch("starter:example-one");
+      screen()?.onClose();
+    });
+    await change();
+    await act(async () => lands.forEach((land) => land()));
+    await flush();
+    expect(onDone).not.toHaveBeenCalled();
+    await act(async () => screen()?.onClose());
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 
   it("never puts up a plan asked for before a later change", async () => {

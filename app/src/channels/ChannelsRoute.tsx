@@ -77,7 +77,8 @@ const lineupNow = (run: LineupResult): Lineup => saved.get(run) ?? run.lineup;
 // The "Use my collections" switch turned on a screen over `run`. Only a replan keeps it, and a later screen's replan
 // supersedes the one that carries it, so that one must carry it too.
 const switched = new WeakMap<LineupResult, boolean>();
-// Moves on with every change, so a plan asked for before the latest one is never put up over it.
+// Moves on with every change, so a plan asked for before the latest one is never put up over it. One count over all
+// openings of the screen, as `edits` is: a screen opened again must outdate the plan the last one asked for.
 let changes = 0;
 
 // A New, Copy or Edit that waits says so once the wait is long enough to read, and gives up after Fire's `ACCESS_WAIT`.
@@ -86,10 +87,9 @@ export const BUILDER_WAIT_MS = 10_000;
 
 // The Channels screen over a loaded lineup (issue #89): stores each change as it is made and plans the lineup again with
 // it at once, as Fire does; on close it hands back that plan, or makes one for a change not yet planned (and tunes the
-// channel, if the viewer chose Watch).
-// A run with `edit` saves each change
-// to the one stored lineup, as Fire does, and plans from it. Without it the changes are the viewer's choices, kept where the
-// caller says: `store` is null for demo data, whose choices last as long as the screen does.
+// channel, if the viewer chose Watch). A run with `edit` saves each change to the one stored lineup, as Fire does, and
+// plans from it. Without it the changes are the viewer's choices, kept where the caller says: `store` is null for demo
+// data, whose choices last as long as the screen does.
 
 export interface ChannelsRouteProps {
   readonly run: LineupResult;
@@ -362,7 +362,9 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         .then(() => {
           // Not under a change still being stored: the last one in draws the list.
           if (mine !== edits) return;
-          if (savedChange.current) apply.current();
+          // Also after a failed one: it outdated the plan of what was saved before it.
+          if (savedChange.current || household.current !== undefined)
+            apply.current();
           if (!behind.current) return;
           behind.current = false;
           setRedrawn((n) => n + 1);
@@ -604,6 +606,9 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       const failed = (text: string) => {
         saving.current = false;
         setCopyProblem(text);
+        // It outdated the plan of what was saved before it.
+        if (savedChange.current || household.current !== undefined)
+          apply.current();
       };
       stored.then(
         (outcome) => {
