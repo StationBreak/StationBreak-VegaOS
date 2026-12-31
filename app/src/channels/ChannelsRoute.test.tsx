@@ -1172,4 +1172,39 @@ describe("a change applied as it is made (Fire plans at the switch)", () => {
     expect(failed).toHaveBeenCalledTimes(1);
     expect(onReplanning).toHaveBeenCalledTimes(2);
   });
+
+  it("plans again on Back when the plan made at the switch failed", async () => {
+    const { onReplanning, flush, change } = await openWith();
+    mockReplanned.mockImplementationOnce(() =>
+      Promise.reject(new Error("synthetic")),
+    );
+    onReplanning.mockImplementation((next: Promise<unknown>) =>
+      next.catch(() => undefined),
+    );
+    await change();
+    await act(async () => screen()?.onClose());
+    await flush();
+    expect(mockReplanned).toHaveBeenCalledTimes(2);
+    expect(onReplanning).toHaveBeenCalledTimes(2);
+  });
+
+  it("plans a channel deleted in the builder with the screen up", async () => {
+    const spies = [
+      jest
+        .spyOn(channelEdit, "draftEdit")
+        .mockReturnValue({ tier: null } as never),
+      jest
+        .spyOn(channelEdit, "deletePlan")
+        .mockReturnValue({ kind: "edit", edit: on } as never),
+      jest.spyOn(channelsModel, "rowsOf").mockReturnValue([]),
+    ];
+    const { onReplanning, onDone, flush } = await openWith();
+    await act(async () => screen()?.onEdit("starter:example-one"));
+    await flush();
+    await act(async () => mockEdit?.onDelete());
+    await flush();
+    expect(onReplanning).toHaveBeenCalledTimes(1);
+    expect(onDone).not.toHaveBeenCalled();
+    spies.forEach((spy) => spy.mockRestore());
+  });
 });
