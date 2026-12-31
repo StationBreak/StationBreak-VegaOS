@@ -1050,3 +1050,90 @@ describe("ChannelsRoute over a run that stores its lineup (run.edit)", () => {
     });
   });
 });
+
+describe("a change applied as it is made (Fire plans at the switch)", () => {
+  const PLAN = { ...RUN, boundaryMs: 1n } as unknown as LineupResult;
+  const on = {
+    kind: "switchOn",
+    id: { value: "starter:example-off" },
+  } as never;
+  const edit = () => Promise.resolve({ kind: "saved", lineup: RUN.lineup });
+
+  async function openWith() {
+    const lands: (() => void)[] = [];
+    mockReplanned.mockClear();
+    mockReplanned.mockImplementation(
+      () => new Promise((resolve) => lands.push(() => resolve(PLAN))),
+    );
+    const onReplanning = jest.fn();
+    const onDone = jest.fn();
+    const run = { ...RUN, edit } as unknown as LineupResult;
+    const store = {
+      read: () => Promise.resolve(ON),
+      write: () => Promise.resolve(true),
+      forget: () => Promise.resolve(true),
+    };
+    open(store, { run, onReplanning, onDone });
+    const flush = () =>
+      act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+    await flush();
+    const swap = (next: LineupResult) =>
+      act(() => {
+        tree?.update(
+          <ChannelsRoute
+            run={next}
+            store={store}
+            mustStore={true}
+            onDone={onDone}
+            onReplanning={onReplanning}
+          />,
+        );
+      });
+    const change = async () => {
+      await act(async () => screen()?.onSave(ON, on));
+      await flush();
+    };
+    return { lands, onReplanning, onDone, run, flush, swap, change };
+  }
+  afterEach(() =>
+    mockReplanned.mockImplementation(() => new Promise(() => undefined)),
+  );
+
+  it("plans with the screen up, and Back hands that plan on without planning again", async () => {
+    const { onReplanning, onDone, run, change } = await openWith();
+    await change();
+    expect(onReplanning).toHaveBeenCalledTimes(1);
+    expect([...onReplanning.mock.calls[0][1]]).toEqual(["starter:example-off"]);
+    expect(onDone).not.toHaveBeenCalled();
+    await act(async () => screen()?.onClose());
+    expect(onDone).toHaveBeenCalledWith(run, null);
+    expect(onReplanning).toHaveBeenCalledTimes(1);
+    expect(mockReplanned).toHaveBeenCalledTimes(1);
+  });
+
+  it("has nothing left to plan once the lineup under it has taken the change", async () => {
+    const { lands, onDone, flush, swap, change } = await openWith();
+    await change();
+    await act(async () => lands[0]());
+    await flush();
+    swap(PLAN);
+    await act(async () => screen()?.onClose());
+    expect(onDone).toHaveBeenCalledWith(PLAN, null);
+    expect(mockReplanned).toHaveBeenCalledTimes(1);
+  });
+
+  it("never puts up a plan asked for before a later change", async () => {
+    const { lands, onReplanning, flush, change } = await openWith();
+    await change();
+    const first = onReplanning.mock.calls[0][0] as Promise<unknown>;
+    const failed = jest.fn();
+    first.catch(failed);
+    await change();
+    await act(async () => lands[0]());
+    await flush();
+    expect(failed).toHaveBeenCalledTimes(1);
+    expect(onReplanning).toHaveBeenCalledTimes(2);
+  });
+});
