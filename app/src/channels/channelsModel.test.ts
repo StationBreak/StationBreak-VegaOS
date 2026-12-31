@@ -70,6 +70,18 @@ import {
   type Picker,
   stripeBandOf,
 } from "./channelsModel";
+
+// These cases are about what a change does, so Pro is on; the free viewer's note has its own cases.
+const mockPro = { on: true };
+jest.mock("../kids/proGate", () =>
+  Object.defineProperty(
+    { ...jest.requireActual<object>("../kids/proGate") },
+    "PRO_ENTITLED",
+    { get: () => mockPro.on, enumerable: true },
+  ),
+);
+
+import { panelLabels, panelTitle } from "./channelsSpeech";
 import { deletePlan } from "./channelEdit";
 import { formatClock } from "../guide/guideDetails";
 
@@ -317,6 +329,28 @@ function askNumber(
   }
   const outcome = channelsKey(current, "OK", ctx);
   return { screen: outcome.screen, effects: outcome.effects };
+}
+
+afterEach(() => {
+  mockPro.on = true;
+});
+
+// A channel the viewer made: without Pro, the only kind they number.
+function mine(
+  id: string,
+  defaultNumber: number,
+  numberOverride: number | null = null,
+): LineupChannel {
+  return createLineupChannel({
+    id: channelId(id),
+    defaultNumber,
+    numberOverride,
+    nameOverride: null,
+    state: "on",
+    source: customSource(rulesOf(kidRecipe())),
+    onSinceMs: NOW_MS - 3_600_000n,
+    chosenByViewer: true,
+  });
 }
 
 // --- the rows ---------------------------------------------------------------------------------------------------------
@@ -1285,7 +1319,13 @@ describe("channelsKey changing a number", () => {
   });
 
   it("says a number a channel the viewer did not make holds is taken, with no swap", () => {
-    const { ctx, screen } = twoOn();
+    mockPro.on = false;
+    const lineup = lineupOf([
+      mine("custom:one", 100),
+      leftoversChannel("leftovers:two", 200),
+    ]);
+    const ctx = context(lineup);
+    const screen = openChannels(ctx, []);
     const asked = askNumber(
       ctx,
       channelsKey(choose(ctx, screen, "changeNumber"), "OK", ctx).screen,
@@ -1321,7 +1361,8 @@ describe("channelsKey changing a number", () => {
       holderOf("custom:odd", unusableSource("{}")),
     ],
   ])("offers no swap with %s", (_name, holder) => {
-    const lineup = lineupOf([leftoversChannel("leftovers:one", 100), holder]);
+    mockPro.on = false;
+    const lineup = lineupOf([mine("custom:one", 100), holder]);
     const ctx = context(lineup);
     const asked = askNumber(
       ctx,
@@ -1334,8 +1375,9 @@ describe("channelsKey changing a number", () => {
   });
 
   it("offers no swap for a default number a channel the viewer did not make holds", () => {
+    mockPro.on = false;
     const lineup = lineupOf([
-      leftoversChannel("leftovers:one", 200, { numberOverride: 100 }),
+      mine("custom:one", 200, 100),
       leftoversChannel("leftovers:two", 300, { numberOverride: 200 }),
     ]);
     const ctx = context(lineup);
@@ -1612,6 +1654,9 @@ describe("a row's labels (Fire labelsOf)", () => {
 });
 
 describe("custom channels in a lineup without Pro", () => {
+  beforeEach(() => {
+    mockPro.on = false;
+  });
   const custom = (
     n: number,
     state: ChannelState,
@@ -1638,7 +1683,7 @@ describe("custom channels in a lineup without Pro", () => {
   });
 
   it("says a number an unlisted one holds is taken, and offers no swap", () => {
-    const lineup = lineupOf([leftoversChannel("leftovers:one", 100), ...six]);
+    const lineup = lineupOf([mine("custom:0", 100), ...six]);
     const ctx = context(lineup);
     const screen = openChannels(ctx, [], false);
     const picking = channelsKey(
@@ -1653,10 +1698,7 @@ describe("custom channels in a lineup without Pro", () => {
   });
 
   it("says it shorter when an unlisted one holds the default number", () => {
-    const lineup = lineupOf([
-      leftoversChannel("leftovers:one", 626, { numberOverride: 100 }),
-      ...six,
-    ]);
+    const lineup = lineupOf([mine("custom:0", 626, 100), ...six]);
     const ctx = context(lineup);
     const asked = channelsKey(
       choose(ctx, openChannels(ctx, []), "defaultNumber"),
@@ -1686,18 +1728,6 @@ describe("custom channels in a lineup without Pro", () => {
 
 describe("focusAfterDelete (Fire `mended`)", () => {
   const rows = ["a", "b", "c"].map((id) => ({ id })) as never;
-
-  const mine = (id: string, number: number) =>
-    createLineupChannel({
-      id: channelId(id),
-      defaultNumber: number,
-      numberOverride: null,
-      nameOverride: null,
-      state: "on",
-      source: customSource(rulesOf(kidRecipe())),
-      onSinceMs: NOW_MS - 3_600_000n,
-      chosenByViewer: true,
-    });
 
   it("lands on the neighbouring row once the core's delete is in", () => {
     const lineup = lineupOf([
@@ -1732,5 +1762,42 @@ describe("focusAfterDelete (Fire `mended`)", () => {
     expect(focusAfterDelete(rows, "b")).toBe("c");
     expect(focusAfterDelete(rows, "c")).toBe("b");
     expect(focusAfterDelete([{ id: "a" }] as never, "a")).toBe("reset");
+  });
+});
+
+describe("a free viewer and what is part of Pro (Fire `proNeedOf`)", () => {
+  beforeEach(() => {
+    mockPro.on = false;
+  });
+
+  it.each(["switchOff", "changeNumber"] as const)(
+    "shows the note for %s on a built-in channel and changes nothing",
+    (name) => {
+      const lineup = lineupOf([leftoversChannel("leftovers:one", 100)]);
+      const ctx = context(lineup);
+      const out = channelsKey(
+        choose(ctx, openChannels(ctx, []), name),
+        "OK",
+        ctx,
+      );
+      expect(out.effects).toEqual([]);
+      expect(out.screen.lineup).toBe(lineup);
+      expect(panelTitle(out.screen)).toContain("part of StationBreak Pro");
+      expect(panelLabels(out.screen)).toEqual(["OK"]);
+      const closed = channelsKey(out.screen, "OK", ctx).screen;
+      expect(closed.panel).toBeNull();
+      expect(closed.focus).toBe("leftovers:one");
+    },
+  );
+
+  it("shows the note for Reset channels instead of the question", () => {
+    const lineup = lineupOf([]);
+    const ctx = context(lineup);
+    const out = channelsKey(openChannels(ctx, []), "OK", ctx);
+    expect(out.screen.confirmingReset).toBe(false);
+    expect(panelTitle(out.screen)).toBe(
+      "Resetting your channels is part of StationBreak Pro.",
+    );
+    expect(channelsKey(out.screen, "back", ctx).screen.panel).toBeNull();
   });
 });

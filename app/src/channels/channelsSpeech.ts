@@ -5,6 +5,7 @@ import {
   HOUSEHOLD_FOCUS,
   NEW_FOCUS,
   optInText,
+  proText,
   panelChoices,
   resetText,
   rowNote,
@@ -31,11 +32,14 @@ export function panelTitle(screen: ChannelsScreen): string {
   if (panel.kind === "confirmOptIn")
     return optInText(rowWith(screen, panel.id)?.name ?? "");
   if (panel.kind === "swap") return swapText(panel.number, panel.holderName);
+  if (panel.kind === "pro") return proText(panel.need);
   return rowWith(screen, panel.id)?.name ?? "";
 }
 
 /** The labels of the choices under the focus, in order. The number panel has none: it draws its digits instead. */
 export function panelLabels(screen: ChannelsScreen): readonly string[] {
+  // The Pro note is closed, not cancelled.
+  if (screen.panel?.kind === "pro") return ["OK"];
   return panelChoices(screen).map((choice) =>
     choice === "confirm" ? confirmText(screen.panel) : choiceText(choice),
   );
