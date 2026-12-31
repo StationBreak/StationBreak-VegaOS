@@ -469,3 +469,43 @@ describe("the Sources page on a TV 960 wide", () => {
     jest.restoreAllMocks();
   });
 });
+
+describe("the Collections tab with no rows", () => {
+  it.each([
+    [true, "Nothing here yet"],
+    [false, "This list can't be read right now"],
+  ])("when collections were read: %s, says %s", (collectionsSynced, line) => {
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(
+        <SourcesScreen
+          {...NARROW}
+          library={{
+            ...RUN.library,
+            snapshot: {
+              ...RUN.library.snapshot,
+              collections: new Map(),
+              collectionsSynced,
+            },
+          }}
+          sources={[]}
+          leaveOut={[]}
+          onChange={jest.fn()}
+          onDone={jest.fn()}
+        />,
+      );
+    });
+    act(() =>
+      tree.root
+        .findAllByType(SetupButton)
+        .find((b) => b.props.label === "Collections")!
+        .props.onPress(),
+    );
+    expect(
+      tree.root
+        .findAll((n) => (n.type as unknown) === "Text")
+        .map((n) => [n.props.children].flat(Infinity).join("")),
+    ).toContain(line);
+    act(() => tree.unmount());
+  });
+});

@@ -29,8 +29,11 @@ const tabOf = (kind: DraftSource["kind"]): SourceTab =>
 function emptyLine(tab: SourceTab, library: ChannelLibrary): string | null {
   if (tab === "title") return null;
   if (tab === "library" && library.libraryNames === undefined) return null;
-  return tab === "library" && library.libraryNames === null
-    ? "Library names can't be read right now"
+  if (tab === "library" && library.libraryNames === null)
+    return "Library names can't be read right now";
+  // Not read, so not known to be none (Fire `builder_list_unavailable`).
+  return tab === "collection" && !library.snapshot.collectionsSynced
+    ? "This list can't be read right now"
     : "Nothing here yet";
 }
 
