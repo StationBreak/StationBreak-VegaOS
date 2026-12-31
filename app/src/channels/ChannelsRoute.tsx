@@ -17,6 +17,7 @@ import {
   buildRefusalOf,
   freeNumbers,
   isStepsCancelled,
+  StepsCancelled,
   type ChannelEdit,
   type Lineup,
   channelId,
@@ -76,15 +77,19 @@ const lineupNow = (run: LineupResult): Lineup => saved.get(run) ?? run.lineup;
 // The "Use my collections" switch turned on a screen over `run`. Only a replan keeps it, and a later screen's replan
 // supersedes the one that carries it, so that one must carry it too.
 const switched = new WeakMap<LineupResult, boolean>();
+// Moves on with every change, so a plan asked for before the latest one is never put up over it. One count over all
+// openings of the screen, as `edits` is: a screen opened again must outdate the plan the last one asked for.
+let changes = 0;
 
 // A New, Copy or Edit that waits says so once the wait is long enough to read, and gives up after Fire's `ACCESS_WAIT`.
 export const BUILDER_LINE_MS = 250;
 export const BUILDER_WAIT_MS = 10_000;
 
-// The Channels screen over a loaded lineup (issue #89): stores each change as it is made, and on close hands back the
-// lineup planned again with them (and the channel to watch, if the viewer chose Watch). A run with `edit` saves each change
-// to the one stored lineup, as Fire does, and plans from it. Without it the changes are the viewer's choices, kept where the
-// caller says: `store` is null for demo data, whose choices last as long as the screen does.
+// The Channels screen over a loaded lineup (issue #89): stores each change as it is made and plans the lineup again with
+// it at once, as Fire does; on close it hands back that plan, or makes one for a change not yet planned (and tunes the
+// channel, if the viewer chose Watch). A run with `edit` saves each change to the one stored lineup, as Fire does, and
+// plans from it. Without it the changes are the viewer's choices, kept where the caller says: `store` is null for demo
+// data, whose choices last as long as the screen does.
 
 export interface ChannelsRouteProps {
   readonly run: LineupResult;
@@ -99,7 +104,7 @@ export interface ChannelsRouteProps {
    * reloads in place, as the Fire's does); with Watch the close waits for it, so the number is the new lineup's.
    */
   readonly onDone: (run: LineupResult, watch: number | null) => void;
-  /** A replan has started (at a reset, or on close): the lineup under the screen takes it when it lands. */
+  /** A replan has started (at a change, at a reset, or on close): the lineup under the screen takes it when it lands. */
   readonly onReplanning?: (
     replanning: Promise<LineupResult>,
     /** The channels the viewer switched on over this run, for the notice that they are on the air. */
@@ -193,8 +198,17 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   const supersedeClose = useCallback(() => {
     wantedClose.current++;
     watchId.current = null;
+    closed.current = false;
   }, []);
   const saving = useRef(false);
+  // The screen has closed, or waits to for Watch: the close's own replan has every change.
+  const closed = useRef(false);
+  // The replan of the latest change, so that Back does not start it over; `landed` is what it answered.
+  const applied = useRef<{
+    readonly at: number;
+    readonly next: Promise<LineupResult>;
+    landed?: LineupResult;
+  } | null>(null);
   // A new change, or a row opened, takes the last failure's line down (Fire clears its message then).
   const clearFailed = useCallback(() => {
     dropBuilder();
@@ -320,12 +334,16 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     (choices: ViewerChoices, change: ChannelEdit) => {
       latest.current = choices;
       changed.current = true;
+      changes++;
+      // A change made while a Watch waits for its plan takes that close's place.
+      supersedeClose();
       clearFailed();
       if (change.kind === "switchOn") switchedOnOf(run).add(change.id.value);
       const save = run.edit;
       if (save === undefined) {
         savedChange.current = true;
         writer.current?.save(choices);
+        apply.current();
         return;
       }
       const mine: Promise<void> = edits
@@ -343,13 +361,17 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         })
         .then(() => {
           // Not under a change still being stored: the last one in draws the list.
-          if (mine !== edits || !behind.current) return;
+          if (mine !== edits) return;
+          // Also after a failed one: it outdated the plan of what was saved before it.
+          if (savedChange.current || household.current !== undefined)
+            apply.current();
+          if (!behind.current) return;
           behind.current = false;
           setRedrawn((n) => n + 1);
         });
       edits = mine;
     },
-    [run, clearFailed],
+    [run, clearFailed, supersedeClose],
   );
 
   // The lineup planned again for this screen's changes: from the stored lineup once every edit is in, else with the choices.
@@ -371,9 +393,45 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     [run],
   );
 
+  // Fire applies a change as it is made: planned behind the screen, which takes it when it lands.
+  const applyNow = useCallback(() => {
+    if (onReplanning === undefined || closed.current || !mounted.current)
+      return;
+    const at = changes;
+    const next = planAgain(false).then((planned) => {
+      if (at !== changes) throw new StepsCancelled();
+      return planned;
+    });
+    const mine: NonNullable<typeof applied.current> = { at, next };
+    applied.current = mine;
+    next.then(
+      (planned) => {
+        mine.landed = planned;
+      },
+      () => {
+        // Nothing landed: Back plans it again.
+        if (applied.current === mine) applied.current = null;
+      },
+    );
+    onReplanning(next, switchedOnOf(run));
+  }, [run, onReplanning, planAgain]);
+  // A change stored after the lineup was swapped must plan over the new one.
+  const apply = useRef(applyNow);
+  apply.current = applyNow;
+  // The lineup under the screen has taken the latest change: nothing is left for Back to plan.
+  useEffect(() => {
+    const done = applied.current;
+    if (done === null || done.landed !== run || done.at !== changes) return;
+    applied.current = null;
+    changed.current = false;
+    savedChange.current = false;
+    household.current = undefined;
+  }, [run]);
+
   const onReset = useCallback(() => {
     // Fire's reset clears the message.
     clearFailed();
+    changes++;
     const next = planAgain(true);
     let done: Promise<LineupResult> = next;
     if (run.edit === undefined) {
@@ -430,9 +488,12 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       household.current = on;
       switched.set(run, on);
       changed.current = true;
+      changes++;
+      supersedeClose();
       clearFailed();
+      apply.current();
     },
-    [run, clearFailed],
+    [run, clearFailed, supersedeClose],
   );
 
   const onWatch = useCallback((channelId: string) => {
@@ -460,12 +521,16 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     // A screen opened before an earlier close's replan landed is ahead of what is playing, so a Watch from it plans
     // again: the number is then the stored lineup's (#759).
     const ahead = id !== null && saved.has(run);
+    closed.current = true;
     if (!changed.current && !ahead) {
       onDone(run, id === null ? null : numberOfChannel(run, id));
       return;
     }
-    const next = planAgain(false);
-    onReplanning?.(next, switchedOnOf(run));
+    // The latest change's replan, if it has one, is already on its way to the live screen.
+    const under =
+      applied.current?.at === changes ? applied.current.next : undefined;
+    const next = under ?? planAgain(false);
+    if (under === undefined) onReplanning?.(next, switchedOnOf(run));
     if (id === null) {
       onDone(run, null);
       return;
@@ -493,6 +558,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         household.current = undefined;
         changed.current = false;
         watchId.current = null;
+        closed.current = false;
         setFailed("replan");
       },
     );
@@ -526,6 +592,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       const save = run.edit;
       if (save === undefined) return;
       saving.current = true;
+      changes++;
       setCopyProblem(SAVING);
       const stored = edits.then(async () => {
         const outcome = await save(edit, BigInt(Date.now()));
@@ -539,6 +606,9 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       const failed = (text: string) => {
         saving.current = false;
         setCopyProblem(text);
+        // It outdated the plan of what was saved before it.
+        if (savedChange.current || household.current !== undefined)
+          apply.current();
       };
       stored.then(
         (outcome) => {
@@ -598,6 +668,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         if (focus !== undefined) copiedFrom.current = focus;
         saving.current = false;
         setEditing(null);
+        apply.current();
       });
     },
     [editing, run, store],
@@ -655,6 +726,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         store(plan.edit, editing.draft, () => {
           saving.current = false;
           setCopyProblem("Saved");
+          apply.current();
         });
       },
       () => failed("Couldn't save the channel. Try again."),
