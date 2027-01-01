@@ -3,6 +3,7 @@
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import { addBackListener, unlessOpening } from "../stan/openingGate";
 import type { ChannelDay, ChannelEdit } from "@stationbreak/core";
+import { valueEquals } from "@stationbreak/core";
 import React, {
   useCallback,
   useEffect,
@@ -665,13 +666,19 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     screen.rows[screen.rowIndex.get(screen.about ?? "") ?? -1]?.group === "on"
       ? screen.about
       : null;
-  const sheetDay = useMemo(
-    () =>
-      dayOf === null
-        ? undefined
-        : daysRef.current?.().find((d) => d.channel.id.value === dayOf),
-    [dayOf],
-  );
+  const source = screen.lineup.channels.find(
+    (c) => c.id.value === dayOf,
+  )?.source;
+  // A day planned from what the channel played before a save is not told beside its new rules: the sheet waits for the
+  // replan's, which arrives with a new `ctx`.
+  const sheetDay = useMemo(() => {
+    const day = daysRef.current?.().find((d) => d.channel.id.value === dayOf);
+    return day !== undefined && valueEquals(day.channel.source, source)
+      ? day
+      : undefined;
+    // `ctx` is not read: it changes when a replan lands, and `days` then has new ones to give.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dayOf, source, ctx]);
   // The focus is the screen's own, so a screen reader is told each place it moves to (Fire `announcingFocus`).
   const speech = focusSpeech(screen, Number(ctx.boundaryMs));
   useEffect(() => {

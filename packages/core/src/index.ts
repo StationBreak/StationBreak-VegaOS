@@ -96,6 +96,7 @@ export type { RefreshMeta } from "./engine/lineup/refreshMeta";
 // Lineup engine, kids and scheduling surface the Vega app imports (the app never reaches into src/).
 export { Ceilings, channelDays, channelDaysAsync, channelDaysKey, dayRestorer, displayName, scheduledAt } from "./engine/lineup/channelDays";
 export type { ChannelDay } from "./engine/lineup/channelDays";
+export { valueEquals } from "./engine/valueEquals";
 export { ChannelFloors } from "./engine/lineup/channelFloors";
 export { lineupDayInputs } from "./engine/lineup/dayInputs";
 export { lostRepairedDay } from "./engine/lineup/lostRepair";
