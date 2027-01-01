@@ -517,6 +517,50 @@ describe("the sheet opened from the guide", () => {
     act(() => tree.unmount());
   });
 
+  it("holds back a day planned from what the channel played before, until the replan's arrives", async () => {
+    const day = RUN.days.find((d) => d.hidden === null && d.pool.length > 0)!;
+    const id = day.channel.id.value;
+    // The day still says what played before the save: another source than the lineup's.
+    const stale = {
+      ...day,
+      channel: {
+        ...day.channel,
+        source: { kind: "unusable" as const, rawJson: "{}" },
+      },
+    };
+    let held: typeof day = stale as unknown as typeof day;
+    const sheet = (ctx: typeof CTX) =>
+      withFit(
+        <ChannelsScreen
+          ctx={ctx}
+          choices={[]}
+          about={id}
+          days={() => [held]}
+          describe={RUN.describe}
+          onSave={jest.fn()}
+          onReset={jest.fn()}
+          onHousehold={jest.fn()}
+          onWatch={jest.fn()}
+          onClose={jest.fn()}
+        />,
+        null,
+      );
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(sheet(CTX));
+    });
+    const texts = () =>
+      tree.root
+        .findAll((n) => (n.type as unknown) === "Text")
+        .map((n) => [n.props.children].flat(Infinity).join(""));
+    expect(texts()).toContain("WHAT IT PLAYS");
+    expect(texts()).not.toContain("WHAT IT HOLDS");
+    held = day;
+    await act(async () => tree.update(sheet({ ...CTX })));
+    expect(texts()).toContain("WHAT IT HOLDS");
+    act(() => tree.unmount());
+  });
+
   it("tells no holdings of a channel that is off", async () => {
     const off = openChannels(CTX, []).rows.find((r) => r.group !== "on")!.id;
     const day = RUN.days.find((d) => d.hidden === null && d.pool.length > 0)!;
