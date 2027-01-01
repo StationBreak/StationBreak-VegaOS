@@ -2,7 +2,11 @@
 
 import { useTVEventHandler } from "@amazon-devices/react-native-kepler";
 import { addBackListener, unlessOpening } from "../stan/openingGate";
-import type { ChannelDay, ChannelEdit } from "@stationbreak/core";
+import type {
+  ChannelDay,
+  ChannelEdit,
+  LineupChannel,
+} from "@stationbreak/core";
 import React, {
   useCallback,
   useEffect,
@@ -609,6 +613,12 @@ const noteType = (width: number) => {
 
 const GETTING_READY = "Getting your channels ready";
 
+// What a channel's day is built from, as one string.
+const airs = (channel: LineupChannel): string =>
+  JSON.stringify(channel.source, (_, v: unknown) =>
+    typeof v === "bigint" ? String(v) : v,
+  );
+
 // --- the screen -------------------------------------------------------------------------------------------------------
 
 export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
@@ -665,12 +675,23 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     screen.rows[screen.rowIndex.get(screen.about ?? "") ?? -1]?.group === "on"
       ? screen.about
       : null;
+  // A day built before the channel's last edit holds the old titles (Fire never reads one), so nothing is told of it
+  // until the replan lands.
+  const asked = screen.lineup.channels.find((c) => c.id.value === dayOf);
   const sheetDay = useMemo(
     () =>
-      dayOf === null
+      asked === undefined
         ? undefined
-        : daysRef.current?.().find((d) => d.channel.id.value === dayOf),
-    [dayOf],
+        : daysRef
+            .current?.()
+            .find(
+              (d) =>
+                d.channel.id.value === asked.id.value &&
+                airs(d.channel) === airs(asked),
+            ),
+    // A new context is a new lineup or a landed replan: the days are read again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [asked, ctx],
   );
   // The focus is the screen's own, so a screen reader is told each place it moves to (Fire `announcingFocus`).
   const speech = focusSpeech(screen, Number(ctx.boundaryMs));

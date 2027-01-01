@@ -533,4 +533,32 @@ describe("the sheet opened from the guide", () => {
     expect(texts).not.toContain("WHAT IT HOLDS");
     act(() => tree.unmount());
   });
+
+  it("tells no holdings from a day built before the channel's edit", async () => {
+    const day = RUN.days.find((d) => d.hidden === null && d.pool.length > 0)!;
+    // As right after Save: the lineup has the edit, the day still the source it was built from.
+    const before = {
+      ...day,
+      channel: {
+        ...day.channel,
+        source: { kind: "unusable" as const, rawJson: "{}" },
+      },
+    };
+    const days = () => [before];
+    const tree = await open(
+      jest.fn(),
+      jest.fn(),
+      day.channel.id.value,
+      null,
+      true,
+      days,
+    );
+    await act(async () => undefined);
+    const texts = tree.root
+      .findAll((n) => (n.type as unknown) === "Text")
+      .map((n) => [n.props.children].flat(Infinity).join(""));
+    expect(texts).toContain("WHAT IT PLAYS");
+    expect(texts).not.toContain("WHAT IT HOLDS");
+    act(() => tree.unmount());
+  });
 });
