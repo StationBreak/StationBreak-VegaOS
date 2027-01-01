@@ -670,7 +670,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
     (c) => c.id.value === dayOf,
   )?.source;
   // A day planned from what the channel played before a save is not told beside its new rules: the sheet waits for the
-  // replan's, which arrives with a new `ctx`.
+  // replan's, which arrives with a new `ctx`. `source` holds the channel's rules whole, so any change to them counts.
   const sheetDay = useMemo(() => {
     const day = daysRef.current?.().find((d) => d.channel.id.value === dayOf);
     return day !== undefined && valueEquals(day.channel.source, source)
