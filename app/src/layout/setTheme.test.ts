@@ -1,4 +1,10 @@
-import { JADE_RIM, SET_COLORS, SET_FOCUS } from "./setTheme";
+import {
+  JADE_RIM,
+  SET_COLORS,
+  SET_FOCUS,
+  SET_RADIUS,
+  SET_SPACING,
+} from "./setTheme";
 import { contrastRatio } from "./testing";
 
 // Fire's SetColorsTest (core/ui at cf592f27).
@@ -10,6 +16,13 @@ describe("the set's tokens", () => {
     expect([dark.focusAmber, light.focusAmber]).toEqual(["#FFB838", "#B86A00"]);
     expect(dark.focusFill).toBe("rgba(255, 184, 56, 0.18)");
     expect(light.focusFill).toBe("rgba(184, 106, 0, 0.16)");
+  });
+
+  it("has the spec's radii, spacing, glow and lamp sizes, in dp", () => {
+    expect(SET_RADIUS).toMatchObject({ panel: 13, cell: 7, keyCap: 4.5 });
+    expect(SET_SPACING).toMatchObject({ bleedSide: 40, bleedTopBottom: 23 });
+    expect(SET_FOCUS.glowAlpha).toEqual({ dark: 0.28, light: 0.24 });
+    expect([SET_FOCUS.lampWidth, SET_FOCUS.lampHeight]).toEqual([3, 20]);
   });
 
   it("has a 2 dp focus outline", () => {

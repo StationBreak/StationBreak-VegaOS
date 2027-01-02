@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The tokens of Fire's redesign, "The set" (core/ui SetColors.kt and SetFocus.kt at cf592f27; docs/design/the-set-r8/SPEC.md 2.1
-// to 2.5), beside guideTheme.ts until the screens move over one at a time, so no screen mixes the set's amber focus with the old
+// The tokens of Fire's redesign, "The set" (stationbreaktv cf592f27: core/ui SetColors.kt, SetFocus.kt and
+// docs/design/the-set-r8/SPEC.md 2.1 to 2.5), beside guideTheme.ts until the screens move over one at a time, so no screen mixes the set's amber focus with the old
 // orange one. Lengths are Fire's dp: a screen scales them with designScale.ts. The safe area is screenFit.ts's OVERSCAN.
 import { withAlpha, type GuideTheme } from "./guideTheme";
 
