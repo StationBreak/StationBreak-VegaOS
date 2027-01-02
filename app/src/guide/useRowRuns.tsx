@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { View } from "react-native";
 import { Text } from "../layout/Text";
-import { guideText } from "../layout/typography";
+import { setFontFor } from "../layout/setType";
 import { CELL_GAP, COMPACT_BELOW, TEXT_INSET, TITLE_FONT } from "./guideCells";
 import type { GuideRow } from "./guideModel";
 import { runCut, shortRuns, type CellRun, type GridView } from "./shortRuns";
@@ -72,7 +72,7 @@ export function useRowRuns(
             style={{
               alignSelf: "flex-start",
               fontSize,
-              ...guideText("500"),
+              fontFamily: setFontFor("PlusJakartaSans", "500"),
             }}
             onLayout={(e) => {
               const { width } = e.nativeEvent.layout;
