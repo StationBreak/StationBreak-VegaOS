@@ -46,11 +46,8 @@ import {
 import { pictureRect } from "../layout/pictureRect";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { PictureSurround } from "./PictureSurround";
-import {
-  GUIDE_COLORS,
-  type GuideColors,
-  type GuideTheme,
-} from "../layout/guideTheme";
+import type { GuideColors } from "../layout/guideTheme";
+import { SET_LOOK } from "../guide/setLook";
 import { SET_COLORS } from "../layout/setTheme";
 import { SetLookContext } from "../setup/SetupFrame";
 import { useScaledStyles } from "../layout/useScaledStyles";
@@ -809,7 +806,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
         />
         <PictureSurround color={SET_COLORS[theme].chassis} />
         <SetLookContext.Provider value={theme}>
-          <GuideColorsOverride colors={BUILDER_COLORS[theme]}>
+          <GuideColorsOverride colors={SET_LOOK[theme]}>
             {"id" in editing ? (
               <EditChannelScreen
                 draft={editing.draft}
@@ -900,23 +897,6 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
     </View>
   );
 }
-
-/** Fire's `setLook`: the builder pages' palette, with The set's ground, text and lines. */
-const builderColors = (theme: GuideTheme): GuideColors => {
-  const set = SET_COLORS[theme];
-  return {
-    ...GUIDE_COLORS[theme],
-    page: set.chassis,
-    card: set.panel,
-    textPrimary: set.textPrimary,
-    textSecondary: set.textSecondary,
-    line: set.seam,
-  };
-};
-const BUILDER_COLORS = {
-  dark: builderColors("dark"),
-  light: builderColors("light"),
-};
 
 // The route has no ground of its own: the live screen under it paints the page colour and keeps the picture's hole
 // clear (#473), so an opaque fill here would cover the picture. The exception is a builder page, which paints the set's
