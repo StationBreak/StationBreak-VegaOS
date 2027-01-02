@@ -115,14 +115,6 @@ function CapText({
   );
 }
 
-/** One key cap alone (Fire `KeyCap`): the key's name in an outline, round for OK; the action rows of the Settings sheet end in one. */
-export function KeyCap({ label, round }: { label: string; round?: boolean }) {
-  const colors = useGuideColors();
-  const { width } = useWindowDimensions();
-  const styles = useMemo(() => stylesFor(width, colors), [width, colors]);
-  return <CapText label={label} round={round === true} styles={styles} />;
-}
-
 function stylesFor(width: number, colors: GuideColors) {
   const s = scaleFor(width);
   return StyleSheet.create({

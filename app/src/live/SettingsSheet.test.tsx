@@ -6,7 +6,6 @@ import { LOCKED_NOTE, type FamilyView } from "./settingsSheet";
 import { UPDATING_LINE } from "../libraries/updateLine";
 import { scaleFor } from "../layout/designScale";
 import { SET_COLORS } from "../layout/setTheme";
-import { GUIDE_COLORS } from "../layout/guideTheme";
 import {
   FIT_CASES,
   flatStyle,
@@ -149,8 +148,8 @@ describe("SettingsSheet", () => {
       fontFamily: "Jost-Bold",
     });
     expect(styleOf("PICTURE")).toMatchObject({
-      fontSize: s(20),
-      fontFamily: "SpaceMono-Bold",
+      fontSize: s(24),
+      fontFamily: "PlusJakartaSans-Bold",
     });
     expect(styleOf(LOCKED_NOTE)).toMatchObject({ fontSize: s(28) });
   });
@@ -402,8 +401,8 @@ describe("SettingsSheet", () => {
         SET_COLORS.light.sheetBottom,
       );
       const colours = JSON.stringify(light.tree.toJSON());
-      expect(colours).toContain(GUIDE_COLORS.light.textPrimary);
-      expect(colours).not.toContain(GUIDE_COLORS.dark.textPrimary);
+      expect(colours).toContain(SET_COLORS.light.textPrimary);
+      expect(colours).not.toContain(SET_COLORS.dark.sheetBottom);
       act(() => light.tree.unmount());
     });
   });
@@ -951,21 +950,20 @@ describe("the values and keys at the end of a row (Fire `ChoiceValue`, `KeyCap`)
     tree.root.find((n) => n.props.testID === `settings-row-${id}`);
   const dots = (tree: ReactTestRenderer, id: string) =>
     rowOf(tree, id)
-      .findAll((n) => n.props["aria-hidden"] === true)
-      .flatMap((n) => n.children as ReactTestRenderer["root"][])
-      .map((c) => flatStyle(c.props.style))
-      // The dots only: the row of them is the one with no size of its own.
-      .filter((st) => st.width !== undefined);
+      .find(
+        (n) => (n.type as unknown) === "View" && n.props.testID === "set-pips",
+      )
+      .findAll((n) => (n.type as unknown) === "View")
+      .slice(1)
+      .map((c) => flatStyle(c.props.style).backgroundColor);
 
-  it("a choice row shows one dot for each of its values, the chosen one filled", () => {
+  it("a choice row shows one dot for each of its values, the chosen one filled: amber on the focused row only", () => {
     const { tree } = mount();
-    for (const id of ["appearance", "screenFit", "channelChange"]) {
-      const shown = dots(tree, id);
-      expect(shown).toHaveLength(2);
-      // The first value is chosen at the start (Dark, Safe, Stand-by card): the first dot is filled, the second only outlined.
-      expect(shown[0].backgroundColor).toBeDefined();
-      expect(shown[1].backgroundColor).toBeUndefined();
-    }
+    const { focusAmber, jadeHighlight, seam } = SET_COLORS.dark;
+    // The first value is chosen at the start (Dark, Safe, Stand-by card).
+    expect(dots(tree, "appearance")).toEqual([focusAmber, seam]);
+    expect(dots(tree, "screenFit")).toEqual([jadeHighlight, seam]);
+    expect(dots(tree, "channelChange")).toEqual([jadeHighlight, seam]);
   });
 
   it("an action row ends in the round OK key cap, and a link row has a chevron instead", () => {
@@ -999,51 +997,72 @@ describe("SettingsSheet: Fire's row looks (GuideSettingsSheet.kt, CapRow.kt at 2
   const styleOf = (tree: ReactTestRenderer, words: string) =>
     flatStyle(textNode(tree, words).props.style);
   const lineOf = (tree: ReactTestRenderer, id: string) =>
-    flatStyle(
-      tree.root
-        .find(
-          (n) =>
-            (n.type as unknown) === "View" &&
-            n.props.testID === `settings-row-${id}`,
-        )
-        .findAll((n) => (n.type as unknown) === "View")[1].props.style,
-    );
+    tree.root
+      .find(
+        (n) =>
+          (n.type as unknown) === "View" &&
+          n.props.testID === `settings-row-${id}`,
+      )
+      .findAll((n) => (n.type as unknown) === "View")[1];
+  const C = SET_COLORS.dark;
 
-  it("draws a link's chevron in the secondary colour", () => {
+  it("draws a link's chevron in the secondary colour, amber only on the focused row", () => {
     const { tree } = mount({ libraries: false });
-    expect(styleOf(tree, "\u203A").color).toBe(GUIDE_COLORS.dark.textSecondary);
+    const chevron = tree.root
+      .find(
+        (n) =>
+          (n.type as unknown) === "View" &&
+          n.props.testID === "settings-row-userGuide",
+      )
+      .find(
+        (n) =>
+          (n.type as unknown) === "Text" &&
+          [n.props.children].flat().join("") === "\u203A",
+      );
+    expect(flatStyle(chevron.props.style).color).toBe(C.textSecondary);
   });
 
-  it("rings the focused row 3 dp wide, with no fill, in the room Fire's padding gives", () => {
+  it("rings the focused row alone 2 dp wide in amber over the amber fill; a row at rest has a seam rim", () => {
     const { tree } = mount();
-    const row = lineOf(tree, "appearance");
-    expect(row.borderWidth).toBe(s(6));
-    expect(row.borderColor).toBe(GUIDE_COLORS.dark.focusFill);
-    expect(row.backgroundColor).toBeUndefined();
-    // 6 by 10 dp less the ring.
-    expect(row.paddingVertical).toBe(s(6));
-    expect(row.paddingHorizontal).toBe(s(14));
+    const rim = (id: string, testID: string) =>
+      flatStyle(
+        lineOf(tree, id).find(
+          (n) => (n.type as unknown) === "View" && n.props.testID === testID,
+        ).props.style,
+      );
+    expect(rim("appearance", "set-row-focus")).toMatchObject({
+      borderWidth: s(4),
+      borderColor: C.focusAmber,
+    });
+    expect(rim("screenFit", "set-row-rim").borderColor).toBe(C.seam);
+    expect(flatStyle(lineOf(tree, "appearance").props.style)).toMatchObject({
+      backgroundColor: C.focusFill,
+      minHeight: s(96),
+      paddingVertical: s(12),
+      paddingHorizontal: s(20),
+    });
   });
 
-  it("draws the cap as Fire's segmented row: the chosen word filled, the others on the page colour", () => {
+  it("draws the cap as Fire's segmented row: the chosen word filled, the others on the panel colour", () => {
     const { tree } = mount({ family, onFamily: jest.fn() });
     const segment = (word: string) => {
       let node = textNode(tree, word).parent!;
       while ((node.type as unknown) !== "View") node = node.parent!;
       return flatStyle(node.props.style);
     };
-    const { textPrimary, page } = GUIDE_COLORS.dark;
-    expect(segment("Kids").backgroundColor).toBe(textPrimary);
-    expect(styleOf(tree, "Kids").color).toBe(page);
+    expect(segment("Kids").backgroundColor).toBe(C.textPrimary);
+    expect(styleOf(tree, "Kids").color).toBe(C.chassis);
     for (const word of ["Tots", "Teens"]) {
-      expect(segment(word).backgroundColor).toBe(page);
-      expect(styleOf(tree, word).color).toBe(textPrimary);
+      expect(segment(word).backgroundColor).toBe(C.panel);
+      expect(styleOf(tree, word).color).toBe(C.textPrimary);
     }
     expect(segment("Tots").borderRadius).toBe(s(12));
-    // The label does not fill the row, so the words follow it; 4 dp above and below, less the ring.
+    // The label does not fill the row, so the words follow it.
     expect(styleOf(tree, "Channels up to").flex).toBeUndefined();
     expect(styleOf(tree, "Channels up to").flexShrink).toBe(1);
-    expect(lineOf(tree, "familyCap").paddingVertical).toBe(s(2));
+    expect(
+      flatStyle(lineOf(tree, "familyCap").props.style).paddingVertical,
+    ).toBe(s(8));
   });
 
   it("dims the cap row and fills no word until the lock is known", () => {

@@ -112,6 +112,9 @@ export const SET_PLATE = [
   { offset: 1, color: "#072C22" },
 ] as const;
 
+/** A settings row at rest (Fire `SetRow.RESTING_FILL_ALPHA`): white at 2.5%, in both appearances. */
+export const SET_ROW_RESTING_FILL = withAlpha("#FFFFFF", 0.025);
+
 /** Fire's `SetFocus`: no scale; the outline is drawn inside the element's bounds. */
 export const SET_FOCUS = {
   outlineWidth: 2,

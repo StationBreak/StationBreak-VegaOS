@@ -146,9 +146,11 @@ export function SetSheetHeader({
           {breadcrumb.toUpperCase()}
         </Text>
       )}
+      {/* One line, cut with an ellipsis, as Fire's `SetSheetHeader`. */}
       <Text
         role="heading"
         numberOfLines={1}
+        ellipsizeMode="tail"
         style={[
           setRole("settingsTitle", width),
           { color: SET_COLORS.dark.textPrimary },

@@ -176,7 +176,7 @@ describe("Fire's guideProse", () => {
     expectProse(tree, "English");
   });
 
-  it("draws the settings sheet's row label, locked note and help", () => {
+  it("draws the settings sheet's locked note and help", () => {
     const tree = render(
       <SettingsSheet
         onClose={jest.fn()}
@@ -189,6 +189,6 @@ describe("Fire's guideProse", () => {
     const help = tree.root
       .findAll((n) => (n.type as unknown) === "Text" && !!n.props["aria-live"])
       .map((n) => n.children.join(""))[0];
-    expectProse(tree, "Appearance", LOCKED_NOTE, help);
+    expectProse(tree, LOCKED_NOTE, help);
   });
 });

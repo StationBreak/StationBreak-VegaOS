@@ -92,9 +92,8 @@ describe("each screen takes each colour from its role in the palette", () => {
     }
   });
 
-  it("the settings sheet: the sheet, the title, the flags, the labels, the values and the focus ring", async () => {
+  it("the settings sheet: the sheet, the flags, the labels, the values and the focus rim", async () => {
     for (const [stored, theme] of THEMES) {
-      const c = GUIDE_COLORS[theme];
       const tree = await draw(
         <SettingsSheet
           onClose={jest.fn()}
@@ -110,22 +109,20 @@ describe("each screen takes each colour from its role in the palette", () => {
       expect(flatStyle(panel.props.style).backgroundColor).toBe(
         SET_COLORS[theme].sheetBottom,
       );
-      expect(textStyle(tree, "PICTURE").color).toBe(c.sectionFlag);
-      expect(textStyle(tree, "Appearance").color).toBe(c.textPrimary);
+      const set = SET_COLORS[theme];
+      expect(textStyle(tree, "PICTURE").color).toBe(set.jadeHighlight);
+      expect(textStyle(tree, "Appearance").color).toBe(set.textPrimary);
       expect(textStyle(tree, theme === "dark" ? "Dark" : "Light").color).toBe(
-        c.textSecondary,
+        set.textPrimary,
       );
-      expect(textStyle(tree, "Next").color).toBe(
-        SET_COLORS[theme].textSecondary,
-      );
-      // The first row is focused: the ring, and no fill (Fire `panelFocus`).
-      const rows = tree.root.findAll(
+      expect(textStyle(tree, "Next").color).toBe(set.textSecondary);
+      // The first row is focused: the one amber rim.
+      const rims = tree.root.findAll(
         (n) =>
           (n.type as unknown) === "View" &&
-          flatStyle(n.props.style).borderColor === c.focusFill,
+          flatStyle(n.props.style).borderColor === set.focusAmber,
       );
-      expect(rows).toHaveLength(1);
-      expect(flatStyle(rows[0].props.style).backgroundColor).toBeUndefined();
+      expect(rims).toHaveLength(1);
       act(() => tree.unmount());
     }
   });
