@@ -4,8 +4,8 @@ import React, { useMemo, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { SpokenFocus } from "../layout/SpokenFocus";
 import { Text } from "../layout/Text";
-import { guideFigures, guideText } from "../layout/typography";
-import { GUIDE_COLORS } from "../layout/guideTheme";
+import { SET_COLORS, SET_FOCUS, SET_RADIUS } from "../layout/setTheme";
+import { SET_TABULAR, setFontFor, type SetWeight } from "../layout/setType";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { MARK_HEIGHT, MARK_WIDTH } from "../guide/ChannelTile";
 import { ChannelMark } from "../marks/ChannelMark";
@@ -30,16 +30,29 @@ import {
   type BannerLabel,
   type NextProgram,
 } from "./bannerLabel";
-import { chromeSurface } from "./chromeSurface";
+import { ChromeRim, chromeSurface } from "./chromeSurface";
+import { GUIDE_COLORS } from "../layout/guideTheme";
 import { minutesLeft } from "./bannerText";
 import { oneLine } from "./oneLine";
 
-// The tune banner, as Fire's `CableBanner` (feature/live/.../ui/CableBanner.kt, v1.0.0): a strip along the bottom of the safe area in the
-// guide's colours on Fire's `chromeSurface`, a 2 dp progress line along its top, then one row: the channel's mark and number, the title, and
-// under it one line of the label (NOW), the episode line, the slot and the minutes left. Sizes are Fire's dp at 2x, scaled to the screen.
-// The label (Tuning in, Now, Up next, Programme change) and the "Next" line on the right are drawn (`bannerLabel.ts`). The Select banner's
-// row under it is Fire's `ActionsRow`: the Live, Info and Last buttons, then the Audio, Subtitles and Version chips and "Converting for this TV",
-// and over it the picker a chip opens (`TrackPickerSheet`).
+// The tune banner, as Fire's `CableBanner` and `BannerActions` (feature/live/.../ui, cf592f27, "The set" SPEC 4.5): a strip along the
+// bottom of the safe area on the live chrome's ground (`chromeSurface`, night tokens always), a 3 dp progress line along its top, then one
+// row: the channel's mark and number, the title, and under it one line of the label (NOW), the episode line, the slot and the minutes left.
+// Sizes are Fire's dp at 2x, scaled to the screen. The label (Tuning in, Now, Up next, Programme change) and the "Next" line on the right
+// are drawn (`bannerLabel.ts`). The Select banner's row under it is Fire's `ActionsRow`: the Live, Info and Last buttons, then the Audio,
+// Subtitles and Version chips and "Converting for this TV", and over it the picker a chip opens (`TrackPickerSheet`). A flip in hand is
+// Fire's `ChannelBanner`, a 380 dp bar at the bottom left.
+
+const colors = SET_COLORS.dark;
+
+/** The set's faces over the picture: Plus Jakarta Sans for words and figures, Jost for titles. */
+const ui = (weight: SetWeight) => ({
+  fontFamily: setFontFor("PlusJakartaSans", weight),
+});
+const title = (weight: SetWeight) => ({
+  fontFamily: setFontFor("Jost", weight),
+});
+const figures = (weight: SetWeight) => ({ ...ui(weight), ...SET_TABULAR });
 
 /** What the banner shows: the channel, and the programme on it when there is one. */
 export interface TuneBannerData {
@@ -116,8 +129,6 @@ export function TuneBanner(props: {
   readonly choosing?: boolean;
 }): React.JSX.Element {
   const { banner, nowMs, row = null, choosing = false } = props;
-  // Fire's live chrome is always Dark (`ChromeTheme`), whatever the viewer's appearance.
-  const colors = GUIDE_COLORS.dark;
   const insets = useSafeInsets();
   const { width } = useWindowDimensions();
   const s = useMemo(
@@ -154,7 +165,7 @@ export function TuneBanner(props: {
       box={markBox}
       fontSize={s(24)}
       color={colors.textPrimary}
-      tint={colors.markTint}
+      tint={GUIDE_COLORS.dark.markTint}
     />
   );
   // Fire `ChannelBanner`: a flip in hand, or a card with no show to name (nothing comes up).
@@ -181,8 +192,10 @@ export function TuneBanner(props: {
         style={[
           styles.strip,
           {
-            ...place,
-            minHeight: s(116),
+            left: insets.left,
+            bottom: insets.bottom,
+            width: s(760),
+            minHeight: s(104),
             flexDirection: "row",
             alignItems: "center",
             paddingHorizontal: s(32),
@@ -190,12 +203,13 @@ export function TuneBanner(props: {
           chromeSurface(s),
         ]}
       >
+        <ChromeRim s={s} />
         {mark}
         <Text
           style={{
             marginLeft: s(24),
-            ...oneLine(s(40)),
-            ...guideFigures("600"),
+            ...oneLine(s(48)),
+            ...figures("700"),
             color: colors.textPrimary,
           }}
         >
@@ -206,8 +220,8 @@ export function TuneBanner(props: {
           style={{
             flex: 1,
             marginLeft: s(24),
-            ...oneLine(s(30)),
-            ...guideText("600"),
+            ...oneLine(s(40)),
+            ...title("700"),
             color: colors.textPrimary,
           }}
         >
@@ -225,7 +239,8 @@ export function TuneBanner(props: {
           styles.strip,
           {
             ...place,
-            minHeight: row === null ? s(116) : s(204),
+            minHeight: row === null ? s(136) : s(236),
+            padding: s(2),
           },
           chromeSurface(s),
         ]}
@@ -247,14 +262,14 @@ export function TuneBanner(props: {
                 nowMs,
               ),
             })}
-          style={{ height: s(4), backgroundColor: colors.line }}
+          style={{ height: s(6), backgroundColor: colors.seam }}
         >
           {showsProgress(banner.label) && (
             <View
               style={{
-                height: s(4),
+                height: s(6),
                 width: `${Math.round(progress * 100)}%`,
-                backgroundColor: colors.focusFill,
+                backgroundColor: colors.jadeProgress,
               }}
             />
           )}
@@ -265,7 +280,7 @@ export function TuneBanner(props: {
           style={{
             flexDirection: "row",
             alignItems: "center",
-            minHeight: s(108),
+            minHeight: s(124),
             paddingHorizontal: s(32),
           }}
         >
@@ -273,8 +288,8 @@ export function TuneBanner(props: {
           <Text
             style={{
               marginLeft: s(20),
-              ...oneLine(s(26)),
-              ...guideFigures("500"),
+              ...oneLine(s(32)),
+              ...figures("500"),
               color: colors.textSecondary,
             }}
           >
@@ -287,8 +302,8 @@ export function TuneBanner(props: {
               style={{
                 marginLeft: s(16),
                 maxWidth: s(280),
-                ...oneLine(s(26)),
-                ...guideText("500"),
+                ...oneLine(s(32)),
+                ...ui("500"),
                 color: colors.textSecondary,
               }}
             >
@@ -302,8 +317,8 @@ export function TuneBanner(props: {
               <Text
                 numberOfLines={1}
                 style={{
-                  ...oneLine(s(36)),
-                  ...guideText("bold"),
+                  ...oneLine(s(44)),
+                  ...title("700"),
                   color: colors.textPrimary,
                 }}
               >
@@ -318,10 +333,10 @@ export function TuneBanner(props: {
                   <Text
                     numberOfLines={1}
                     style={{
-                      ...oneLine(s(20)),
+                      ...oneLine(s(32)),
                       fontFamily: "SpaceMono-Bold",
-                      letterSpacing: s(20) * 0.13,
-                      color: colors.focusFill,
+                      letterSpacing: s(32) * 0.13,
+                      color: colors.coralPilot,
                     }}
                   >
                     {label}
@@ -334,7 +349,7 @@ export function TuneBanner(props: {
                     style={[
                       styles.meta,
                       {
-                        ...oneLine(s(22)),
+                        ...oneLine(s(28)),
                         color: colors.textSecondary,
                         flexShrink: 1,
                       },
@@ -349,7 +364,7 @@ export function TuneBanner(props: {
                     numberOfLines={1}
                     style={[
                       styles.meta,
-                      { ...oneLine(s(22)), color: colors.textSecondary },
+                      { ...oneLine(s(28)), color: colors.textSecondary },
                     ]}
                   >
                     {meta}
@@ -362,14 +377,15 @@ export function TuneBanner(props: {
         </View>
         {row !== null && (
           <>
-            <View style={{ height: s(2), backgroundColor: colors.line }} />
+            <View style={{ height: s(2), backgroundColor: colors.seam }} />
             <View
               accessibilityLabel="Channel actions"
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                minHeight: s(86),
+                minHeight: s(98),
                 paddingHorizontal: s(32),
+                columnGap: s(12),
               }}
             >
               {row.buttons.map(({ key, focused }) => (
@@ -382,8 +398,7 @@ export function TuneBanner(props: {
                   style={{
                     width: s(2),
                     height: s(32),
-                    marginRight: s(16),
-                    backgroundColor: colors.line,
+                    backgroundColor: colors.seam,
                   }}
                 />
               )}
@@ -398,7 +413,10 @@ export function TuneBanner(props: {
                   }}
                 >
                   <ActionButton
-                    focused={chip.focused}
+                    chip
+                    // The picker holds the one amber focus while it is open.
+                    focused={chip.focused && open === null}
+                    selected={chip.focused}
                     s={s}
                     button={chip.focusable}
                     description={chipSpoken(chip)}
@@ -414,8 +432,8 @@ export function TuneBanner(props: {
                   style={{
                     flex: 1,
                     textAlign: "right",
-                    ...oneLine(s(22)),
-                    ...guideText("400"),
+                    ...oneLine(s(24)),
+                    ...ui("500"),
                     color: colors.textSecondary,
                   }}
                 >
@@ -425,6 +443,7 @@ export function TuneBanner(props: {
             </View>
           </>
         )}
+        <ChromeRim s={s} />
       </View>
       {row !== null && <SpokenFocus words={under} />}
       {open !== null && (
@@ -445,48 +464,59 @@ export function TuneBanner(props: {
 }
 
 /**
- * A button of the row (Fire `ActionButton`): the `card` fill, and focused the accent fill with the focus text. A chip adds its value after
- * its name and a chevron when it opens a picker; one with nothing to choose from (`button` false) is dim text and takes no focus (Fire `Chip`).
+ * A button of the row, in the set's focus grammar (Fire `ActionButton`): the `panel` fill, and focused the amber fill, a 2 dp amber rim
+ * inside the bounds and a lamp bar. A chip is closer set and smaller, adds its value after its name and a chevron when it opens a picker;
+ * one with nothing to choose from (`button` false) is secondary text and takes no focus (Fire `Chip`).
  */
 function ActionButton(props: {
   readonly children: string;
   readonly focused: boolean;
+  /** What a screen reader is told, where it differs from what is lit. */
+  readonly selected?: boolean;
   readonly s: (px: number) => number;
+  readonly chip?: boolean;
   readonly button?: boolean;
   readonly value?: string;
   readonly description?: string;
 }): React.JSX.Element {
-  const { children, focused, s, button = true, value, description } = props;
-  const colors = GUIDE_COLORS.dark;
-  const ink = !button
-    ? colors.textSecondary
-    : focused
-      ? colors.focusText
-      : colors.textPrimary;
+  const {
+    children,
+    focused,
+    selected = focused,
+    s,
+    chip = false,
+    button = true,
+    value,
+    description,
+  } = props;
+  const ink = button ? colors.textPrimary : colors.textSecondary;
+  // 12 sp for a chip, so the widest row fits; else 14 sp.
+  const size = s(chip ? 24 : 28);
   return (
     <View
       accessible
       accessibilityRole={button ? "button" : undefined}
       accessibilityLabel={description}
-      accessibilityState={{ selected: focused }}
+      accessibilityState={{ selected }}
       style={{
-        minHeight: s(56),
+        minHeight: s(button ? 64 : 56),
         minWidth: button ? s(88) : undefined,
-        marginRight: s(16),
-        paddingHorizontal: s(24),
-        borderRadius: 4,
+        paddingHorizontal: s(chip ? 16 : 24),
+        borderRadius: s(SET_RADIUS.banner * 2),
         flexDirection: "row",
+        justifyContent: "center",
         alignItems: "center",
         backgroundColor: !button
           ? "transparent"
           : focused
             ? colors.focusFill
-            : colors.card,
+            : colors.panel,
       }}
     >
+      {button && focused && <FocusMarks s={s} />}
       <Text
         numberOfLines={1}
-        style={{ ...oneLine(s(24)), ...guideText("500"), color: ink }}
+        style={{ ...oneLine(size), ...ui("600"), color: ink }}
       >
         {children}
       </Text>
@@ -495,8 +525,8 @@ function ActionButton(props: {
           numberOfLines={1}
           style={{
             marginLeft: s(12),
-            ...oneLine(s(24)),
-            ...guideText("400"),
+            ...oneLine(size),
+            ...ui("500"),
             color: ink,
           }}
         >
@@ -522,6 +552,37 @@ function ActionButton(props: {
   );
 }
 
+/** The amber rim and lamp bar of the focused button, drawn over it so a move never shifts it. */
+function FocusMarks({ s }: { readonly s: (px: number) => number }) {
+  const outline = s(SET_FOCUS.outlineWidth * 2);
+  return (
+    <>
+      <View
+        testID="banner-focus"
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          {
+            borderRadius: s(SET_RADIUS.banner * 2),
+            borderWidth: outline,
+            borderColor: colors.focusAmber,
+          },
+        ]}
+      />
+      <View pointerEvents="none" style={[styles.lamp, { left: outline }]}>
+        <View
+          style={{
+            width: s(SET_FOCUS.lampWidth * 2),
+            height: s(32),
+            borderRadius: s(SET_FOCUS.lampRadius * 2),
+            backgroundColor: colors.focusAmber,
+          }}
+        />
+      </View>
+    </>
+  );
+}
+
 /**
  * The "Next" line on the right of the row: "Up next: <title> at <time>", 11 sp secondary text, right-aligned, at most 280 dp wide. The
  * title alone is cut when the line is long, so the time always shows (Fire `NextLineLook`, `BannerText.nextLine`); a screen reader is
@@ -533,9 +594,9 @@ function NextLine(props: {
 }): React.JSX.Element {
   const { lead, title, tail } = nextParts(props.next);
   const style = {
-    ...oneLine(props.s(22)),
-    ...guideText("400"),
-    color: GUIDE_COLORS.dark.textSecondary,
+    ...oneLine(props.s(28)),
+    ...ui("400"),
+    color: colors.textSecondary,
   };
   return (
     <View
@@ -565,8 +626,8 @@ function Separator(): React.JSX.Element {
       style={[
         styles.meta,
         {
-          ...oneLine(Math.round((22 * width) / DESIGN_WIDTH)),
-          color: GUIDE_COLORS.dark.textSecondary,
+          ...oneLine(Math.round((28 * width) / DESIGN_WIDTH)),
+          color: colors.textSecondary,
         },
       ]}
     >
@@ -577,5 +638,6 @@ function Separator(): React.JSX.Element {
 
 const styles = StyleSheet.create({
   strip: { position: "absolute", overflow: "hidden" },
-  meta: { ...guideFigures("400") },
+  meta: figures("400"),
+  lamp: { position: "absolute", top: 0, bottom: 0, justifyContent: "center" },
 });

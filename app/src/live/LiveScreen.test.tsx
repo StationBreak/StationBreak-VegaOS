@@ -1333,10 +1333,10 @@ describe("LiveScreen", () => {
       expect(card.paddingHorizontal).toBe(px(40));
       expect(card.maxWidth).toBe(px(900));
       // Fire's live chrome, always Dark (`chromeSurface`).
-      expect(card.backgroundColor).toBe(
-        withAlpha(GUIDE_COLORS.dark.page, 0.92),
+      expect(card.backgroundColor).toBe(withAlpha(SET_COLORS.dark.panel, 0.92));
+      expect(panel.findAllByProps({ testID: "chrome-rim" })).not.toHaveLength(
+        0,
       );
-      expect(card.borderColor).toBe(GUIDE_COLORS.dark.line);
     });
 
     it("a lock that moves its cap under the channel on refuses it, and one that lets it back tunes it again", async () => {
@@ -2565,10 +2565,10 @@ describe("LiveScreen", () => {
       const [typed] = mounted!.root.findAll(
         (n) => (n.type as unknown) === "Text" && n.props.children === "1",
       );
-      // Fire's flip number is 20 sp: 40 of 1920 wide.
+      // Fire's flip number is 24 sp: 48 of 1920 wide.
       const { width } = Dimensions.get("window");
       expect(StyleSheet.flatten(typed.props.style).fontSize).toBe(
-        Math.round((40 * width) / 1920),
+        Math.round((48 * width) / 1920),
       );
     });
 
@@ -5241,8 +5241,15 @@ describe("LiveScreen", () => {
     const dark = GUIDE_COLORS.dark;
     const allowed = new Set<string>([
       ...(Object.values(dark).filter((v) => typeof v === "string") as string[]),
-      // The banner's ground (Fire's `chromeSurface`).
-      withAlpha(dark.page, 0.92),
+      // The live chrome's ground and what is drawn on it (Fire's `chromeSurface` and The set's night tokens).
+      withAlpha(SET_COLORS.dark.panel, 0.92),
+      SET_COLORS.dark.panel,
+      SET_COLORS.dark.seam,
+      SET_COLORS.dark.textSecondary,
+      SET_COLORS.dark.jadeProgress,
+      SET_COLORS.dark.coralPilot,
+      SET_COLORS.dark.focusFill,
+      SET_COLORS.dark.focusAmber,
       "#000000",
       "transparent",
       // The station card's ground in the guide's corner (Fire's, not the guide's): its edge colour, behind the lift.
@@ -5297,11 +5304,13 @@ describe("LiveScreen", () => {
         );
         const banner = strip(tree);
         expect(flatStyle(banner.props.style).backgroundColor).toBe(
-          withAlpha(dark.page, 0.92),
+          withAlpha(SET_COLORS.dark.panel, 0.92),
         );
-        expect(flatStyle(banner.props.style).borderColor).toBe(dark.line);
+        expect(
+          banner.findAllByProps({ testID: "chrome-rim" }),
+        ).not.toHaveLength(0);
         const colours = drawn(tree);
-        expect(colours).toContain(dark.focusFill);
+        expect(colours).toContain(SET_COLORS.dark.coralPilot);
         expect(colours.filter((c) => !allowed.has(c))).toEqual([]);
         act(() => tree.unmount());
       }
@@ -5311,13 +5320,13 @@ describe("LiveScreen", () => {
       for (const stored of [null, "light"]) {
         const tree = await open(stored, { kind: "none", reason: "noSession" });
         const colours = drawn(tree);
-        expect(colours).toContain(withAlpha(dark.page, 0.92));
+        expect(colours).toContain(withAlpha(SET_COLORS.dark.panel, 0.92));
         expect(colours.filter((c) => !allowed.has(c))).toEqual([]);
         act(() => tree.unmount());
       }
     });
 
-    it("the banner's number is the secondary text, its label the accent and its title the primary text (Fire's CableBanner)", async () => {
+    it("the banner's number is the secondary text, its label the coral and its title the primary text (Fire's CableBanner)", async () => {
       const tree = await open("light");
       const style = (needle: RegExp) =>
         flatStyle(
@@ -5327,8 +5336,8 @@ describe("LiveScreen", () => {
               needle.test([n.props.children].flat(Infinity).join("")),
           ).props.style,
         );
-      expect(style(/^\d+$/).color).toBe(dark.textSecondary);
-      expect(style(/^TUNING IN$/).color).toBe(dark.focusFill);
+      expect(style(/^\d+$/).color).toBe(SET_COLORS.dark.textSecondary);
+      expect(style(/^TUNING IN$/).color).toBe(SET_COLORS.dark.coralPilot);
       act(() => tree.unmount());
     });
   });

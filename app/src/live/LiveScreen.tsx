@@ -9,7 +9,6 @@ import React, {
 import { addBackListener, unlessOpening } from "../stan/openingGate";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { Text } from "../layout/Text";
-import { guideFigures, guideText } from "../layout/typography";
 import { errorClass, trace, traceFields } from "../debugTrace";
 import { monotonicMs } from "../input/quietGate";
 import {
@@ -81,8 +80,11 @@ import { pictureRect } from "../layout/pictureRect";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import { useChannelChange } from "../layout/ChannelChangeContext";
 import { GUIDE_COLORS } from "../layout/guideTheme";
+import { dpFor } from "../layout/designScale";
+import { SET_COLORS } from "../layout/setTheme";
+import { SET_TABULAR, setFontFor } from "../layout/setType";
 import { useScaledStyles } from "../layout/useScaledStyles";
-import { chromeSurface } from "./chromeSurface";
+import { ChromeRim, chromeSurface } from "./chromeSurface";
 import { InfoPanel, type OverviewStep } from "./InfoPanel";
 import { oneLine } from "./oneLine";
 import { SettingsSheet } from "./SettingsSheet";
@@ -4205,6 +4207,7 @@ export function LiveScreen(props: LiveScreenProps) {
           pointerEvents="none"
         >
           <View style={overlay.card} role="alert">
+            <ChromeRim s={(px) => dpFor(screenWidth)(px / 2)} />
             <Text style={overlay.cardText} aria-label={status.spoken}>
               {status.text}
             </Text>
@@ -4213,6 +4216,7 @@ export function LiveScreen(props: LiveScreenProps) {
       )}
       {entry !== null && !guideOpen && (
         <View style={[overlay.entry, bannerFit]} pointerEvents="none">
+          <ChromeRim s={(px) => dpFor(screenWidth)(px / 2)} />
           <Text style={overlay.entryNumber}>{entry.text}</Text>
           <Text style={overlay.entryName} numberOfLines={1}>
             {entry.unknown
@@ -4407,10 +4411,12 @@ const styles = StyleSheet.create({
   },
 });
 
-// The message card and the number entry, over the picture: Fire's dp, scaled to the screen (the TV's window is 960 wide), always Dark.
-// Fire has no number keys; the entry wears its flip bar (`ChannelBanner`): 58 dp high, the number 20 sp, the name 15 sp.
+// The message card and the number entry, over the picture: Fire's dp, scaled to the screen (the TV's window is 960 wide), on the live
+// chrome's ground in The set's faces, night always. Fire has no number keys; the entry wears its flip bar (`ChannelBanner`): 52 dp high,
+// the number 24 sp, the name Jost 20 sp.
 const overlayStylesFor = (_: unknown, dp: (n: number) => number) => {
   const surface = chromeSurface((px) => dp(px / 2));
+  const colors = SET_COLORS.dark;
   return StyleSheet.create({
     card: {
       ...surface,
@@ -4419,8 +4425,9 @@ const overlayStylesFor = (_: unknown, dp: (n: number) => number) => {
       maxWidth: dp(450),
     },
     cardText: {
-      color: LIVE.textPrimary,
+      color: colors.textPrimary,
       fontSize: dp(16),
+      fontFamily: setFontFor("PlusJakartaSans", "600"),
       textAlign: "center",
     },
     entry: {
@@ -4428,21 +4435,22 @@ const overlayStylesFor = (_: unknown, dp: (n: number) => number) => {
       position: "absolute",
       flexDirection: "row",
       alignItems: "center",
-      minHeight: dp(58),
+      minHeight: dp(52),
       paddingHorizontal: dp(16),
     },
     entryNumber: {
-      color: LIVE.textPrimary,
-      ...oneLine(dp(20)),
-      ...guideFigures("600"),
+      color: colors.textPrimary,
+      ...oneLine(dp(24)),
+      fontFamily: setFontFor("PlusJakartaSans", "700"),
+      ...SET_TABULAR,
       minWidth: dp(40),
       marginRight: dp(12),
     },
     entryName: {
       flex: 1,
-      color: LIVE.textPrimary,
-      ...oneLine(dp(15)),
-      ...guideText("600"),
+      color: colors.textPrimary,
+      ...oneLine(dp(20)),
+      fontFamily: setFontFor("Jost", "700"),
     },
   });
 };
