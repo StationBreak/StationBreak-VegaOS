@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Animated, Easing, Image, View } from "react-native";
 import { trace, traceFields } from "../debugTrace";
 import { Text } from "../layout/Text";
-import { guideText } from "../layout/typography";
+import { setFontFor } from "../layout/setType";
 import { LOGO_PLATE } from "../layout/guideTheme";
 import { logoBox } from "./logoBox";
 import type { LogoPicture } from "./guideLogos";
@@ -81,7 +81,7 @@ export function PanelTitle({
             fontSize,
             // Fire's title: SemiBold, tracked -0.015 em.
             letterSpacing: fontSize * -0.015,
-            ...guideText("600"),
+            fontFamily: setFontFor("Jost", "600"),
             color,
           }}
         >
