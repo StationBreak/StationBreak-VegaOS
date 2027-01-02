@@ -31,7 +31,9 @@ const ALLOWED: Readonly<Record<string, string>> = {
   "set/SetKeyHints.tsx":
     "the set's key cap fill, dark in every appearance (Fire CapStart, CapEnd)",
   "set/SetWordmark.tsx":
-    "the wordmark's own cream, ink, orange and jade, as Fire's drawables",
+    "the wordmark's own cream, ink and orange, as Fire's drawables",
+  "set/StanBezel.tsx":
+    "the jade bezel's own greens, as Fire's StanBezel, in every appearance",
   "live/userGuideQr.ts":
     "the QR code's tile and ink, the same in both appearances, as Fire's drawable (a camera may not read it inverted)",
 };
