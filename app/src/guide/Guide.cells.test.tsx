@@ -15,6 +15,7 @@ import type { ScreenFit } from "../layout/screenFit";
 import type { GuideTheme } from "../layout/guideTheme";
 import { CHANNEL_COLUMN_WIDTH } from "./ChannelTile";
 import { Guide } from "./Guide";
+import { paletteFor } from "./guidePalette";
 import type { ProgramInfo } from "./guideModel";
 
 // The programme cells, as Fire's `GuideCellView` and `CellText` (ui/GuideCells.kt), at 1920 wide (2 px a dp). Synthetic days.
@@ -172,7 +173,7 @@ describe("a cell's title", () => {
     const tree = mount(ROW);
     for (const [title, color] of [
       ["Series A", C.focusText],
-      ["Series B", C.textPrimary],
+      ["Series B", paletteFor(C).text],
     ]) {
       const node = cellText(tree, title!)!;
       expect(node.props.numberOfLines).toBe(1);
@@ -189,7 +190,7 @@ describe("a cell's title", () => {
     expect(styleOf(cellText(mount(ROW), "OFF THE AIR")!)).toMatchObject({
       fontSize: 26,
       fontFamily: "Manrope-SemiBold",
-      color: C.textSecondary,
+      color: paletteFor(C).dim,
     });
   });
 
@@ -210,7 +211,7 @@ describe("an episode cell's second line", () => {
       fontFamily: "Manrope-Regular",
       color: withAlpha(C.focusText, 0.9),
     });
-    expect(styleOf(cellText(tree, "E7")!).color).toBe(C.textSecondary);
+    expect(styleOf(cellText(tree, "E7")!).color).toBe(paletteFor(C).dim);
   });
 
   it("is not there for a film or an episode with a season only", () => {
@@ -371,7 +372,7 @@ describe("the progress line of a cell on now", () => {
           (id) => styleOf(hosts(tree, id)[0]!).backgroundColor,
         );
       expect(colours("guide-cell-progress")).toEqual([
-        c.progressTrack,
+        paletteFor(c).progressTrack,
         c.focusFill,
       ]);
       expect(colours("guide-cell-focus-progress")).toEqual([
@@ -391,7 +392,7 @@ describe("a cell at rest", () => {
   it("is a fill alone, as is the focus: no outline on either", () => {
     const tree = mount(ROW);
     // The focus fill lies over the card's own.
-    expect(cellOf(tree, "Series A").backgroundColor).toBe(C.card);
+    expect(cellOf(tree, "Series A").backgroundColor).toBe(paletteFor(C).cell);
     expect(styleOf(hosts(tree, "guide-cell-focus")[0]!)).toMatchObject({
       backgroundColor: C.focusFill,
       borderRadius: 4,
@@ -405,8 +406,10 @@ describe("a cell at rest", () => {
 
   it("has a slate and a break in the programme's card fill", () => {
     const tree = mount(ROW);
-    expect(cellOf(tree, "OFF THE AIR").backgroundColor).toBe(C.card);
-    expect(cellOf(tree, "Series B").backgroundColor).toBe(C.card);
+    expect(cellOf(tree, "OFF THE AIR").backgroundColor).toBe(
+      paletteFor(C).cell,
+    );
+    expect(cellOf(tree, "Series B").backgroundColor).toBe(paletteFor(C).cell);
   });
 
   it("has 2 dp corners and is inset 0.5 dp on every side, so 1 dp parts two", () => {
@@ -434,7 +437,7 @@ describe("the chevrons of a cell running past the page", () => {
     const tree = mount(LONG);
     expect(hosts(tree, "guide-cell-earlier")).toHaveLength(0);
     expect(path(tree, "guide-cell-later")).toMatchObject({
-      stroke: C.textSecondary,
+      stroke: paletteFor(C).dim,
       strokeWidth: 3,
       fill: "none",
     });
@@ -681,7 +684,7 @@ describe("the focus fade", () => {
     press("menu");
     finish();
     expect(lit(tree)).toHaveLength(0);
-    expect(styleOf(cellText(tree, "Series A")!).color).toBe(C.textPrimary);
+    expect(styleOf(cellText(tree, "Series A")!).color).toBe(paletteFor(C).text);
   });
 
   it("switches at once with reduced motion", async () => {

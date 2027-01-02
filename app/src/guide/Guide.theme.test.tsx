@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { Guide } from "./Guide";
 import { paletteFor } from "./guidePalette";
 import { GUIDE_COLORS, withAlpha, type GuideTheme } from "../layout/guideTheme";
+import { SET_COLORS } from "../layout/setTheme";
 import { flatStyle, withTheme } from "../layout/testing";
 import { runEngine } from "../runEngine";
 
@@ -121,17 +122,24 @@ describe("the guide takes each colour from its role in the palette", () => {
       const c = GUIDE_COLORS[theme];
       const tree = await draw(stored);
       const v = views(tree);
-      // The grid is the palette's page over the picture (82%), the details panel its card (90%).
-      expect(v.some((s) => s.backgroundColor === withAlpha(c.page, 0.82))).toBe(
-        true,
-      );
-      expect(v.some((s) => s.backgroundColor === withAlpha(c.card, 0.9))).toBe(
-        true,
-      );
+      // The grid is the set's chassis over the picture (82%), the details panel its panel (90%).
+      expect(
+        v.some(
+          (s) =>
+            s.backgroundColor === withAlpha(SET_COLORS[theme].chassis, 0.82),
+        ),
+      ).toBe(true);
+      expect(
+        v.some(
+          (s) => s.backgroundColor === withAlpha(SET_COLORS[theme].panel, 0.9),
+        ),
+      ).toBe(true);
       // The clock in the header is secondary text.
-      expect(textsOf(tree).some((t) => t.style.color === c.textSecondary)).toBe(
-        true,
-      );
+      expect(
+        textsOf(tree).some(
+          (t) => t.style.color === SET_COLORS[theme].textSecondary,
+        ),
+      ).toBe(true);
       // The focused cell: the focus fill and the text on the fill.
       const focused = v.filter((s) => s.backgroundColor === c.focusFill);
       expect(focused.length).toBeGreaterThan(0);
@@ -145,7 +153,9 @@ describe("the guide takes each colour from its role in the palette", () => {
       expect(resting.length).toBeGreaterThan(0);
       expect(
         resting.some(
-          (n) => StyleSheet.flatten(n.props.style).backgroundColor === c.card,
+          (n) =>
+            StyleSheet.flatten(n.props.style).backgroundColor ===
+            paletteFor(c).cell,
         ),
       ).toBe(true);
       act(() => tree.unmount());
