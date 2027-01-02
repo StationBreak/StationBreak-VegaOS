@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The type of Fire's redesign, "The set" (core/ui SetType.kt and TypeScale.kt at cf592f27; docs/design/the-set-r8/SPEC.md 2.2):
+// The type of Fire's redesign, "The set" (stationbreaktv at cf592f27: core/ui SetType.kt
+// and TypeScale.kt, and docs/design/the-set-r8/SPEC.md 2.2):
 // Jost for titles and numbers, Plus Jakarta Sans for UI text, beside typography.ts until the screens move over. Both carry `tnum`.
 // The files are not in FontsGate's list: a screen that adopts the set registers SET_FONT_FILES then.
 import type { TextStyle } from "react-native";

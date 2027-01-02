@@ -1,4 +1,10 @@
-import { SET_FONT_FILES, SET_TYPE_SCALE, setFontFor, setRole } from "./setType";
+import {
+  SET_FONT_FILES,
+  SET_TABULAR,
+  SET_TYPE_SCALE,
+  setFontFor,
+  setRole,
+} from "./setType";
 
 // Fire's SetType and TypeScale (core/ui at cf592f27).
 
@@ -18,14 +24,33 @@ describe("the set's type", () => {
     expect(SET_TYPE_SCALE).toEqual({ floor: 12, subLine: 13, min: 14 });
   });
 
-  it("draws Fire's sp as two design pixels, scaled by the window width", () => {
-    expect(setRole("label", 1920)).toEqual({
-      fontFamily: "PlusJakartaSans-Medium",
-      fontSize: 24,
+  it("draws each role in Fire's face, weight and sp, two design pixels to the sp", () => {
+    // At 1920 a design pixel is a dp, so each size is twice Fire's sp.
+    const roles = (
+      [
+        "infoTitle",
+        "settingsTitle",
+        "livePrimary",
+        "sentence",
+        "subLine",
+        "label",
+      ] as const
+    ).map((role) => {
+      const { fontFamily, fontSize } = setRole(role, 1920);
+      return [role, fontFamily, fontSize];
     });
-    expect(setRole("infoTitle", 960)).toEqual({
-      fontFamily: "Jost-Bold",
-      fontSize: 24,
-    });
+    expect(roles).toEqual([
+      ["infoTitle", "Jost-Bold", 48],
+      ["settingsTitle", "Jost-Bold", 44],
+      ["livePrimary", "PlusJakartaSans-SemiBold", 32],
+      ["sentence", "PlusJakartaSans-Medium", 28],
+      ["subLine", "PlusJakartaSans-Medium", 26],
+      ["label", "PlusJakartaSans-Medium", 24],
+    ]);
+    expect(setRole("label", 960).fontSize).toBe(12);
+  });
+
+  it("holds digits to one width, as Fire's SetType.TABULAR", () => {
+    expect(SET_TABULAR).toEqual({ fontVariant: ["tabular-nums"] });
   });
 });
