@@ -2,7 +2,7 @@
 
 // The full-screen slate of "The set" (Fire core/ui SlateScaffold.kt and SlateLayout.kt at cf592f27, SPEC 3.9): the chassis, the large
 // tube at (80, 46) design px with the Jade glow backdrop (B1, Fire's default) filling its opening, and the sign-off row under it,
-// the wordmark left and the clock right. Nothing draws one yet.
+// the wordmark left and the clock right.
 import React, { useEffect, useState } from "react";
 import { Image, StyleSheet, useWindowDimensions, View } from "react-native";
 import { formatClock } from "../guide/guideDetails";
@@ -14,6 +14,7 @@ import { SET_TABULAR, setFontFor } from "../layout/setType";
 import { Text } from "../layout/Text";
 import { SetWordmark } from "./SetWordmark";
 import { TubeFrame } from "./TubeFrame";
+import { TUBES, tubeBounds } from "./tubeGeometry";
 
 /** Fire's `SlateLayout`, in design px. */
 export const SLATE = {
@@ -72,6 +73,33 @@ function SignOffRow() {
       >
         {clock}
       </Text>
+    </View>
+  );
+}
+
+/**
+ * Lays its children over the whole screen, in screen coordinates, from inside the slate's tube, which crops them to its opening
+ * (Fire `slateScreen`).
+ */
+export function SlateScreen({
+  children,
+}: {
+  readonly children: React.ReactNode;
+}) {
+  const { width, height } = useWindowDimensions();
+  const k = width / DESIGN_WIDTH;
+  const bounds = tubeBounds(TUBES.slate);
+  return (
+    <View
+      style={{
+        position: "absolute",
+        left: -(SLATE.tubeX + bounds.left) * k,
+        top: -(SLATE.tubeY + bounds.top) * k,
+        width,
+        height,
+      }}
+    >
+      {children}
     </View>
   );
 }

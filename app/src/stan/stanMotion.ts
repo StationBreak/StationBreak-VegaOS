@@ -114,12 +114,12 @@ export const zAt = (ph: number) => ({
 });
 export const Z_START = { x: 112, y: -112, maxSize: 84 } as const;
 
-/** Off the air: the moon in the corner and five stars that twinkle (stage units: x, y, radius). */
+/** The sleeper's crescent moon (Fire `StanCrescent(1640, 200, 70, 1668, 176, 62)`): the first circle less the second, in stage units. */
 export const MOON = {
   x: 1640,
   y: 200,
   r: 70,
-  bite: { x: 1668, y: 176, r: 62 },
+  path: "M1705.13 225.65A70 70 0 1 1 1624.61 131.71A62 62 0 0 0 1705.13 225.65Z",
 } as const;
 export const STARS: readonly (readonly [number, number, number])[] = [
   [1420, 150, 14],

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 // The set's wordmarks (Fire wordmark_horizontal_on_{ink,cream}_s4b and wordmark_stacked_on_{ink,cream} at cf592f27): outlined, so no
-// font has to load. The light appearance swaps the cream and the ink. Nothing draws one yet.
+// font has to load. The light appearance swaps the cream and the ink.
 import React from "react";
 import { useWindowDimensions } from "react-native";
 import { Circle, G, Path, Rect, Svg } from "@amazon-devices/react-native-svg";

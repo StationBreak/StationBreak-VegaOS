@@ -1,9 +1,12 @@
 import React from "react";
 import { AccessibilityInfo, Animated, StyleSheet } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { StationCard, headlineFit } from "./StationCard";
+import { SlateScaffold } from "../set/SlateScaffold";
+import { StationCard, headlineFit, slateFlow } from "./StationCard";
 import { offAirSpec, TROUBLE_SPEC, tuningSpec } from "./stationCards";
-import { STAN_COLORS, STAN_DETAIL_GREY, STAN_GROUND } from "../stan/stanStyle";
+import { SET_COLORS } from "../layout/setTheme";
+import { STAN_DETAIL_GREY, STAN_GROUND } from "../stan/stanStyle";
+import { GuideThemeProvider } from "../layout/GuideThemeContext";
 
 const json = (element: React.ReactElement) => {
   let tree!: ReturnType<typeof create>;
@@ -16,20 +19,36 @@ const json = (element: React.ReactElement) => {
 };
 
 describe("StationCard", () => {
-  it("is an opaque full-screen ground, lifted at the left and dotted, with the Fire's faces and colours", () => {
+  it("is on the slate's night tube and backdrop, whatever the appearance, with the set's faces and colours", () => {
     const out = json(
-      <StationCard spec={tuningSpec(7, "The Show")} bannerShown={true} />,
+      <GuideThemeProvider theme="light" setTheme={() => undefined}>
+        <StationCard spec={tuningSpec(7, "The Show")} bannerShown={true} />
+      </GuideThemeProvider>,
     );
-    expect(out).toContain(`"backgroundColor":"${STAN_GROUND.edge}"`);
-    expect(out).toContain(`"stopColor":"${STAN_GROUND.lift}"`);
-    expect(out).toContain('"resizeMode":"repeat"');
+    expect(out).toContain(`"backgroundColor":"${SET_COLORS.dark.chassis}"`);
+    expect(out).toContain("jade_glow_night");
     expect(out).toContain('"fontFamily":"Ranchers-Regular"');
-    expect(out).toContain('"fontFamily":"SpaceMono-Bold"');
-    expect(out).toContain(STAN_COLORS.dark.accent);
-    expect(out).toContain(STAN_DETAIL_GREY);
+    expect(out).toContain('"fontFamily":"Jost-Bold"');
+    expect(out).toContain('"fontFamily":"PlusJakartaSans-SemiBold"');
+    expect(out).toContain(SET_COLORS.dark.statusAmber);
     for (const word of ["PLEASE", "STAND BY", "TUNING CHANNEL 7", "THE SHOW"]) {
       expect(out).toContain(word);
     }
+  });
+
+  it("in the guide's corner keeps the ground, with the headline and status alone", () => {
+    const out = json(
+      <StationCard
+        spec={tuningSpec(7, "The Show")}
+        bannerShown={false}
+        frame={{ left: 10, top: 10, width: 320, height: 180 }}
+      />,
+    );
+    expect(out).toContain(`"stopColor":"${STAN_GROUND.lift}"`);
+    expect(out).toContain('"resizeMode":"repeat"');
+    expect(out).toContain("TUNING CHANNEL 7");
+    expect(out).not.toContain("THE SHOW");
+    expect(out).not.toContain("jade_glow");
   });
 
   it("speaks in full with no banner over it, and plainly with one", () => {
@@ -83,22 +102,11 @@ describe("StationCard", () => {
         )
         .map((n) => n.props.style.backgroundColor !== undefined);
 
-    it("signs off with the station's name and the time of day, kept up to date", () => {
-      let now = new Date(2026, 0, 5, 20, 5).getTime();
+    it("signs off with the slate's row under the tube", () => {
       const tree = mount(
-        <StationCard
-          spec={TROUBLE_SPEC}
-          bannerShown={false}
-          nowMs={() => now}
-        />,
+        <StationCard spec={TROUBLE_SPEC} bannerShown={false} />,
       );
-      expect(JSON.stringify(tree.toJSON())).toContain('"StationBreak"');
-      expect(JSON.stringify(tree.toJSON())).toContain('"8:05 PM"');
-      now = new Date(2026, 0, 5, 20, 6).getTime();
-      act(() => {
-        jest.advanceTimersByTime(10_000);
-      });
-      expect(JSON.stringify(tree.toJSON())).toContain('"8:06 PM"');
+      expect(tree.root.findAllByType(SlateScaffold)).toHaveLength(1);
       act(() => tree.unmount());
     });
 
@@ -133,16 +141,16 @@ describe("StationCard", () => {
       ).toEqual([]);
     });
 
-    it("stops the counter's beat and the clock's tick when the card goes", () => {
+    it("stops the counter's beat when the card goes", () => {
       const set = jest.spyOn(global, "setInterval");
       const clear = jest.spyOn(global, "clearInterval");
       const tree = mount(
         <StationCard spec={tuningSpec(7, null)} bannerShown={true} />,
       );
-      expect(set).toHaveBeenCalledTimes(2);
+      expect(set).toHaveBeenCalledTimes(1);
       expect(clear).not.toHaveBeenCalled();
       act(() => tree.unmount());
-      expect(clear).toHaveBeenCalledTimes(2);
+      expect(clear).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -152,18 +160,35 @@ describe("StationCard", () => {
       tree = create(<StationCard spec={TROUBLE_SPEC} bannerShown={false} />);
     });
     const texts = tree.root.findAll((n) => (n.type as unknown) === "Text");
-    // Both headline lines, the status, the detail, the sign-off and the clock.
-    expect(texts).toHaveLength(6);
-    for (const text of texts) {
+    // Both headline lines, the status and the detail (the sign-off's clock is the scaffold's).
+    const own = texts.filter(
+      (t) => t.props.maxFontSizeMultiplier !== undefined,
+    );
+    expect(own).toHaveLength(4);
+    for (const text of own) {
       expect(text.props.maxFontSizeMultiplier).toBe(1.2);
     }
     act(() => tree.unmount());
   });
 
+  it("stacks Fire's column centred in the tube, with or without a detail line (Fire SlateFlowTest)", () => {
+    for (const [lines, detail] of [
+      [1, false],
+      [2, true],
+    ] as const) {
+      const flow = slateFlow(lines, detail);
+      // The column runs from the headline's cap (92 over its baseline) to the counter's foot (30 under its top).
+      expect((flow.headline - 92 + flow.blocks + 30) / 2).toBeCloseTo(496.5);
+      expect(flow.blocks - flow.status).toBe(detail ? 65 : 28);
+      expect(flow.rule - flow.headline).toBe((lines - 1) * 125 + 34);
+      expect(flow.status - flow.rule).toBe(70);
+    }
+  });
+
   describe("the headline's shrink", () => {
     it("is 1 when the widest line fits the column, else the share that fits", () => {
       expect(headlineFit(3, 1000)).toBe(1);
-      expect(headlineFit(10, 780)).toBeCloseTo(0.5);
+      expect(headlineFit(10, 640)).toBeCloseTo(0.5);
     });
 
     it("uses the width the text engine measured over the estimate", () => {

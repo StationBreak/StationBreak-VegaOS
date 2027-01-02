@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 // The picture tube of "The set" (Fire core/ui TubeFrame.kt at cf592f27, SPEC 3.1). The PNG masters of Fire's frames are used: Vega's
-// Image lists WebP but says nothing about its lossless or alpha forms. Nothing draws one yet.
+// Image lists WebP but says nothing about its lossless or alpha forms.
 import React from "react";
 import { Image, StyleSheet, useWindowDimensions, View } from "react-native";
 import { DESIGN_WIDTH } from "../layout/designScale";
