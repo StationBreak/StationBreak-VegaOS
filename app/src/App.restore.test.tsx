@@ -17,8 +17,7 @@ import {
 import type { RestoreResult } from "./session";
 import type { LibraryChoices } from "./libraries/libraryChoices";
 import type { StoredSelection } from "./libraries/librarySelection";
-import { GUIDE_COLORS } from "./layout/guideTheme";
-import { FIT_CASES, flatStyle, marginsAt, TEST_WINDOW } from "./layout/testing";
+import { flatStyle } from "./layout/testing";
 import { SessionHolder } from "./session/sessionHolder";
 import { LOAD_WATCHDOG_MS, REFRESH_DELAY_MS } from "./App";
 import * as readyLineModule from "./channels/readyLine";
@@ -28,6 +27,8 @@ import { deviceRepairs } from "./lineup/deviceLineups";
 import { MAX_LOAD_MS } from "./data/serverSource";
 import { RESTORE_DEADLINE_MS } from "./session/sessionService";
 import { StationCard } from "./live/StationCard";
+import { SET_COLORS } from "./layout/setTheme";
+import { SetWordmark } from "./set/SetWordmark";
 import { NO_LIBRARIES_SPEC } from "./live/stationCards";
 
 const LOAD_HUNG = "Loading is taking too long. Choose Retry to try again.";
@@ -588,34 +589,25 @@ describe("App launch", () => {
       const screen = tree.root.find(
         (n) =>
           (n.type as unknown) === "View" &&
-          flatStyle(n.props.style).backgroundColor === GUIDE_COLORS[theme].page,
+          flatStyle(n.props.style).backgroundColor ===
+            SET_COLORS[theme].chassis,
       );
       expect(screen).toBeDefined();
       expect(JSON.stringify(tree.toJSON())).toContain(
-        GUIDE_COLORS[theme].textPrimary,
+        SET_COLORS[theme].textPrimary,
       );
       act(() => tree.unmount());
     }
   });
 
-  it("keeps the launch screen's content to the safe area of the viewer's screen fit (5% by default, 1.5% on Edge)", async () => {
-    for (const [stored, share] of FIT_CASES) {
-      mockScreenFit.load.mockResolvedValue(stored === null ? "safe" : "edge");
-      mockRestore.mockReturnValue(deferred<RestoreResult>().promise);
-      const tree = await mount(<App />);
-      expect(texts(tree)).toContain("Checking your server…");
-      // The setup frame's padding, on its scroll content: the safe area at the sides and the foot, the top at a tenth of the height (Fire's
-      // `TOP_OFFSET`), and nothing reserved for Stan on a line with no cue.
-      const content = tree.root.find((n) => n.props.testID === "setup-content");
-      const style = flatStyle(content.props.contentContainerStyle);
-      const [side, edge] = marginsAt(share);
-      expect([style.paddingLeft, style.paddingRight]).toEqual([side, side]);
-      expect([style.paddingTop, style.paddingBottom]).toEqual([
-        TEST_WINDOW.height * 0.1,
-        edge,
-      ]);
-      act(() => tree.unmount());
-    }
+  it("draws the launch check on the slate with the stacked wordmark and no sign-off row", async () => {
+    mockRestore.mockReturnValue(deferred<RestoreResult>().promise);
+    const tree = await mount(<App />);
+    expect(texts(tree)).toContain("Checking your server…");
+    expect(
+      tree.root.findAllByType(SetWordmark).map((w) => w.props.layout),
+    ).toEqual(["stacked"]);
+    act(() => tree.unmount());
   });
 
   it('shows "Checking your server…" while the restore runs, then sign-in when nothing was restored', async () => {

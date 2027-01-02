@@ -6,6 +6,8 @@ import React from "react";
 import { AccessibilityInfo } from "react-native";
 import { act } from "react-test-renderer";
 import type { LoadProgress } from "../data";
+import { flatStyle } from "../layout/testing";
+import { SetWordmark } from "../set/SetWordmark";
 import {
   buttons,
   captureBack,
@@ -44,6 +46,23 @@ beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
 describe("the first-sync screen", () => {
+  it("stands on the slate over its sign-off row, the stacked wordmark inside, clear of the safe area's sides", () => {
+    const tree = mount(<FirstSyncScreen progress={null} />);
+    expect(
+      tree.root.findAllByType(SetWordmark).map((w) => w.props.layout),
+    ).toEqual(["stacked", "horizontal"]);
+    const stage = tree.root.find(
+      (n) => (n.type as unknown) === "View" && n.props.testID === "setup-slate",
+    );
+    // The test window is 750 wide: Safe is 5% of it.
+    expect(flatStyle(stage.props.style)).toMatchObject({
+      flexDirection: "row",
+      paddingLeft: Math.round(750 * 0.05),
+      paddingRight: Math.round(750 * 0.05),
+    });
+    act(() => tree.unmount());
+  });
+
   it("starts with 'Getting your library ready', Fire's second line, an empty bar and Stan working", () => {
     const tree = mount(<FirstSyncScreen progress={null} />);
     const shown = drawn(tree);

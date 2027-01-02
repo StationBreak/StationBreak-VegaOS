@@ -83,17 +83,12 @@ export interface SetupScaffoldProps {
   readonly cue: StanCue | null;
   /** Where the content starts, as a fraction of the screen's height (Fire `TOP_OFFSET`: 0.1). */
   readonly topOffset?: number;
-  readonly scrollable?: boolean;
-  /** Only with no cue: the content spans the screen, so a plain line is centred on it (Fire `fullWidth`). */
-  readonly fullWidth?: boolean;
   readonly children: React.ReactNode;
 }
 
 export const SetupScaffold = ({
   cue,
   topOffset = 0.1,
-  scrollable = true,
-  fullWidth = false,
   children,
 }: SetupScaffoldProps) => {
   const styles = useScaledStyles(stylesFor);
@@ -105,26 +100,18 @@ export const SetupScaffold = ({
     paddingLeft: insets.left,
     paddingTop: height * topOffset,
     paddingBottom: insets.bottom,
-    paddingRight:
-      insets.right + (fullWidth && cue === null ? 0 : dp(STAN_COLUMN)),
+    paddingRight: insets.right + dp(STAN_COLUMN),
   };
-  const column = <View style={styles.column}>{children}</View>;
   return (
     <View style={styles.root}>
       <ScreenLift />
-      {scrollable ? (
-        <ScrollView
-          style={styles.fill}
-          contentContainerStyle={padding}
-          testID="setup-content"
-        >
-          {column}
-        </ScrollView>
-      ) : (
-        <View style={[styles.fill, padding]} testID="setup-content">
-          {column}
-        </View>
-      )}
+      <ScrollView
+        style={styles.fill}
+        contentContainerStyle={padding}
+        testID="setup-content"
+      >
+        <View style={styles.column}>{children}</View>
+      </ScrollView>
       <StanCorner cue={height >= dp(MIN_HOST_HEIGHT) ? stan : null} />
     </View>
   );

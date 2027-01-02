@@ -5,16 +5,14 @@ import { addBackListener, unlessOpening } from "../stan/openingGate";
 import React, { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { LoadProgress } from "../data";
+import { useGuideTheme } from "../layout/GuideThemeContext";
 import type { GuideColors } from "../layout/guideTheme";
+import { SET_COLORS } from "../layout/setTheme";
 import { Text } from "../layout/Text";
 import { useScaledStyles } from "../layout/useScaledStyles";
 import { useSetupType } from "../layout/useSetupType";
-import {
-  BodyText,
-  ProblemLine,
-  SetupButton,
-  SetupScaffold,
-} from "../setup/SetupFrame";
+import { ProblemLine, SetupButton, SetupScaffold } from "../setup/SetupFrame";
+import { SetupSlate, useSlateText } from "../setup/SetupSlate";
 import { firstSyncCue } from "../stan/stanCues";
 import { STILL_SECONDS } from "../stan/stanMotion";
 import { useReducedMotion } from "../stan/useLoop";
@@ -28,7 +26,8 @@ import {
   type FirstSyncPhase,
 } from "./firstSyncPhase";
 
-// The first-sync screen (the Fire app's `FirstSyncScreen`): "Getting your library ready" with a count and a bar while the library is read,
+// The first-sync screen (the Fire app's `FirstSyncScreen`), with Stan on the left of the set's slate (a failure is a setup-frame form):
+// "Getting your library ready" with a count and a bar while the library is read,
 // "Building your channels…" while the lineup is built, then "Your library is ready" with Stan cheering, then live TV. Stan works the aerial
 // the whole time. While it works nothing takes focus or keys, and Back stays. During the cheer any key skips it (Back too: on to live TV, never out of the
 // app), and it ends by itself after `CHEER_MS`. The count and the bar change as the load reports; they do not animate.
@@ -66,6 +65,7 @@ export const FirstSyncScreen = ({
 }: FirstSyncScreenProps) => {
   const styles = useScaledStyles(stylesFor);
   const type = useSetupType();
+  const text = useSlateText();
   const reported = phaseOf(progress);
   // Nothing has come for a while: the line says it is waiting. Any progress takes it back.
   const [waited, setWaited] = useState(false);
@@ -134,39 +134,38 @@ export const FirstSyncScreen = ({
     return () => sub.remove();
   }, [holdsBack]);
   const cue = firstSyncCue(failed ? "Failed" : phase.kind);
-  return (
-    <SetupScaffold cue={cue} scrollable={failed !== undefined}>
-      {failed ? (
-        <>
-          <Text style={[styles.headline, type.headline]} role="heading">
-            Your library isn’t ready yet
-          </Text>
-          <ProblemLine
-            message={failed.message}
-            details={failed.details}
-            testID="first-sync-error"
-          />
+  if (failed) {
+    return (
+      <SetupScaffold cue={cue}>
+        <Text style={[styles.headline, type.headline]} role="heading">
+          Your library isn’t ready yet
+        </Text>
+        <ProblemLine
+          message={failed.message}
+          details={failed.details}
+          testID="first-sync-error"
+        />
+        <SetupButton
+          label={failed.signIn ? "Sign in again" : "Retry"}
+          onPress={failed.onRetry}
+          preferred
+          testID="first-sync-retry"
+        />
+        {failed.onBack !== undefined && (
           <SetupButton
-            label={failed.signIn ? "Sign in again" : "Retry"}
-            onPress={failed.onRetry}
-            preferred
-            testID="first-sync-retry"
+            label="Back"
+            hint="Returns to sign-in"
+            onPress={failed.onBack}
           />
-          {failed.onBack !== undefined && (
-            <SetupButton
-              label="Back"
-              hint="Returns to sign-in"
-              onPress={failed.onBack}
-            />
-          )}
-        </>
-      ) : phase.kind === "Building" ? (
+        )}
+      </SetupScaffold>
+    );
+  }
+  return (
+    <SetupSlate stage="split" cue={cue}>
+      {phase.kind === "Building" ? (
         <>
-          <Text
-            style={[styles.headline, type.headline]}
-            role="heading"
-            aria-live="polite"
-          >
+          <Text style={text.headline} role="heading" aria-live="polite">
             Building your channels…
           </Text>
           <Bar fraction={null} description="Building your channels…" />
@@ -180,24 +179,22 @@ export const FirstSyncScreen = ({
             focusable={!still}
             onPress={finish}
           >
-            <Text style={[styles.headline, type.headline]}>
-              Your library is ready
-            </Text>
+            <Text style={text.headline}>Your library is ready</Text>
           </Pressable>
-          <BodyText muted>Tuning in…</BodyText>
+          <Text style={text.muted}>Tuning in…</Text>
           <Bar fraction={1} description="100 percent" />
         </>
       ) : (
         <>
-          <Text style={[styles.headline, type.headline]} role="heading">
+          <Text style={text.headline} role="heading">
             Getting your library ready
           </Text>
-          <BodyText muted>
+          <Text style={text.muted}>
             This only happens once and can take a few minutes.
-          </BodyText>
+          </Text>
           <Bar fraction={fraction} description={progressDescription(phase)} />
           <View aria-hidden>
-            <BodyText>{countLine(phase)}</BodyText>
+            <Text style={text.body}>{countLine(phase)}</Text>
           </View>
           {fraction !== null && Math.floor(fraction * 4) > 0 && (
             // Said at each quarter (Fire `Announcement`): 25, 50, 75 and 100 percent, by a polite region that draws nothing.
@@ -210,7 +207,7 @@ export const FirstSyncScreen = ({
           )}
         </>
       )}
-    </SetupScaffold>
+    </SetupSlate>
   );
 };
 
@@ -223,6 +220,7 @@ const Bar = ({
   readonly description: string;
 }) => {
   const styles = useScaledStyles(stylesFor);
+  const set = SET_COLORS[useGuideTheme().theme];
   const percent = fraction === null ? undefined : Math.round(fraction * 100);
   return (
     <View
@@ -231,17 +229,22 @@ const Bar = ({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={percent}
-      style={styles.track}
+      style={[styles.track, { borderColor: set.jadeHighlight }]}
       testID="first-sync-bar"
     >
       {fraction !== null && (
-        <View style={[styles.fill, { width: `${percent ?? 0}%` }]} />
+        <View
+          style={[
+            styles.fill,
+            { width: `${percent ?? 0}%`, backgroundColor: set.jadeProgress },
+          ]}
+        />
       )}
     </View>
   );
 };
 
-const BAR_HEIGHT = 12;
+const BAR_HEIGHT = 8;
 
 const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
@@ -250,9 +253,10 @@ const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
       width: "100%",
       height: dp(BAR_HEIGHT),
       borderRadius: dp(BAR_HEIGHT / 2),
+      borderWidth: dp(1),
       overflow: "hidden",
       backgroundColor: c.card,
     },
-    fill: { height: "100%", backgroundColor: c.focusFill },
+    fill: { height: "100%" },
     announce: { width: 0, height: 0 },
   });

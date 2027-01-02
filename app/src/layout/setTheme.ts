@@ -99,6 +99,9 @@ export const JADE_RIM = {
   ],
 } as const;
 
+/** The ground of Fire's `WASH` over a setup screen's backdrop (SPEC 3.9), the same in both appearances; its alphas are SetupSlate's. */
+export const SET_WASH = "#060E0C";
+
 /** Fire's `SetFocus`: no scale; the outline is drawn inside the element's bounds. */
 export const SET_FOCUS = {
   outlineWidth: 2,
