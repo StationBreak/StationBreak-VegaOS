@@ -7,6 +7,7 @@ import {
   GuideThemeSetting,
   nextTheme,
 } from "./guideTheme";
+import { contrastRatio } from "./testing";
 
 // Fire's GuideTheme and GuideColors (core/ui at 94c4c413).
 
@@ -95,24 +96,11 @@ describe("the appearance", () => {
   });
 
   describe("contrast (WCAG 2.x relative luminance)", () => {
-    const channel = (v: number) => {
-      const c = v / 255;
-      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    };
-    const luminance = (hex: string) => {
-      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-      return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-    };
-    const ratio = (a: string, b: string) => {
-      const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-      return (hi + 0.05) / (lo + 0.05);
-    };
-
     it("the focus ring holds 3:1 on the page and on a card or sheet in both themes (a ring is a shape, not text)", () => {
       for (const theme of ["dark", "light"] as const) {
         const c = GUIDE_COLORS[theme];
         for (const ground of [c.page, c.card, c.sheet]) {
-          expect(ratio(c.focusFill, ground)).toBeGreaterThanOrEqual(3);
+          expect(contrastRatio(c.focusFill, ground)).toBeGreaterThanOrEqual(3);
         }
       }
     });
@@ -120,9 +108,13 @@ describe("the appearance", () => {
     it("the text on the focus fill holds 4.5:1, and the focus ring (the primary text colour) holds 3:1 on the page, a card and the sheet, in both themes", () => {
       for (const theme of ["dark", "light"] as const) {
         const c = GUIDE_COLORS[theme];
-        expect(ratio(c.focusText, c.focusFill)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(c.focusText, c.focusFill)).toBeGreaterThanOrEqual(
+          4.5,
+        );
         for (const ground of [c.page, c.card, c.sheet]) {
-          expect(ratio(c.textPrimary, ground)).toBeGreaterThanOrEqual(3);
+          expect(contrastRatio(c.textPrimary, ground)).toBeGreaterThanOrEqual(
+            3,
+          );
         }
       }
     });
@@ -136,11 +128,11 @@ describe("the appearance", () => {
           c.highlight,
           c.error,
         ]) {
-          expect(ratio(text, c.page)).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(text, c.page)).toBeGreaterThanOrEqual(4.5);
         }
         for (const ground of [c.card, c.sheet]) {
           for (const text of [c.textPrimary, c.textSecondary, c.sectionFlag]) {
-            expect(ratio(text, ground)).toBeGreaterThanOrEqual(4.5);
+            expect(contrastRatio(text, ground)).toBeGreaterThanOrEqual(4.5);
           }
         }
       }
