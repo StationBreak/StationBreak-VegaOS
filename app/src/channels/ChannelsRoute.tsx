@@ -39,11 +39,20 @@ import type { LineupResult } from "../data/lineupSource";
 import { currentDays } from "../data/liveDays";
 import { hiddenReasons } from "../data/plan";
 import { useCoverPictureLabel } from "../guide/labelCover";
-import { useGuideColors } from "../layout/GuideThemeContext";
+import {
+  GuideColorsOverride,
+  useGuideTheme,
+} from "../layout/GuideThemeContext";
 import { pictureRect } from "../layout/pictureRect";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { PictureSurround } from "./PictureSurround";
-import type { GuideColors } from "../layout/guideTheme";
+import {
+  GUIDE_COLORS,
+  type GuideColors,
+  type GuideTheme,
+} from "../layout/guideTheme";
+import { SET_COLORS } from "../layout/setTheme";
+import { SetLookContext } from "../setup/SetupFrame";
 import { useScaledStyles } from "../layout/useScaledStyles";
 import { ChannelsScreen } from "./ChannelsScreen";
 import { copyRandom, draftCopy } from "./channelCopy";
@@ -142,7 +151,7 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   // The loading line and the could-not-be-saved note keep to the safe area of the viewer's screen fit (S3b).
   const insets = useSafeInsets();
   const styles = useScaledStyles(stylesFor);
-  const { page } = useGuideColors();
+  const { theme } = useGuideTheme();
   const pictureLeft = pictureRect(useWindowDimensions().width, insets).left;
   const { run, onDone, onReplanning, mustStore } = props;
   // The library the screens name sources by: the run's, with the server's library names once read.
@@ -784,58 +793,63 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
       </View>
     );
   }
-  // From the guide's About sheet the guide stays drawn behind this route, so a builder page covers it, all but the
-  // picture.
-  const cover =
-    props.about === undefined ? null : (
-      <>
-        <View style={[styles.cover, { width: pictureLeft }]} />
-        <PictureSurround color={page} />
-      </>
-    );
   if (editing !== null) {
     const lineup = () => lineupNow(run);
     return (
       <View style={styles.screen}>
-        {cover}
-        {"id" in editing ? (
-          <EditChannelScreen
-            draft={editing.draft}
-            library={library}
-            preview={{ lineup, editing: editing.id }}
-            numbers={(tier) => freeNumbers(lineup(), tier, editing.id)}
-            message={copyProblem}
-            onSave={(draft) =>
-              storeEdit(savePlan(lineup(), editing.id, draft), draft)
-            }
-            onReshuffle={onReshuffle}
-            onDelete={() =>
-              storeEdit(
-                deletePlan(lineup(), editing.id),
-                editing.draft,
-                focusAfterDelete(rowsOf(lineup(), ctx), editing.id.value),
-              )
-            }
-            onBack={onLeaveCopy}
-          />
-        ) : (
-          <NewChannelScreen
-            draft={editing.draft}
-            copy={editing.origin !== undefined}
-            keptFrom={editing.from}
-            library={library}
-            preview={{ lineup, editing: null, origin: editing.origin }}
-            numbers={(tier) => freeNumbers(lineup(), tier)}
-            message={copyProblem}
-            onSave={(draft) =>
-              storeNew(
-                createPlan(lineup(), draft, editing.newId, editing.origin),
-                draft,
-              )
-            }
-            onBack={onLeaveCopy}
-          />
-        )}
+        {/* The chassis all round the picture: over the guide, which stays drawn behind, and over the live page. */}
+        <View
+          style={[
+            styles.cover,
+            {
+              width: pictureLeft,
+              backgroundColor: SET_COLORS[theme].chassis,
+            },
+          ]}
+        />
+        <PictureSurround color={SET_COLORS[theme].chassis} />
+        <SetLookContext.Provider value={theme}>
+          <GuideColorsOverride colors={BUILDER_COLORS[theme]}>
+            {"id" in editing ? (
+              <EditChannelScreen
+                draft={editing.draft}
+                library={library}
+                preview={{ lineup, editing: editing.id }}
+                numbers={(tier) => freeNumbers(lineup(), tier, editing.id)}
+                message={copyProblem}
+                onSave={(draft) =>
+                  storeEdit(savePlan(lineup(), editing.id, draft), draft)
+                }
+                onReshuffle={onReshuffle}
+                onDelete={() =>
+                  storeEdit(
+                    deletePlan(lineup(), editing.id),
+                    editing.draft,
+                    focusAfterDelete(rowsOf(lineup(), ctx), editing.id.value),
+                  )
+                }
+                onBack={onLeaveCopy}
+              />
+            ) : (
+              <NewChannelScreen
+                draft={editing.draft}
+                copy={editing.origin !== undefined}
+                keptFrom={editing.from}
+                library={library}
+                preview={{ lineup, editing: null, origin: editing.origin }}
+                numbers={(tier) => freeNumbers(lineup(), tier)}
+                message={copyProblem}
+                onSave={(draft) =>
+                  storeNew(
+                    createPlan(lineup(), draft, editing.newId, editing.origin),
+                    draft,
+                  )
+                }
+                onBack={onLeaveCopy}
+              />
+            )}
+          </GuideColorsOverride>
+        </SetLookContext.Provider>
       </View>
     );
   }
@@ -888,9 +902,26 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
 }
 
 // The route has no ground of its own: the live screen under it paints the page colour and keeps the picture's hole
-// clear (#473), so an opaque fill here would cover the picture. The exception is `cover`, left of the picture under a
-// builder page over the guide (`PictureSurround` does the rest). The loading line is the viewer's primary text. (The could-not-be-saved note is drawn by the
+// clear (#473), so an opaque fill here would cover the picture. The exception is a builder page, which paints the set's
+// chassis round the picture. The loading line is the viewer's primary text. (The could-not-be-saved note is drawn by the
 // screen, under its title.)
+/** Fire's `setLook`: the builder pages' palette, with The set's ground, text and lines. */
+const builderColors = (theme: GuideTheme): GuideColors => {
+  const set = SET_COLORS[theme];
+  return {
+    ...GUIDE_COLORS[theme],
+    page: set.chassis,
+    card: set.panel,
+    textPrimary: set.textPrimary,
+    textSecondary: set.textSecondary,
+    line: set.seam,
+  };
+};
+const BUILDER_COLORS = {
+  dark: builderColors("dark"),
+  light: builderColors("light"),
+};
+
 const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
     screen: { flex: 1 },
@@ -899,7 +930,6 @@ const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
       left: 0,
       top: 0,
       bottom: 0,
-      backgroundColor: c.page,
     },
     text: { color: c.textPrimary, fontSize: dp(16) },
   });

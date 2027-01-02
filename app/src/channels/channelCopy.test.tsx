@@ -3,8 +3,8 @@
 // "Copy to customise" (#90), from the row's action to the stored copy. Synthetic data: the recipes are picked by band and
 // flag, never by name, over made-up server and user IDs and no library.
 
-import { GUIDE_COLORS } from "../layout/guideTheme";
 import React from "react";
+import { SET_COLORS } from "../layout/setTheme";
 import { Dimensions, StyleSheet, View } from "react-native";
 import { pictureRect } from "../layout/pictureRect";
 import { safeInsets } from "../layout/screenFit";
@@ -385,12 +385,12 @@ function expectCoverRoundPicture(drawn: ReactTestRenderer) {
   ]);
 }
 
-// The page colour painted over the guide under a builder page, as places; empty where nothing is painted.
+// The chassis painted under a builder page, as places; empty where nothing is painted.
 const coverOf = (drawn: ReactTestRenderer) =>
   drawn.root
     .findAll((node) => node.type === View)
     .map((node) => StyleSheet.flatten(node.props.style) ?? {})
-    .filter((style) => style.backgroundColor === GUIDE_COLORS.dark.page);
+    .filter((style) => style.backgroundColor === SET_COLORS.dark.chassis);
 
 describe("ChannelsRoute copying", () => {
   let tree: ReactTestRenderer | null = null;
@@ -438,7 +438,8 @@ describe("ChannelsRoute copying", () => {
   it("leaves the picture showing under a builder page from Channels", async () => {
     await openRoute(jest.fn());
     expect(mockSheet).not.toBeNull();
-    expect(coverOf(tree!)).toEqual([]);
+    // The set's chassis all round it, the hole clear.
+    expectCoverRoundPicture(tree!);
   });
 
   it("saves the copy once on Save and watch, however often pressed, and watches it", async () => {
