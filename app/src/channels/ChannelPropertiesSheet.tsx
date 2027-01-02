@@ -14,7 +14,6 @@ import {
   StyleSheet,
   View,
   type TextStyle,
-  type ViewStyle,
 } from "react-native";
 import {
   channelIdentityOf,
@@ -26,11 +25,12 @@ import { holdingsOfDay, type Describe } from "../guide/holdings";
 import { HoldingsHours, HoldingsList } from "../guide/HoldingsLines";
 import { MARK_FONT, MARK_HEIGHT, MARK_WIDTH } from "../guide/ChannelTile";
 import { sheetEdgeLine } from "../layout/fitLayout";
-import { useGuideColors } from "../layout/GuideThemeContext";
 import { SHEET_SCRIM } from "../layout/guideTheme";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import { Text } from "../layout/Text";
-import { guideFigures, guideText } from "../layout/typography";
+import { useGuideColors, useGuideTheme } from "../layout/GuideThemeContext";
+import { SET_COLORS } from "../layout/setTheme";
+import { SET_TABULAR, setFontFor, type SetWeight } from "../layout/setType";
 import { ChannelMark } from "../marks/ChannelMark";
 import { markInitialsOf } from "../marks/markInitials";
 import {
@@ -121,6 +121,13 @@ interface SheetRead {
   readonly held: ChannelHoldings | null;
 }
 
+const uiFont = (weight: SetWeight) => setFontFor("PlusJakartaSans", weight);
+
+/** The set's colours under the viewer's Appearance. */
+function useSetColors() {
+  return SET_COLORS[useGuideTheme().theme];
+}
+
 function Section(props: {
   readonly title: string;
   readonly s: (px: number) => number;
@@ -129,7 +136,7 @@ function Section(props: {
 }) {
   return (
     <View style={{ rowGap: props.s(6) }}>
-      <Text style={[props.small, guideText("500")]}>
+      <Text style={[props.small, { fontFamily: uiFont("500") }]}>
         {props.title.toUpperCase()}
       </Text>
       {props.children}
@@ -143,13 +150,14 @@ function Pair(props: {
   readonly value: string;
   readonly s: (px: number) => number;
 }) {
-  const colors = useGuideColors();
+  const colors = useSetColors();
   const size = props.s(32);
   return (
     <View style={{ flexDirection: "row", columnGap: props.s(16) }}>
       <Text
         style={{
           width: props.s(232),
+          fontFamily: uiFont("400"),
           fontSize: size,
           color: colors.textSecondary,
         }}
@@ -158,7 +166,12 @@ function Pair(props: {
       </Text>
       <Text
         numberOfLines={2}
-        style={{ flex: 1, fontSize: size, color: colors.textPrimary }}
+        style={{
+          flex: 1,
+          fontFamily: uiFont("400"),
+          fontSize: size,
+          color: colors.textPrimary,
+        }}
       >
         {props.value}
       </Text>
@@ -170,7 +183,7 @@ function Holds(props: {
   readonly held: ChannelHoldings;
   readonly s: (px: number) => number;
 }) {
-  const colors = useGuideColors();
+  const colors = useSetColors();
   const drawn = {
     held: props.held,
     s: props.s,
@@ -190,8 +203,11 @@ export function ChannelPropertiesSheet(props: {
   /** Why the last change did nothing or was not saved: the screen's own lines, which the sheet's scrim would hide. */
   readonly notes: readonly (string | null | undefined)[];
   readonly s: (px: number) => number;
-  /** The ring of a choice, focused or not (the Channels screen's own). */
-  readonly choiceStyle: (focused: boolean) => ViewStyle;
+  /** The box round a choice, focused or not (the Channels screen's own row box). */
+  readonly choiceBox: (
+    focused: boolean,
+    line: React.ReactNode,
+  ) => React.ReactNode;
   readonly day: ChannelDay | undefined;
   readonly describe: Describe | undefined;
   /** Names the collections and shows the day does not hold. */
@@ -199,8 +215,10 @@ export function ChannelPropertiesSheet(props: {
   /** Filled with what scrolls the blocks between the identity and the actions. */
   readonly scroll: React.MutableRefObject<((down: boolean) => void) | null>;
 }): React.JSX.Element | null {
-  const { screen, notes, s, choiceStyle } = props;
-  const colors = useGuideColors();
+  const { screen, notes, s, choiceBox } = props;
+  const colors = useSetColors();
+  // The sheet's edge keeps the shared geometry; a network mark keeps the viewer palette's tint, as Fire's.
+  const viewer = useGuideColors();
   const insets = useSafeInsets();
   const channel = screen.lineup.channels.find(
     (c) => c.id.value === screen.about,
@@ -230,8 +248,16 @@ export function ChannelPropertiesSheet(props: {
   // A panel open over the sheet has the keys: the sheet's own choices show without a focus until it goes.
   const covered = screen.panel !== null;
   const choices = panelChoices({ ...screen, panel: null });
-  const small = { fontSize: s(28), color: colors.textSecondary };
-  const body = { fontSize: s(32), color: colors.textPrimary };
+  const small = {
+    fontFamily: uiFont("400"),
+    fontSize: s(28),
+    color: colors.textSecondary,
+  };
+  const body = {
+    fontFamily: uiFont("400"),
+    fontSize: s(32),
+    color: colors.textPrimary,
+  };
   // Fire `sheetGround`: the safe inset, never under the 16 dp gutter, outside 364 dp (380 less that gutter).
   const edge = Math.max(insets.right, s(32));
 
@@ -247,7 +273,7 @@ export function ChannelPropertiesSheet(props: {
             right: 0,
             top: 0,
             bottom: 0,
-            backgroundColor: colors.sheet,
+            backgroundColor: colors.sheetTop,
             width: s(728) + edge,
             paddingRight: edge,
             paddingLeft: s(32),
@@ -255,7 +281,8 @@ export function ChannelPropertiesSheet(props: {
             paddingBottom: insets.bottom,
             rowGap: s(20),
           },
-          sheetEdgeLine(s, colors, "Left"),
+          sheetEdgeLine(s, viewer, "Left"),
+          { borderLeftColor: colors.seam },
         ]}
       >
         <View
@@ -265,21 +292,31 @@ export function ChannelPropertiesSheet(props: {
             columnGap: s(24),
           }}
         >
-          <ChannelMark
-            markKey={row.markKey}
-            initials={markInitialsOf(row.name)}
-            box={{ width: s(MARK_WIDTH), height: s(MARK_HEIGHT) }}
-            fontSize={s(MARK_FONT)}
-            color={colors.textPrimary}
-            tint={colors.markTint}
-          />
+          {/* Fire's `MarkBay`: the mark in the set's logo bay. */}
+          <View
+            style={{
+              backgroundColor: colors.logoBay,
+              borderRadius: s(10),
+              paddingHorizontal: s(12),
+              paddingVertical: s(8),
+            }}
+          >
+            <ChannelMark
+              markKey={row.markKey}
+              initials={markInitialsOf(row.name)}
+              box={{ width: s(MARK_WIDTH), height: s(MARK_HEIGHT) }}
+              fontSize={s(MARK_FONT)}
+              color={colors.textPrimary}
+              tint={viewer.markTint}
+            />
+          </View>
           <View style={{ flexShrink: 1 }}>
-            <Text style={{ ...small, ...guideFigures("400") }}>
+            <Text style={[small, SET_TABULAR]}>
               {row.number === null ? "NOT NUMBERED" : `CHANNEL ${row.number}`}
             </Text>
             <Text
               numberOfLines={1}
-              style={{ ...body, fontSize: s(40), ...guideText("600") }}
+              style={{ ...body, fontSize: s(40), fontFamily: uiFont("700") }}
             >
               {row.name}
             </Text>
@@ -289,7 +326,14 @@ export function ChannelPropertiesSheet(props: {
           {tags.map((tag, at) => (
             <Text
               key={tag}
-              style={[small, at > 0 && { color: colors.highlight }]}
+              style={[
+                small,
+                // The kids tag is heavier, in the primary text, as Fire's.
+                at > 0 && {
+                  color: colors.textPrimary,
+                  fontFamily: uiFont("800"),
+                },
+              ]}
             >
               {tag}
             </Text>
@@ -362,19 +406,19 @@ export function ChannelPropertiesSheet(props: {
         </View>
         <View style={{ rowGap: s(8) }}>
           {choices.map((choice, at) => (
-            <Text
-              key={choice}
-              accessibilityState={{
-                selected: !covered && at === screen.choice,
-              }}
-              style={[
-                body,
-                guideText("500"),
-                choiceStyle(!covered && at === screen.choice),
-              ]}
-            >
-              {choiceText(choice)}
-            </Text>
+            <React.Fragment key={choice}>
+              {choiceBox(
+                !covered && at === screen.choice,
+                <Text
+                  accessibilityState={{
+                    selected: !covered && at === screen.choice,
+                  }}
+                  style={[body, { fontFamily: uiFont("500") }]}
+                >
+                  {choiceText(choice)}
+                </Text>,
+              )}
+            </React.Fragment>
           ))}
         </View>
         {/* Fire draws this one as a plain line, not a key cap. */}
