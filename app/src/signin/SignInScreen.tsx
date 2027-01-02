@@ -5,7 +5,7 @@ import React, { useEffect, useRef, useState } from "react";
 import type { MediaServerError } from "@stationbreak/core";
 import { StyleSheet, TextInput, View } from "react-native";
 import { trace } from "../debugTrace";
-import type { GuideColors } from "../layout/guideTheme";
+import { SET_COLORS } from "../layout/setTheme";
 import { Text } from "../layout/Text";
 import { useScaledStyles } from "../layout/useScaledStyles";
 import type {
@@ -23,9 +23,9 @@ import {
   ProblemLine,
   SetupButton,
   SetupField,
-  SetupScaffold,
   StepHeadline,
 } from "../setup/SetupFrame";
+import { SetupSlate } from "../setup/SetupSlate";
 import { SPINNER_DELAY_MS, StatusLine } from "../setup/ProgressSpinner";
 import { blankCopy, copyFor, copyForKind } from "../setup/errorCopy";
 import type { ConnectedServer } from "../setup/ServerScreen";
@@ -40,7 +40,8 @@ import type { DebugPreset } from "./debugPreset";
 import { notKeptLine } from "./attempt";
 import { QUICK_CONNECT_OFF } from "../session/sessionService";
 
-// The sign-in step (the Fire app's `SignInScreen`): "Sign in to <server>", Username, Password (with Show), Sign in, then Quick Connect.
+// The sign-in step (the Fire app's `SignInScreen`), on the set's slate: "Sign in to <server>" held above what scrolls, Username,
+// Password (with Show), Sign in, then Quick Connect.
 // The server was found on the step before, so there is no address field here; its text goes with every attempt, and so does the
 // viewer's yes to an unencrypted connection if the server step asked for one (the dialog's "Connect anyway"): it is bound to that
 // address (`SessionService.signIn`), and a connection accepted that way shows "Not encrypted (http)" where the password is typed.
@@ -356,8 +357,14 @@ export const SignInScreen = ({
 
   if (waitingForCode) {
     return (
-      <SetupScaffold cue={cue}>
-        <StepHeadline headline={QUICK_CONNECT_TEXT.headline} step={null} />
+      <SetupSlate
+        stage="corner"
+        cue={cue}
+        // Quick Connect is a side trip, not a step.
+        pinned={
+          <StepHeadline headline={QUICK_CONNECT_TEXT.headline} step={null} />
+        }
+      >
         {server.cleartext !== undefined && (
           <NotEncryptedNotice text={SERVER_TEXT.notEncrypted} />
         )}
@@ -383,18 +390,23 @@ export const SignInScreen = ({
           preferred
           testID="quick-connect-cancel"
         />
-      </SetupScaffold>
+      </SetupSlate>
     );
   }
 
   const notKept = notKeptLine(server.cleartext);
   const quickEnd = quick?.kind === "Ended" ? quickEndCopy(quick) : null;
   return (
-    <SetupScaffold cue={cue}>
-      <StepHeadline
-        headline={SIGNIN_TEXT.headline(server.name)}
-        step={showStep ? 2 : null}
-      />
+    <SetupSlate
+      stage="corner"
+      cue={cue}
+      pinned={
+        <StepHeadline
+          headline={SIGNIN_TEXT.headline(server.name)}
+          step={showStep ? 2 : null}
+        />
+      }
+    >
       {server.cleartext !== undefined && (
         <NotEncryptedNotice text={SERVER_TEXT.notEncrypted} />
       )}
@@ -539,20 +551,20 @@ export const SignInScreen = ({
           )}
         </>
       )}
-    </SetupScaffold>
+    </SetupSlate>
   );
 };
 
-// Fire sets the Quick Connect code in large type, mono, bold, spaced.
-const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
+// Fire sets the Quick Connect code in large type, mono, bold, spaced, in the set's text colour.
+const stylesFor = (_: unknown, dp: (n: number) => number) =>
   StyleSheet.create({
     code: {
-      color: c.textPrimary,
+      color: SET_COLORS.dark.textPrimary,
       fontSize: dp(72),
       letterSpacing: dp(8),
       fontFamily: "SpaceMono-Bold",
     },
-    passwordRow: { flexDirection: "row", alignItems: "center", gap: dp(24) },
+    passwordRow: { flexDirection: "row", alignItems: "center", gap: dp(20) },
     passwordField: { flex: 1 },
     buttons: { flexDirection: "column", alignItems: "flex-start", gap: dp(16) },
     panel: { gap: dp(24) },

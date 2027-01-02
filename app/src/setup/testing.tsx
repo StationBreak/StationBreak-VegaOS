@@ -136,3 +136,16 @@ export function captureBack() {
     restore: () => spy.mockRestore(),
   };
 }
+
+/** The padding round a slate screen's column (`SetupSlate`'s corner stage): the opening's safe area and Stan's column. */
+export const slateRoom = (tree: ReactTestRenderer): Record<string, unknown> =>
+  Object.assign(
+    {},
+    ...[
+      tree.root
+        .findAll((n) => n.props.testID === "setup-slate")[0]
+        .findAll((n) => typeof n.type === "string")[1].props.style,
+    ]
+      .flat(Infinity)
+      .filter(Boolean),
+  );

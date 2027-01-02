@@ -6,7 +6,6 @@ import type { Library } from "@stationbreak/core";
 import { LibrariesScreen } from "../libraries/LibrariesScreen";
 import { SettingsSheet } from "../live/SettingsSheet";
 import { SignOutQuestion } from "../live/SignOutQuestion";
-import { SignInScreen } from "../signin/SignInScreen";
 import { GUIDE_COLORS, type GuideTheme } from "./guideTheme";
 import { flatStyle, withTheme } from "./testing";
 
@@ -142,55 +141,6 @@ describe("each screen takes each colour from its role in the palette", () => {
         c.textPrimary,
       );
       act(() => failed.unmount());
-    }
-  });
-
-  it("the sign-in screen: page, title, labels and placeholders, fields and buttons on the card, and the focus ring", async () => {
-    for (const [stored, theme] of THEMES) {
-      const c = GUIDE_COLORS[theme];
-      const tree = await draw(
-        <SignInScreen
-          server={{ address: "media.example", name: "Synthetic" }}
-          showStep={false}
-          onEditAddress={() => undefined}
-          onLeave={() => undefined}
-          onSignIn={() => Promise.resolve({ ok: true })}
-          onDemo={() => undefined}
-          availability={() => ({
-            password: true,
-            quickConnect: true,
-            unavailableReason: null,
-          })}
-          onQuickConnect={() => ({
-            cancel: () => undefined,
-            finished: Promise.resolve(),
-          })}
-        />,
-        stored,
-      );
-      expect(groundStops(tree)).toEqual([c.screenLift.lift, c.screenLift.edge]);
-      expect(textStyle(tree, "Sign in to Synthetic").color).toBe(c.textPrimary);
-      const input = host(
-        tree,
-        (p) => p["aria-label"] === "Username" && p.placeholder !== undefined,
-      );
-      expect(input.props.placeholderTextColor).toBe(c.textSecondary);
-      expect(flatStyle(input.props.style)).toMatchObject({
-        color: c.textPrimary,
-        backgroundColor: c.card,
-      });
-      const button = host(
-        tree,
-        (p) => p.role === "button" && p.accessibilityLabel === "Use demo data",
-      );
-      expect(flatStyle(button.props.style).backgroundColor).toBe(c.card);
-      act(() => button.props.onFocus());
-      // Fire's focused button: the accent fill (the field's ring is the accent too).
-      expect(flatStyle(button.props.style)).toMatchObject({
-        borderColor: c.focusFill,
-        backgroundColor: c.focusFill,
-      });
-      act(() => tree.unmount());
     }
   });
 

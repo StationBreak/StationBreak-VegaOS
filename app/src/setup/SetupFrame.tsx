@@ -35,8 +35,8 @@ import type { StanCue } from "../stan/stanCues";
 import { stepMarker } from "./setupText";
 
 // The parts the setup screens share (the Fire app's `SetupScaffold`, `SetupColumn`, `StepHeadline`, `TvTextField`, `ServerButton`).
-// The controls have two looks: The Set's under `SetLookContext` (on `SetupSlate`: welcome, server, launch), else the older one.
-// `SetupScaffold` is the older frame, still under sign-in, the libraries and a failed first sync: a content column of at most 640
+// The controls have two looks: The Set's under `SetLookContext` (on `SetupSlate`: welcome, server, sign-in, launch), else the older one.
+// `SetupScaffold` is the older frame, still under the libraries and a failed first sync: a content column of at most 640
 // wide inside the viewer's safe area, starting at a fixed fraction of the screen's height so the headline does not move when a
 // result appears below it, and Stan's column kept clear on the right. Left alone, he dozes.
 
