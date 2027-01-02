@@ -13,12 +13,9 @@ import {
   Stop,
 } from "@amazon-devices/react-native-svg";
 
-/** Stan's drawn height in his own units, ear tips to feet: the figure the size rule is about. */
-export const STAN_FIGURE_HEIGHT = 360;
-
 export type StanBezelSize = "thin" | "bold";
 
-/** S4a for a Stan drawn 180 dp tall or more, S4b when he is shorter. */
+/** S4a for a Stan drawn 180 dp tall or more (ear tips to feet), S4b when he is shorter. */
 export const stanBezelFor = (heightDp: number): StanBezelSize =>
   heightDp >= 180 ? "thin" : "bold";
 
