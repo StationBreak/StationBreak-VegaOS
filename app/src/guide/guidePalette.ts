@@ -1,8 +1,13 @@
 import { useGuideColors } from "../layout/GuideThemeContext";
-import { withAlpha, type GuideColors } from "../layout/guideTheme";
+import {
+  GUIDE_COLORS,
+  withAlpha,
+  type GuideColors,
+} from "../layout/guideTheme";
+import { SET_COLORS } from "../layout/setTheme";
 
-// The colours the guide draws with, taken from the viewer's palette (Fire's GuideColors roles). The guide sits over the live picture, so its
-// ground and panels are the palette's page and card, translucent.
+// The colours the guide draws with, by the viewer's Appearance (Fire's `setLook`): ground, panels, text and lines from The set, the focus
+// still from the viewer's palette. The guide sits over the live picture, so its ground and panels are the chassis and the panel, translucent.
 
 export interface GuidePalette {
   /** The grid's ground, over the picture. */
@@ -35,20 +40,21 @@ const SCRIM_ALPHA = 0.82;
 const PANEL_ALPHA = 0.9;
 
 function build(c: GuideColors): GuidePalette {
+  const set = SET_COLORS[c === GUIDE_COLORS.light ? "light" : "dark"];
   return {
-    scrim: withAlpha(c.page, SCRIM_ALPHA),
-    panel: withAlpha(c.card, PANEL_ALPHA),
-    cell: c.card,
+    scrim: withAlpha(set.chassis, SCRIM_ALPHA),
+    panel: withAlpha(set.panel, PANEL_ALPHA),
+    cell: set.panel,
     focus: c.focusFill,
     focusText: c.focusText,
     focusDim: withAlpha(c.focusText, c.focusSecondaryAlpha),
     ring: c.focusFill,
     noRing: "transparent",
-    text: c.textPrimary,
-    dim: c.textSecondary,
-    now: withAlpha(c.nowLine, c.nowRailAlpha),
-    line: c.line,
-    progressTrack: c.progressTrack,
+    text: set.textPrimary,
+    dim: set.textSecondary,
+    now: withAlpha(set.coralPilot, c.nowRailAlpha),
+    line: set.seam,
+    progressTrack: set.seam,
     focusTrack: withAlpha(c.focusText, 0.2),
   };
 }

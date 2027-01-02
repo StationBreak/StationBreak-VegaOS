@@ -5,6 +5,7 @@ import { GUIDE_COLORS, SHEET_SCRIM } from "../layout/guideTheme";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { Guide } from "./Guide";
+import { paletteFor } from "./guidePalette";
 import { dayTimeText, formatRange } from "./guideDetails";
 import { SpokenFocus } from "../layout/SpokenFocus";
 
@@ -411,12 +412,12 @@ describe("the menu sheet (Fire: GuideMenu.kt, a left sheet over the dimmed guide
     key("down");
     expect(entry("Channels")?.style).toMatchObject({
       borderColor: c.focusFill,
-      color: c.textPrimary,
+      color: paletteFor(c).text,
     });
     expect(entry("Channels")?.style.backgroundColor).toBeUndefined();
     expect(entry("Settings")?.style).toMatchObject({
       borderColor: "transparent",
-      color: c.textPrimary,
+      color: paletteFor(c).text,
     });
     key("down");
     expect(entry("Settings")?.style).toMatchObject({

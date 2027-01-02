@@ -1,14 +1,15 @@
 import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
+import { SET_COLORS } from "../layout/setTheme";
 import { paletteFor } from "./guidePalette";
 
-// The guide's colours, field by field, from Fire's GuideColors roles (core/ui GuideColors.kt at 94c4c413).
+// The guide's colours, field by field: The set's ground, text and lines (Fire's `setLook`), the viewer palette's focus.
 
 describe("the guide's palette", () => {
   it("Dark: the warm ink, field by field", () => {
     expect(paletteFor(GUIDE_COLORS.dark)).toEqual({
-      scrim: "rgba(28, 27, 25, 0.82)",
-      panel: "rgba(38, 35, 32, 0.9)",
-      cell: "#262320",
+      scrim: "rgba(9, 20, 17, 0.82)",
+      panel: "rgba(16, 34, 29, 0.9)",
+      cell: "#10221D",
       // The break cell: the card at 50% (SLATE_ALPHA).
       focus: "#E8642C",
       focusText: "#1C1B19",
@@ -16,32 +17,32 @@ describe("the guide's palette", () => {
       // Fire: ring = focusFill (GuideColors), so the focus shows no outline of another colour.
       ring: "#E8642C",
       noRing: "transparent",
-      text: "#F3EEE3",
-      dim: "#B3AB9D",
+      text: "#F4EFE4",
+      dim: "#C8D5CF",
       // The rail through the grid: the now line at Fire's rail alpha (35%).
       now: "rgba(232, 100, 44, 0.35)",
-      line: "#3D3832",
-      progressTrack: "#3D3832",
+      line: "#21463C",
+      progressTrack: "#21463C",
       focusTrack: "rgba(28, 27, 25, 0.2)",
     });
   });
 
   it("Light: the paper, field by field", () => {
     expect(paletteFor(GUIDE_COLORS.light)).toEqual({
-      scrim: "rgba(245, 241, 231, 0.82)",
-      panel: "rgba(230, 223, 208, 0.9)",
-      cell: "#E6DFD0",
+      scrim: "rgba(214, 229, 222, 0.82)",
+      panel: "rgba(235, 244, 240, 0.9)",
+      cell: "#EBF4F0",
       focus: "#AE400C",
       focusText: "#F3EEE3",
       focusDim: "rgba(243, 238, 227, 0.95)",
       ring: "#AE400C",
       noRing: "transparent",
-      text: "#1C1B19",
-      dim: "#5E5850",
+      text: "#0E1F1B",
+      dim: "#234038",
       // 60% on the paper, where 35% is lost.
-      now: "rgba(174, 64, 12, 0.6)",
-      line: "#D2CFC6",
-      progressTrack: "#D7D3CA",
+      now: "rgba(212, 77, 26, 0.6)",
+      line: "#B2CEC3",
+      progressTrack: "#B2CEC3",
       focusTrack: "rgba(243, 238, 227, 0.2)",
     });
   });
@@ -54,14 +55,10 @@ describe("the guide's palette", () => {
     );
   });
 
-  it("the now line is Fire's: the accent in both themes (the same colour as the focus fill), as a rail at 35% on Dark and 60% on Light", () => {
-    for (const theme of ["dark", "light"] as const) {
-      const c = GUIDE_COLORS[theme];
-      expect(c.nowLine).toBe(c.focusFill);
-    }
+  it("the now line is the set's coral, as a rail at 35% on Dark and 60% on Light", () => {
     expect(GUIDE_COLORS.dark.nowRailAlpha).toBe(0.35);
     expect(GUIDE_COLORS.light.nowRailAlpha).toBe(0.6);
-    expect(withAlpha(GUIDE_COLORS.dark.nowLine, 0.35)).toBe(
+    expect(withAlpha(SET_COLORS.dark.coralPilot, 0.35)).toBe(
       paletteFor(GUIDE_COLORS.dark).now,
     );
   });
@@ -142,12 +139,12 @@ describe("the guide's palette", () => {
       }
     });
 
-    it("the ring round the focus is the focus fill itself, as on Fire, and the fill holds 3:1 against the page", () => {
+    it("the ring round the focus is the focus fill itself, as on Fire, and the fill holds 3:1 against the ground", () => {
       for (const theme of ["dark", "light"] as const) {
         const palette = paletteFor(GUIDE_COLORS[theme]);
         expect(palette.ring).toBe(palette.focus);
         expect(
-          ratio(rgbOf(palette.focus), rgbOf(GUIDE_COLORS[theme].page)),
+          ratio(rgbOf(palette.focus), rgbOf(SET_COLORS[theme].chassis)),
         ).toBeGreaterThanOrEqual(3);
       }
     });

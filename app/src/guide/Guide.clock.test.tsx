@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
 import { Guide } from "./Guide";
+import { paletteFor } from "./guidePalette";
 import { floorToSlot } from "./guideModel";
 
 // The clock strip and the now line, as Fire's `ClockStrip` and `NowLine` (ui/GuideGrid.kt), at 1920 wide (2 px a dp). Synthetic days.
@@ -78,6 +79,7 @@ const nowLeft = (tree: ReactTestRenderer) =>
   styleOf(host(tree, "guide-now")[0]!).left as number;
 
 const C = GUIDE_COLORS.dark;
+const P = paletteFor(C);
 
 describe("the clock strip", () => {
   it("is 20 dp tall with the upper-cased day and time in 11 sp secondary", () => {
@@ -85,7 +87,7 @@ describe("the clock strip", () => {
     expect(styleOf(host(tree, "guide-clock")[0]!).height).toBe(40);
     expect(styleOf(textNamed(tree, `MON ${clock(NOW)}`))).toMatchObject({
       fontSize: 22,
-      color: C.textSecondary,
+      color: P.dim,
     });
   });
 
@@ -96,7 +98,7 @@ describe("the clock strip", () => {
       expect(styleOf(textNamed(tree, label))).toMatchObject({
         left: expect.closeTo(i * quarter + 12),
         fontSize: 22,
-        color: C.textSecondary,
+        color: P.dim,
       });
     });
     expect(host(tree, "guide-tick").map(styleOf)).toEqual(
@@ -106,7 +108,7 @@ describe("the clock strip", () => {
           width: 2,
           height: 12,
           bottom: 2,
-          backgroundColor: C.line,
+          backgroundColor: P.line,
         }),
       ),
     );
@@ -117,7 +119,7 @@ describe("the clock strip", () => {
     expect(rule).toMatchObject({
       bottom: 0,
       height: 2,
-      backgroundColor: C.line,
+      backgroundColor: P.line,
     });
     expect(rule.left as number).toBeLessThanOrEqual(0);
     expect(rule.right as number).toBeLessThanOrEqual(0);
