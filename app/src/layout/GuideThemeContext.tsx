@@ -33,6 +33,23 @@ export function GuideThemeProvider({
   );
 }
 
+/** The screens under it draw with `colors` in place of the theme's palette (a screen in The set's colours). */
+export function GuideColorsOverride({
+  colors,
+  children,
+}: {
+  readonly colors: GuideColors;
+  readonly children: React.ReactNode;
+}) {
+  const outer = useContext(GuideThemeContext);
+  const context = useMemo(() => ({ ...outer, colors }), [outer, colors]);
+  return (
+    <GuideThemeContext.Provider value={context}>
+      {children}
+    </GuideThemeContext.Provider>
+  );
+}
+
 export const useGuideTheme = (): Value => useContext(GuideThemeContext);
 
 /** The palette of the viewer's theme. */
