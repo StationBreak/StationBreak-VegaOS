@@ -4,6 +4,7 @@ import React from "react";
 import { Dimensions, StyleSheet, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { markInitialsOf } from "../marks/markInitials";
+import type { RowView } from "./actionsRow";
 import { TrackPickerSheet } from "./TrackPickerSheet";
 import { TuneBanner, type TuneBannerData } from "./TuneBanner";
 
@@ -187,4 +188,37 @@ it("gives the progress line Fire's semantics, outside the live region", () => {
   act(() => r!.update(on("upNext", 0)));
   expect(bar()).toEqual([]);
   act(() => r!.unmount());
+});
+
+it("lights one button of the Select banner in amber, and none while a picker is open over it", () => {
+  const chip = {
+    key: "audio" as const,
+    name: "Audio",
+    value: "English",
+    failed: false,
+    focusable: true,
+    focused: true,
+  };
+  const row = {
+    buttons: [{ key: "info" as const, focused: false }],
+    chips: [chip],
+    transcoding: false,
+    picker: null,
+  };
+  const lit = (picker: RowView["picker"]) => {
+    let r: ReactTestRenderer | undefined;
+    act(() => {
+      r = create(
+        <TuneBanner banner={card} nowMs={0} row={{ ...row, picker }} />,
+      );
+    });
+    const marks = r!.root.findAll(
+      (n) =>
+        (n.type as unknown) === "View" && n.props.testID === "banner-focus",
+    ).length;
+    act(() => r!.unmount());
+    return marks;
+  };
+  expect(lit(null)).toBe(1);
+  expect(lit({ kind: "audio", rows: [], focus: 0, heading: false })).toBe(0);
 });
