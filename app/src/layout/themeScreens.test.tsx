@@ -87,8 +87,12 @@ const withRole = (tree: ReactTestRenderer, role: string, label: string) =>
     ).props.style,
   );
 
+// The ground's own gradient: Stan's bezel has one too.
 const groundStops = (tree: ReactTestRenderer) =>
-  tree.root.findAllByType(Stop).map((s) => s.props.stopColor);
+  tree.root
+    .findByProps({ id: "screenLift" })
+    .findAllByType(Stop)
+    .map((s) => s.props.stopColor);
 
 const librariesElement = (list: () => Promise<never>) => (
   <LibrariesScreen
