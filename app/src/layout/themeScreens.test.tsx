@@ -1,9 +1,5 @@
-import { COLLECTIONS_DEFAULT } from "../libraries/collectionsSetup";
 import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { Stop } from "@amazon-devices/react-native-svg";
-import type { Library } from "@stationbreak/core";
-import { LibrariesScreen } from "../libraries/LibrariesScreen";
 import { SettingsSheet } from "../live/SettingsSheet";
 import { SignOutQuestion } from "../live/SignOutQuestion";
 import { GUIDE_COLORS, type GuideTheme } from "./guideTheme";
@@ -25,12 +21,10 @@ jest.mock("./guideTheme", () => {
     "highlight",
     "error",
   ];
-  const palette = (prefix: string) => ({
-    ...Object.fromEntries(
+  const palette = (prefix: string) =>
+    Object.fromEntries(
       roles.map((role, i) => [role, `#${prefix}0${i + 1}0${i + 1}0${i + 1}`]),
-    ),
-    screenLift: { lift: `#${prefix}00001`, edge: `#${prefix}00002` },
-  });
+    );
   return {
     ...actual,
     GUIDE_COLORS: { dark: palette("A"), light: palette("B") },
@@ -43,10 +37,6 @@ const THEMES: [string | null, GuideTheme][] = [
 ];
 const textOf = (n: { props: { children?: unknown } }) =>
   [n.props.children].flat(Infinity).join("");
-const LIBS = [
-  { id: "a".repeat(32), name: "Films", kind: "Movies" },
-] as unknown as Library[];
-
 async function draw(
   element: React.ReactElement,
   stored: string | null,
@@ -67,83 +57,7 @@ const textStyle = (tree: ReactTestRenderer, content: string | RegExp) =>
           : content.test(textOf(n))),
     ).props.style,
   );
-// The drawn element (a host component), not the composite that holds the same props.
-const host = (
-  tree: ReactTestRenderer,
-  match: (props: Record<string, unknown>) => boolean,
-) =>
-  tree.root.findAll(
-    (n) =>
-      typeof n.type === "string" && match(n.props as Record<string, unknown>),
-  )[0];
-const withRole = (tree: ReactTestRenderer, role: string, label: string) =>
-  flatStyle(
-    host(
-      tree,
-      (p) =>
-        p.role === role &&
-        (p["aria-label"] === label || p.accessibilityLabel === label),
-    ).props.style,
-  );
-
-// The ground's own gradient: Stan's bezel has one too.
-const groundStops = (tree: ReactTestRenderer) =>
-  tree.root
-    .findByProps({ id: "screenLift" })
-    .findAllByType(Stop)
-    .map((s) => s.props.stopColor);
-
-const librariesElement = (list: () => Promise<never>) => (
-  <LibrariesScreen
-    list={list}
-    save={() => Promise.resolve(true)}
-    readCollections={() => Promise.resolve(COLLECTIONS_DEFAULT)}
-    onFinished={() => undefined}
-    onSessionLost={() => undefined}
-    onBack={() => undefined}
-    showStep={false}
-  />
-);
-const OK = () =>
-  Promise.resolve({ kind: "ok", value: LIBS }) as unknown as Promise<never>;
-
 describe("each screen takes each colour from its role in the palette", () => {
-  it("the libraries screen: page, title, secondary text, row and button on the card, the focus ring and the error line", async () => {
-    for (const [stored, theme] of THEMES) {
-      const c = GUIDE_COLORS[theme];
-      const tree = await draw(librariesElement(OK), stored);
-      expect(groundStops(tree)).toEqual([c.screenLift.lift, c.screenLift.edge]);
-      expect(textStyle(tree, "Choose your libraries").color).toBe(
-        c.textPrimary,
-      );
-      expect(textStyle(tree, /^StationBreak will only/).color).toBe(
-        c.textSecondary,
-      );
-      const row = host(tree, (p) => p.role === "checkbox");
-      expect(flatStyle(row.props.style)).toMatchObject({
-        backgroundColor: c.card,
-        borderColor: c.line,
-      });
-      act(() => row.props.onFocus());
-      // Fire's focused row keeps its fill and takes the accent ring.
-      expect(flatStyle(row.props.style)).toMatchObject({
-        borderColor: c.focusFill,
-        backgroundColor: c.card,
-      });
-      expect(withRole(tree, "button", "Continue").backgroundColor).toBe(c.card);
-      act(() => tree.unmount());
-      const failed = await draw(
-        librariesElement(() => Promise.reject(new Error("x"))),
-        stored,
-      );
-      // The error is a line with the problem icon (in the error colour) and its words in the text colour.
-      expect(textStyle(failed, /^Something unexpected/).color).toBe(
-        c.textPrimary,
-      );
-      act(() => failed.unmount());
-    }
-  });
-
   it("the sign-out question: the sheet, the title, the note and hints, the answers and the focus ring", async () => {
     for (const [stored, theme] of THEMES) {
       const c = GUIDE_COLORS[theme];

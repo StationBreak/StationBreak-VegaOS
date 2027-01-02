@@ -5,7 +5,7 @@ import { AccessibilityInfo, Animated } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { Svg } from "@amazon-devices/react-native-svg";
 import { Stan } from "./Stan";
-import { StanCorner, StanHost } from "./StanHost";
+import { StanHost } from "./StanHost";
 import { groupsOf } from "./Stan";
 import { actOf } from "./stanActs";
 import { layersOf } from "./stanArt";
@@ -65,12 +65,6 @@ describe("the Stan host", () => {
     expect(tree.root.findAll((n) => n.props.focusable === true)).toHaveLength(
       0,
     );
-  });
-
-  it("is left out in the corner with no cue", () => {
-    expect(mount(<StanCorner cue={null} />).toJSON()).toBeNull();
-    const cue: StanCue = { mood: "idle", line: "HI" };
-    expect(json(mount(<StanCorner cue={cue} />))).toContain("HI");
   });
 });
 

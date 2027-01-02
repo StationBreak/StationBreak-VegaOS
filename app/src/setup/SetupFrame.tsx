@@ -3,25 +3,15 @@
 import React, { useContext, useState } from "react";
 import {
   Pressable,
-  ScrollView,
   StyleSheet,
   TextInput,
   useWindowDimensions,
   View,
   type TextStyle,
 } from "react-native";
-import {
-  Circle,
-  Defs,
-  Path,
-  RadialGradient,
-  Rect,
-  Stop,
-  Svg,
-} from "@amazon-devices/react-native-svg";
+import { Path, Svg } from "@amazon-devices/react-native-svg";
 import { trace } from "../debugTrace";
 import { useGuideColors } from "../layout/GuideThemeContext";
-import { useSafeInsets } from "../layout/ScreenFitContext";
 import { withAlpha, type GuideColors } from "../layout/guideTheme";
 import { SET_COLORS, SET_FOCUS, SET_RADIUS } from "../layout/setTheme";
 import { setFontFor } from "../layout/setType";
@@ -29,16 +19,11 @@ import { Text } from "../layout/Text";
 import { dpFor } from "../layout/designScale";
 import { useScaledStyles } from "../layout/useScaledStyles";
 import { useSetupType } from "../layout/useSetupType";
-import { useDoze } from "../stan/useDoze";
-import { StanCorner, STAN_WIDTH } from "../stan/StanHost";
-import type { StanCue } from "../stan/stanCues";
 import { stepMarker } from "./setupText";
 
-// The parts the setup screens share (the Fire app's `SetupScaffold`, `SetupColumn`, `StepHeadline`, `TvTextField`, `ServerButton`).
-// The controls have two looks: The Set's under `SetLookContext` (on `SetupSlate`: welcome, server, sign-in, launch), else the older one.
-// `SetupScaffold` is the older frame, still under the libraries and a failed first sync: a content column of at most 640
-// wide inside the viewer's safe area, starting at a fixed fraction of the screen's height so the headline does not move when a
-// result appears below it, and Stan's column kept clear on the right. Left alone, he dozes.
+// The parts the setup screens share (the Fire app's `SetupColumn`, `StepHeadline`, `TvTextField`, `ServerButton`).
+// The controls have two looks: The Set's under `SetLookContext` (on `SetupSlate`: every setup screen), else the older one, which the
+// channel builder's screens still use.
 
 // A fixed on-screen label as a trace word ("Sign in" -> "sign-in"). Only the screen's own labels pass through it.
 const slug = (label: string) =>
@@ -48,11 +33,6 @@ const slug = (label: string) =>
     .replace(/^-+|-+$/g, "")
     .slice(0, 34);
 
-export const CONTENT_WIDTH = 640;
-/** Stan's host and a gap, so a focused full-width control still clears him (Fire `HOST_COLUMN`: 320 + 24). */
-export const STAN_COLUMN = STAN_WIDTH + 24;
-/** Below this height Stan is left out: a short window must never be crowded by him (Fire `MIN_HOST_HEIGHT`). */
-export const MIN_HOST_HEIGHT = 400;
 const GAP = 24;
 /** Fire's `HINT_ALPHA`. */
 const HINT_ALPHA = 0.9;
@@ -65,70 +45,6 @@ const useSetupStyles = () =>
 
 /** True under a dialog: the screen is still drawn, but the remote and a screen reader reach none of it. */
 export const CoveredContext = React.createContext(false);
-
-/** Fire's `screenLift` (`LIFT_RADIUS` 0.8): a circle from the middle, 0.8 of the longer side. */
-const ScreenLift = () => {
-  const { width, height } = useWindowDimensions();
-  const { lift, edge } = useGuideColors().screenLift;
-  return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none" aria-hidden>
-      <Svg width={width} height={height}>
-        <Defs>
-          <RadialGradient
-            id="screenLift"
-            gradientUnits="userSpaceOnUse"
-            cx={width / 2}
-            cy={height / 2}
-            r={Math.max(width, height) * 0.8}
-          >
-            <Stop offset={0} stopColor={lift} />
-            <Stop offset={1} stopColor={edge} />
-          </RadialGradient>
-        </Defs>
-        <Rect width={width} height={height} fill="url(#screenLift)" />
-      </Svg>
-    </View>
-  );
-};
-
-export interface SetupScaffoldProps {
-  /** Stan's step; null leaves his column empty. */
-  readonly cue: StanCue | null;
-  /** Where the content starts, as a fraction of the screen's height (Fire `TOP_OFFSET`: 0.1). */
-  readonly topOffset?: number;
-  readonly children: React.ReactNode;
-}
-
-export const SetupScaffold = ({
-  cue,
-  topOffset = 0.1,
-  children,
-}: SetupScaffoldProps) => {
-  const styles = useSetupStyles();
-  const insets = useSafeInsets();
-  const { width, height } = useWindowDimensions();
-  const dp = dpFor(width);
-  const stan = useDoze(cue);
-  const padding = {
-    paddingLeft: insets.left,
-    paddingTop: height * topOffset,
-    paddingBottom: insets.bottom,
-    paddingRight: insets.right + dp(STAN_COLUMN),
-  };
-  return (
-    <View style={styles.root}>
-      <ScreenLift />
-      <ScrollView
-        style={styles.fill}
-        contentContainerStyle={padding}
-        testID="setup-content"
-      >
-        <View style={styles.column}>{children}</View>
-      </ScrollView>
-      <StanCorner cue={height >= dp(MIN_HOST_HEIGHT) ? stan : null} />
-    </View>
-  );
-};
 
 /** The gaps the setup screens share: a panel's stack, a row of buttons, a tight stack, a list of rows and a row's two lines, in the window's scale. */
 export const useSetupLayout = () => {
@@ -370,36 +286,14 @@ const PROBLEM_BADGE =
 
 /** Fire's problem icon: colour is never the only signal of an error. */
 export const ProblemIcon = () => {
-  const colors = useGuideColors();
-  const set = useContext(SetLookContext);
   const { width } = useWindowDimensions();
   const size = dpFor(width)(32);
-  if (set) {
-    return (
-      <Svg width={size} height={size} viewBox="0 0 24 24" aria-label="Problem">
-        <Path
-          d={PROBLEM_BADGE}
-          fill={SET_COLORS.dark.coralPilot}
-          fillRule="evenodd"
-        />
-      </Svg>
-    );
-  }
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" aria-label="Problem">
-      <Circle
-        cx={12}
-        cy={12}
-        r={10}
-        fill="none"
-        stroke={colors.error}
-        strokeWidth={2}
-      />
       <Path
-        d="M12 7 V13 M12 16 V17"
-        stroke={colors.error}
-        strokeWidth={2}
-        strokeLinecap="round"
+        d={PROBLEM_BADGE}
+        fill={SET_COLORS.dark.coralPilot}
+        fillRule="evenodd"
       />
     </Svg>
   );
@@ -440,7 +334,6 @@ export const NotEncryptedNotice = ({ text }: { readonly text: string }) => {
 
 /** What differs between the two looks. */
 interface Paint {
-  readonly page: string;
   readonly text: string;
   readonly muted: string;
   readonly error: string;
@@ -465,14 +358,6 @@ const sheet = (p: Paint, dp: (n: number) => number) => {
     paddingHorizontal: dp(17 - p.ring),
   };
   return StyleSheet.create({
-    root: { flex: 1, backgroundColor: p.page },
-    fill: { flex: 1 },
-    column: {
-      width: "100%",
-      maxWidth: dp(CONTENT_WIDTH),
-      alignSelf: "center",
-      gap: dp(GAP),
-    },
     headline: { gap: dp(4) },
     panel: { gap: dp(GAP) },
     list: { gap: dp(12) },
@@ -549,7 +434,6 @@ const sheet = (p: Paint, dp: (n: number) => number) => {
 const guideStylesFor = (c: GuideColors, dp: (n: number) => number) =>
   sheet(
     {
-      page: c.page,
       text: c.textPrimary,
       muted: c.textSecondary,
       error: c.error,
@@ -571,7 +455,6 @@ const setStylesFor = (_: GuideColors, dp: (n: number) => number) => {
   const set = SET_COLORS.dark;
   return sheet(
     {
-      page: set.chassis,
       text: set.textPrimary,
       muted: set.textSecondary,
       error: set.coralPilot,

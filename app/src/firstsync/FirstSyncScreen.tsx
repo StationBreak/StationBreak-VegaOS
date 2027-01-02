@@ -10,8 +10,7 @@ import type { GuideColors } from "../layout/guideTheme";
 import { SET_COLORS } from "../layout/setTheme";
 import { Text } from "../layout/Text";
 import { useScaledStyles } from "../layout/useScaledStyles";
-import { useSetupType } from "../layout/useSetupType";
-import { ProblemLine, SetupButton, SetupScaffold } from "../setup/SetupFrame";
+import { ProblemLine, SetupButton } from "../setup/SetupFrame";
 import { SetupSlate, useSlateText } from "../setup/SetupSlate";
 import { firstSyncCue } from "../stan/stanCues";
 import { STILL_SECONDS } from "../stan/stanMotion";
@@ -26,7 +25,7 @@ import {
   type FirstSyncPhase,
 } from "./firstSyncPhase";
 
-// The first-sync screen (the Fire app's `FirstSyncScreen`), with Stan on the left of the set's slate (a failure is a setup-frame form):
+// The first-sync screen (the Fire app's `FirstSyncScreen`), with Stan on the left of the set's slate (a failure is a form, Stan in the corner):
 // "Getting your library ready" with a count and a bar while the library is read,
 // "Building your channels…" while the lineup is built, then "Your library is ready" with Stan cheering, then live TV. Stan works the aerial
 // the whole time. While it works nothing takes focus or keys, and Back stays. During the cheer any key skips it (Back too: on to live TV, never out of the
@@ -64,7 +63,6 @@ export const FirstSyncScreen = ({
   failure,
 }: FirstSyncScreenProps) => {
   const styles = useScaledStyles(stylesFor);
-  const type = useSetupType();
   const text = useSlateText();
   const reported = phaseOf(progress);
   // Nothing has come for a while: the line says it is waiting. Any progress takes it back.
@@ -136,8 +134,8 @@ export const FirstSyncScreen = ({
   const cue = firstSyncCue(failed ? "Failed" : phase.kind);
   if (failed) {
     return (
-      <SetupScaffold cue={cue}>
-        <Text style={[styles.headline, type.headline]} role="heading">
+      <SetupSlate stage="corner" cue={cue}>
+        <Text style={text.headline} role="heading">
           Your library isn’t ready yet
         </Text>
         <ProblemLine
@@ -158,7 +156,7 @@ export const FirstSyncScreen = ({
             onPress={failed.onBack}
           />
         )}
-      </SetupScaffold>
+      </SetupSlate>
     );
   }
   return (
@@ -248,7 +246,6 @@ const BAR_HEIGHT = 8;
 
 const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
-    headline: { color: c.textPrimary },
     track: {
       width: "100%",
       height: dp(BAR_HEIGHT),

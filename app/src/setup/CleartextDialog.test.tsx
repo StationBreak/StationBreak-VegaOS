@@ -4,7 +4,7 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
 import { dpFor } from "../layout/designScale";
-import { GUIDE_COLORS } from "../layout/guideTheme";
+import { SET_COLORS } from "../layout/setTheme";
 import { CleartextDialog } from "./CleartextDialog";
 import { mount } from "./testing";
 
@@ -33,7 +33,7 @@ describe("CleartextDialog", () => {
     });
   });
 
-  it("draws Fire's card: 16 dp corners, a 2 dp panel border on the ink surface, 32 dp padding, 20 dp gaps", () => {
+  it("draws Fire's card in the set's night look: panel in a seam edge, the title on a jade bar, 32 dp padding, 20 dp gaps", () => {
     const tree = mount(
       <CleartextDialog
         byFallback={false}
@@ -44,18 +44,27 @@ describe("CleartextDialog", () => {
     const dp = dpFor(
       require("react-native").Dimensions.get("window").width as number,
     );
-    const [, card, buttons] = tree.root
+    const set = SET_COLORS.dark;
+    const [, card, title, buttons] = tree.root
       .findAllByType(View)
       .map((n) => StyleSheet.flatten(n.props.style));
     expect(card).toMatchObject({
       maxWidth: dp(720),
       padding: dp(32),
       gap: dp(20),
-      backgroundColor: GUIDE_COLORS.dark.page,
-      borderRadius: dp(16),
-      borderWidth: dp(2),
-      borderColor: GUIDE_COLORS.dark.card,
+      backgroundColor: set.panel,
+      borderRadius: dp(11),
+      borderWidth: dp(1.5),
+      borderColor: set.seam,
     });
+    expect(title).toMatchObject({ backgroundColor: set.jade });
     expect(buttons).toMatchObject({ gap: dp(20) });
+    const [cancel] = tree.root.findAll(
+      (n) => n.props.role === "button" && typeof n.props.onFocus === "function",
+    );
+    expect(StyleSheet.flatten(cancel.props.style)).toMatchObject({
+      backgroundColor: set.fieldFill,
+      borderColor: set.fieldBorder,
+    });
   });
 });

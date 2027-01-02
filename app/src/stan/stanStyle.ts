@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { GUIDE_COLORS, type GuideTheme } from "../layout/guideTheme";
+import type { GuideTheme } from "../layout/guideTheme";
 import type { StanToken } from "./stanArt";
 
 // Stan's colours and lettering, in one place. Colours are Fire's `StanPalette` (core/ui/stan): on the Dark ground Stan is cream with an
@@ -58,6 +58,7 @@ export const STAN_SHADOW = { color: "#000000", alpha: 0.4 } as const;
  * Stan's stage ground, always Dark: the screen lift in the middle falling off to the edge, and the cream (as RGB) of the halftone dots on it.
  */
 export const STAN_GROUND = {
-  ...GUIDE_COLORS.dark.screenLift,
+  lift: "#2E2A25",
+  edge: "#151412",
   dots: [0xf3, 0xee, 0xe3],
 } as const;
