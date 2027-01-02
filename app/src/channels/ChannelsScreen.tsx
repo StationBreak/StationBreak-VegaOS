@@ -16,6 +16,7 @@ import {
   ScrollView,
   StyleSheet,
   useWindowDimensions,
+  type ViewProps,
   type ViewStyle,
   View,
 } from "react-native";
@@ -121,7 +122,8 @@ export interface ChannelsScreenProps {
 
 const DESIGN_WIDTH = 1920;
 /** The ring of the focus: 3 dp on the Fire, 6 px at the design width (Fire `FocusStyle.OutlineWidth`). */
-const RING = 6;
+const RING = 4;
+const RESTING_BORDER = 1.5;
 /** The stripe of a row's band: 3 dp wide, 4 dp in from the row's edge (Fire `STRIPE_WIDTH`, `STRIPE_INSET`). */
 const STRIPE_WIDTH = 6;
 const STRIPE_INSET = 8;
@@ -241,9 +243,9 @@ function typeOf(slot: keyof typeof TYPE, s: (px: number) => number) {
 // --- drawing the list -------------------------------------------------------------------------------------------------
 
 /**
- * Fire's `panelFocus` round a line: a 3 dp ring, always laid out (transparent when not focused) so a move never shifts
- * anything, and no fill. The padding is Fire's (12 dp across, `vertical` dp down) less the ring, which Compose draws
- * over the padding and React Native lays out beside it.
+ * Fire's `setRowFocus` round a line: at rest a faint fill in a seam border; under the focus the amber fill and a 2 dp
+ * amber outline. The border and padding add up to the same either way, so a move never shifts anything: Fire's padding
+ * is 12 dp across and `vertical` dp down.
  */
 function focusStyle(
   palette: ChannelsPalette,
@@ -251,13 +253,51 @@ function focusStyle(
   focused: boolean,
   vertical: number,
 ) {
+  const border = s(focused ? RING : RESTING_BORDER);
   return {
-    borderRadius: s(8),
-    borderWidth: s(RING),
-    borderColor: focused ? palette.ring : palette.noRing,
-    paddingHorizontal: s(24 - RING),
-    paddingVertical: s(vertical * 2 - RING),
+    borderRadius: s(14),
+    borderWidth: border,
+    borderColor: focused ? palette.ring : palette.line,
+    backgroundColor: focused ? palette.fill : palette.rest,
+    paddingHorizontal: s(24) - border,
+    paddingVertical: Math.max(0, s(vertical * 2) - border),
   };
+}
+
+/** A box in `focusStyle`, with Fire's lamp bar (3 by 23 dp) at the left inside the outline while it has the focus. */
+function RowBox(props: {
+  readonly focused: boolean;
+  readonly s: (px: number) => number;
+  readonly vertical: number;
+  readonly style?: ViewStyle;
+  readonly onLayout?: ViewProps["onLayout"];
+  readonly children: React.ReactNode;
+}): React.JSX.Element {
+  const palette = useChannelsPalette();
+  const { focused, s, vertical } = props;
+  return (
+    <View
+      style={[props.style, focusStyle(palette, s, focused, vertical)]}
+      onLayout={props.onLayout}
+    >
+      {focused && (
+        <View
+          testID="lamp"
+          style={{
+            position: "absolute",
+            left: 0,
+            top: "50%",
+            marginTop: -s(23),
+            width: s(6),
+            height: s(46),
+            borderRadius: s(3),
+            backgroundColor: palette.ring,
+          }}
+        />
+      )}
+      {props.children}
+    </View>
+  );
 }
 
 /** A group's flag (Fire `HeadingLine`): a 1 dp rule, then the name in capitals and how many channels it holds, in the teletype. */
@@ -341,15 +381,15 @@ const ChannelLine = React.memo(function ChannelLine(props: {
   const dim = status !== "" ? { opacity: DIMMED_ALPHA } : null;
   const stripe = stripeBandOf(row.number);
   return (
-    <View style={[styles.line, focusStyle(palette, s, focused, 4)]}>
+    <RowBox focused={focused} s={s} vertical={4} style={styles.line}>
       {stripe !== null && (
-        // Inside the ring, which is drawn round the card: the inset is measured from the card's outer edge.
+        // Inside the border: the inset is measured from the card's outer edge.
         <View
           style={{
             position: "absolute",
-            left: s(STRIPE_INSET - RING),
-            top: s(STRIPE_INSET - RING),
-            bottom: s(STRIPE_INSET - RING),
+            left: s(STRIPE_INSET) - s(focused ? RING : RESTING_BORDER),
+            top: s(STRIPE_INSET) - s(focused ? RING : RESTING_BORDER),
+            bottom: s(STRIPE_INSET) - s(focused ? RING : RESTING_BORDER),
             width: s(STRIPE_WIDTH),
             backgroundColor: palette.band[stripe],
           }}
@@ -396,7 +436,7 @@ const ChannelLine = React.memo(function ChannelLine(props: {
             ),
         )}
       </View>
-    </View>
+    </RowBox>
   );
 });
 
@@ -415,7 +455,7 @@ const HouseholdLine = React.memo(function HouseholdLine(props: {
   const { on, changesAtMs, focused, s } = props;
   const label = { ...typeOf("bodyLarge", s), color: palette.text };
   return (
-    <View style={[styles.column, focusStyle(palette, s, focused, 8)]}>
+    <RowBox focused={focused} s={s} vertical={8} style={styles.column}>
       <View style={{ flexDirection: "row", alignItems: "center" }}>
         {/* The label takes the room the state leaves, so the two never run together. */}
         <Text style={[label, { flex: 1 }]}>Use my collections</Text>
@@ -425,7 +465,7 @@ const HouseholdLine = React.memo(function HouseholdLine(props: {
       <Text style={{ ...typeOf("bodyMedium", s), color: palette.dim }}>
         {householdHint(changesAtMs)}
       </Text>
-    </View>
+    </RowBox>
   );
 });
 
@@ -438,11 +478,11 @@ const ActionLine = React.memo(function ActionLine(props: {
   const palette = useChannelsPalette();
   const { focused, s } = props;
   return (
-    <View style={focusStyle(palette, s, focused, 8)}>
+    <RowBox focused={focused} s={s} vertical={8}>
       <Text style={{ ...typeOf("bodyLarge", s), color: palette.text }}>
         {props.text}
       </Text>
-    </View>
+    </RowBox>
   );
 });
 
@@ -540,17 +580,16 @@ function PanelView(props: {
         {showingPicker && picker !== null ? (
           <View style={{ flexDirection: "row", columnGap: s(16) }}>
             {picker.digits.map((digit, at) => (
-              // A ring, not only a colour change, marks the focus; always drawn so the digits never shift.
-              <View
+              <RowBox
                 key={at}
+                focused={at === picker.at}
+                s={s}
+                vertical={0}
                 style={{
                   width: s(96),
                   height: s(128),
                   alignItems: "center",
                   justifyContent: "center",
-                  borderRadius: s(8),
-                  borderWidth: s(RING),
-                  borderColor: at === picker.at ? palette.ring : palette.noRing,
                 }}
               >
                 <Text
@@ -561,7 +600,7 @@ function PanelView(props: {
                 >
                   {String(digit)}
                 </Text>
-              </View>
+              </RowBox>
             ))}
           </View>
         ) : (
@@ -576,20 +615,22 @@ function PanelView(props: {
             }}
           >
             {panelLabels(screen).map((label, at) => (
-              <Text
+              <RowBox
                 key={`${at}:${label}`}
+                focused={at === screen.choice}
+                s={s}
+                vertical={8}
                 onLayout={(e) => {
                   boxes.current[at] = e.nativeEvent.layout;
                   keepVisible();
                 }}
-                style={{
-                  ...typeOf("bodyLarge", s),
-                  ...focusStyle(palette, s, at === screen.choice, 8),
-                  color: palette.text,
-                }}
               >
-                {label}
-              </Text>
+                <Text
+                  style={{ ...typeOf("bodyLarge", s), color: palette.text }}
+                >
+                  {label}
+                </Text>
+              </RowBox>
             ))}
           </ScrollView>
         )}

@@ -5,7 +5,7 @@ import type { LineupResult } from "../data/lineupSource";
 import { openChannels } from "./channelsModel";
 import { ChannelsRoute } from "./ChannelsRoute";
 import { STORE_CALL_LIMIT_MS, type ChoicesKeeper } from "./choicesWriter";
-import { GUIDE_COLORS, type GuideTheme } from "../layout/guideTheme";
+import { GUIDE_COLORS, withAlpha, type GuideTheme } from "../layout/guideTheme";
 import { SET_COLORS } from "../layout/setTheme";
 import { flatStyle, TEST_WINDOW, withTheme } from "../layout/testing";
 import { runEngine } from "../runEngine";
@@ -163,6 +163,8 @@ const allowed = (theme: GuideTheme) =>
     ...Object.values(SET_COLORS[theme]),
     ...Object.values(GUIDE_COLORS[theme].band),
     GUIDE_COLORS[theme].markTint ?? "transparent",
+    // A row's resting fill.
+    withAlpha(SET_COLORS[theme].textPrimary, 0.025),
     "transparent",
   ]);
 const drawnColours = (tree: ReactTestRenderer) =>
@@ -202,10 +204,20 @@ describe("the Channels screen takes each colour from its role in the palette", (
       );
       // A group heading is secondary text.
       expect(texts.some((t) => t.style.color === c.textSecondary)).toBe(true);
-      // A row has no fill (Fire `panelFocus`); the focused one keeps its text and gains a ring in the focus colour.
+      // Fire `setRowFocus`: a row rests in a faint box with a seam border; the focused one keeps its text and has the
+      // amber outline and fill, and the one lamp bar.
       expect(views.some((s) => s.backgroundColor === c.card)).toBe(false);
-      expect(views.some((s) => s.borderColor === c.focusFill)).toBe(true);
-      expect(views.some((s) => s.backgroundColor === c.focusFill)).toBe(false);
+      expect(views.filter((s) => s.borderColor === c.focusFill)).toMatchObject([
+        { backgroundColor: SET_COLORS[theme].focusFill },
+      ]);
+      expect(views.some((s) => s.borderColor === SET_COLORS[theme].seam)).toBe(
+        true,
+      );
+      expect(
+        tree.root.findAll(
+          (n) => (n.type as unknown) === "View" && n.props.testID === "lamp",
+        ),
+      ).toHaveLength(1);
       expect(texts.some((t) => t.style.color === c.focusText)).toBe(false);
       // The first rows are in the Tots band: their stripe is the band's accent.
       expect(views.some((s) => s.backgroundColor === c.band.tots)).toBe(true);
@@ -339,14 +351,25 @@ describe("the Channels screen takes each colour from its role in the palette", (
       const c = roles(theme);
       const tree = await open(KEEPER, stored);
       act(() => mockKey?.({ eventType: "select", eventKeyAction: 0 }));
-      const choices = tree.root
+      // The panel is the View with the row gap; its choices are the boxes inside it (the lamp is an empty one).
+      const panel = tree.root.find(
+        (n) =>
+          (n.type as unknown) === "View" &&
+          flatStyle(n.props.style).rowGap !== undefined &&
+          flatStyle(n.props.style).padding !== undefined,
+      );
+      const choices: Record<string, unknown>[] = panel
         .findAll(
           (n) =>
-            (n.type as unknown) === "Text" &&
-            flatStyle(n.props.style).borderWidth !== undefined &&
-            flatStyle(n.props.style).paddingVertical !== undefined,
+            (n.type as unknown) === "View" &&
+            flatStyle(n.props.style).borderWidth !== undefined,
         )
-        .map((n) => flatStyle(n.props.style));
+        .map((n) => ({
+          ...flatStyle(n.props.style),
+          color: flatStyle(
+            n.find((t) => (t.type as unknown) === "Text").props.style,
+          ).color,
+        }));
       expect(choices.length).toBeGreaterThan(1);
       const focused = choices.filter((st) => st.borderColor === c.focusFill);
       expect(focused).toHaveLength(1);
@@ -354,7 +377,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
       for (const st of choices.filter((x) => x !== focused[0])) {
         expect(st).toMatchObject({
           color: c.textPrimary,
-          borderColor: "transparent",
+          borderColor: SET_COLORS[theme].seam,
         });
       }
       act(() => tree.unmount());
@@ -389,7 +412,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
       for (const st of digits.filter((x) => x !== focused[0])) {
         expect(st).toMatchObject({
           color: c.textPrimary,
-          borderColor: "transparent",
+          borderColor: SET_COLORS[theme].seam,
         });
       }
       act(() => tree.unmount());
@@ -407,7 +430,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
             match([n.props.children].flat(Infinity).join("")),
         )[0]?.props.style,
       );
-    // The View round a line: the first one above it that lays out a ring.
+    // The View round a line: the first one above it that lays out a border.
     const ringOf = (words: string) => {
       let node = tree.root.findAll(
         (n) => (n.type as unknown) === "Text" && n.props.children === words,
@@ -426,14 +449,14 @@ describe("the Channels screen takes each colour from its role in the palette", (
       fontSize: s(28),
       lineHeight: s(40),
     });
-    // 12 dp across and 8 dp down, less the 3 dp ring.
+    // 12 dp across and 8 dp down, less the border: 2 dp under the focus, 0.75 dp at rest.
     for (const words of ["Reset channels", "Use my collections"]) {
-      expect(ringOf(words)).toMatchObject({
-        borderWidth: s(6),
-        paddingHorizontal: s(18),
-        paddingVertical: s(10),
-      });
-      expect(ringOf(words).minHeight).toBeUndefined();
+      const box = ringOf(words);
+      const border = box.borderWidth as number;
+      expect([s(4), s(1.5)]).toContain(border);
+      expect(box.paddingHorizontal).toBe(s(24) - border);
+      expect(box.paddingVertical).toBe(s(16) - border);
+      expect(box.minHeight).toBeUndefined();
     }
     // Group and band flags: 10 sp on 16.
     for (const flag of [/^ON THE AIR/, /^TOTS /]) {
@@ -449,10 +472,10 @@ describe("the Channels screen takes each colour from its role in the palette", (
       .find((st) => st.rowGap !== undefined);
     expect(panel).toMatchObject({ padding: s(32), rowGap: s(16) });
     expect(panel?.borderWidth).toBeUndefined();
-    expect(textStyle((w) => w === "Switch off")).toMatchObject({
-      ...bodyLarge,
-      paddingHorizontal: s(18),
-      paddingVertical: s(10),
+    expect(textStyle((w) => w === "Switch off")).toMatchObject(bodyLarge);
+    expect(ringOf("Switch off")).toMatchObject({
+      paddingHorizontal: s(24) - s(4),
+      paddingVertical: s(16) - s(4),
     });
     act(() => tree.unmount());
   });
@@ -515,7 +538,10 @@ describe("the Channels screen takes each colour from its role in the palette", (
     act(() => {
       list.props.onLayout(layout(0, 100));
       list
-        .findAll((n) => (n.type as unknown) === "Text")
+        .findAll(
+          (n) =>
+            (n.type as unknown) === "View" && n.props.onLayout !== undefined,
+        )
         .forEach((n, at) => n.props.onLayout(layout(at * 96, 80)));
     });
     expect(scrollTo).not.toHaveBeenCalled();
