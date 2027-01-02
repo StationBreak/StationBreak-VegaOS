@@ -10,7 +10,8 @@ describe("the Channels screen's palette", () => {
     expect(paletteFor(GUIDE_COLORS.dark)).toEqual({
       scrim: "#091411",
       ring: "#FFB838",
-      noRing: "transparent",
+      rest: "rgba(244, 239, 228, 0.025)",
+      fill: SET_COLORS.dark.focusFill,
       text: "#F4EFE4",
       dim: "#C8D5CF",
       line: "#21463C",
@@ -27,7 +28,8 @@ describe("the Channels screen's palette", () => {
     expect(paletteFor(GUIDE_COLORS.light)).toEqual({
       scrim: "#D6E5DE",
       ring: "#B86A00",
-      noRing: "transparent",
+      rest: "rgba(14, 31, 27, 0.025)",
+      fill: SET_COLORS.light.focusFill,
       text: "#0E1F1B",
       dim: "#234038",
       line: "#B2CEC3",

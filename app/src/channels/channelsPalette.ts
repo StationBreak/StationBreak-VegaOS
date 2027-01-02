@@ -1,16 +1,22 @@
 import { useGuideColors } from "../layout/GuideThemeContext";
-import { GUIDE_COLORS, type GuideColors } from "../layout/guideTheme";
+import {
+  GUIDE_COLORS,
+  withAlpha,
+  type GuideColors,
+} from "../layout/guideTheme";
 import { SET_COLORS } from "../layout/setTheme";
 
 // The colours the Channels screen draws with, from The set (Fire's `ChannelsPalette`, over `SetColors`), by the viewer's Appearance. The screen
-// and its question panel are on the chassis, a row has no fill, and the focus is an amber ring round it, the text unchanged. The number bands'
+// and its question panel are on the chassis, a row rests in a faint box, and the focus is an amber ring over a faint amber fill, the text unchanged. The number bands'
 // accents are still the viewer palette's, as on Fire: they are shapes, never text.
 
 export interface ChannelsPalette {
   readonly scrim: string;
   /** The ring round the focus: a shape, not only a colour. */
   readonly ring: string;
-  readonly noRing: string;
+  /** A row's fill at rest, and under the focus (Fire `setRowFocus`). */
+  readonly rest: string;
+  readonly fill: string;
   readonly text: string;
   readonly dim: string;
   /** The accents of the number bands (the stripe on a row). */
@@ -24,7 +30,8 @@ function build(c: GuideColors): ChannelsPalette {
   return {
     scrim: set.chassis,
     ring: set.focusAmber,
-    noRing: "transparent",
+    rest: withAlpha(set.textPrimary, 0.025),
+    fill: set.focusFill,
     text: set.textPrimary,
     dim: set.textSecondary,
     band: c.band,
