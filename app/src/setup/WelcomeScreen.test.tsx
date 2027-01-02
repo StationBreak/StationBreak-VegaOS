@@ -2,7 +2,9 @@
 
 import React from "react";
 import { act } from "react-test-renderer";
+import { StanStand } from "../stan/StanHost";
 import { OpeningCovers } from "../stan/openingGate";
+import { SetupSlate } from "./SetupSlate";
 import { buttons, drawn, mount, preferred, press } from "./testing";
 import { WelcomeScreen } from "./WelcomeScreen";
 
@@ -16,6 +18,13 @@ describe("the welcome step", () => {
       "You’ll need your Jellyfin server’s address and an account on it. Not sure? Ask whoever runs your server.",
     );
     expect(shown).not.toContain("Step ");
+    act(() => tree.unmount());
+  });
+
+  it("stands on The Set's slate, with Stan in its corner", () => {
+    const tree = mount(<WelcomeScreen onGetStarted={() => undefined} />);
+    expect(tree.root.findByType(SetupSlate).props.stage).toBe("corner");
+    expect(tree.root.findAllByType(StanStand)).toHaveLength(1);
     act(() => tree.unmount());
   });
 

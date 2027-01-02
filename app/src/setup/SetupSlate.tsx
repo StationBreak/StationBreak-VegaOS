@@ -48,6 +48,7 @@ const TOP_OFFSET = 0.1;
 const COLUMN_GAP = 20;
 const LOWER_LIP = 24;
 
+// The slate is night only (Fire): with a setter that does nothing, nothing under it can leave the pinned dark theme.
 const keepTheme = () => {};
 
 /** The headline (Jost), body and muted lines of a slate stage, at the setup sizes. */
