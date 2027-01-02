@@ -9,17 +9,22 @@ import {
 import { scaleFor } from "../layout/designScale";
 import { EdgeFade } from "../layout/EdgeFade";
 import { sheetEdgeLine } from "../layout/fitLayout";
-import { useGuideColors } from "../layout/GuideThemeContext";
+import {
+  GuideColorsOverride,
+  useGuideTheme,
+} from "../layout/GuideThemeContext";
 import { SHEET_SCRIM, type GuideColors } from "../layout/guideTheme";
 import { KeyHintRow } from "../layout/KeyHintRow";
 import { backHint } from "../layout/keyHints";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import type { Insets } from "../layout/screenFit";
 import { Text } from "../layout/Text";
-import { guideFigures, guideProse, guideText } from "../layout/typography";
+import { setFontFor, SET_TABULAR } from "../layout/setType";
+import { guideProse } from "../layout/typography";
 import { FADE_STRIP } from "../live/settingsSheet";
 import { addBackListener } from "../stan/openingGate";
 import type { MovedChannel } from "./movedNote";
+import { SET_LOOK } from "./setLook";
 
 // The note of channels moved to their band's floor, a sheet on the right over the dimmed guide (Fire `GuideMovedNote`,
 // whose words these are). Its one stop is OK: OK and Back close it, Up and Down scroll past the first four rows,
@@ -47,7 +52,7 @@ export interface MovedNoteProps {
 export function MovedNote({ moved, onDone, keys }: MovedNoteProps) {
   const { width } = useWindowDimensions();
   const insets = useSafeInsets();
-  const colors = useGuideColors();
+  const colors = SET_LOOK[useGuideTheme().theme];
   const styles = stylesFor(width, insets, colors);
   const title = moved.length === 1 ? TITLE_ONE : TITLE_MANY;
   const spoken = moved.map(
@@ -147,7 +152,9 @@ export function MovedNote({ moved, onDone, keys }: MovedNoteProps) {
           OK
         </Text>
         <View style={styles.hints}>
-          <KeyHintRow pairs={HINTS} />
+          <GuideColorsOverride colors={colors}>
+            <KeyHintRow pairs={HINTS} />
+          </GuideColorsOverride>
         </View>
       </View>
     </View>
@@ -180,11 +187,12 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       color: colors.textPrimary,
       fontSize: s(48),
       lineHeight: s(56),
-      ...guideText("600"),
+      fontFamily: setFontFor("Jost", "600"),
     },
     reason: {
       color: colors.textSecondary,
       ...guideProse(s(32)),
+      fontFamily: setFontFor("PlusJakartaSans", "400"),
       marginTop: s(24),
     },
     list: {
@@ -205,14 +213,15 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       flex: 1,
       color: colors.textPrimary,
       ...guideProse(s(32)),
-      ...guideText("500"),
+      fontFamily: setFontFor("PlusJakartaSans", "500"),
     },
     numbers: {
       minWidth: s(192),
       textAlign: "right",
       color: colors.textPrimary,
       fontSize: s(32),
-      ...guideFigures("500"),
+      fontFamily: setFontFor("Jost", "500"),
+      ...SET_TABULAR,
     },
     ok: {
       alignSelf: "flex-start",
@@ -221,7 +230,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       color: colors.textPrimary,
       fontSize: s(32),
       lineHeight: s(40),
-      ...guideText("600"),
+      fontFamily: setFontFor("PlusJakartaSans", "600"),
       paddingVertical: s(14),
       paddingHorizontal: s(20),
       marginTop: s(24),
