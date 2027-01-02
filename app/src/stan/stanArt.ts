@@ -68,10 +68,15 @@ export type StanPart =
       readonly id: string;
       readonly d: string;
       readonly parts: readonly StanPart[];
-    };
+    }
+  /** The jade bezel round his screen (`set/StanBezel.tsx`): `Stan` picks its size. */
+  | { readonly kind: "bezel" };
 
 /** The art's view box: x, y, width, height. */
 export const STAN_VIEW_BOX = { x: -290, y: -320, width: 600, height: 520 };
+
+/** His height in his own units, ear tips to feet: what the bezel's size rule measures (Fire `StanBezel.FIGURE_HEIGHT`). */
+export const STAN_FIGURE_HEIGHT = 360;
 
 const stroke = (d: string, color: StanToken, width = 10): StanPart => ({
   kind: "stroke",
@@ -394,10 +399,11 @@ function legs(look: Look): StanPart[] {
   ];
 }
 
-/** The head's knob, the cabinet, the screen, the knobs and the speaker lines. */
+/** The head's knob, the cabinet, the bezel, the screen, the knobs and the speaker lines. */
 const CABINET: readonly StanPart[] = [
   disc(0, -88, 22, "cream"),
   box(-120, -90, 240, 180, 36, "cream"),
+  { kind: "bezel" },
   box(-100, -70, 144, 136, 30, "ink"),
   disc(82, -42, 13, "accent"),
   disc(82, -4, 13, "ink"),

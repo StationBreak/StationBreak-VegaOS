@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React, { useMemo, useRef } from "react";
-import { Animated, StyleSheet, View, type ViewStyle } from "react-native";
+import {
+  Animated,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
+} from "react-native";
 import {
   Circle,
   ClipPath,
@@ -13,9 +19,11 @@ import {
   Svg,
   Text,
 } from "@amazon-devices/react-native-svg";
+import { dpUnit } from "../layout/designScale";
 import { useGuideTheme } from "../layout/GuideThemeContext";
 import type { GuideTheme } from "../layout/guideTheme";
 import { tileUris } from "../live/staticNoiseTiles";
+import { StanBezel, stanBezelFor, type StanBezelSize } from "../set/StanBezel";
 import {
   actOf,
   periodsOf,
@@ -29,6 +37,7 @@ import {
 import {
   layersOf,
   ORIGINS,
+  STAN_FIGURE_HEIGHT,
   STAN_VIEW_BOX,
   type Layer,
   type StanPart,
@@ -45,6 +54,8 @@ export interface StanProps {
   readonly pose: StanPose;
   /** Drawn this wide; the height keeps the art's proportions. */
   readonly width: number;
+  /** How much of `width` is one of Fire's dp, which picks the bezel's size; the window's, unless the caller draws him in dp. */
+  readonly dp?: number;
   /** Reduce motion: nothing runs, and each part holds Fire's t = 3 s frame. */
   readonly still?: boolean;
   /** A new line is up: his mouth flips between a smile and an O (not while he is busy or asleep). */
@@ -65,7 +76,12 @@ const stroked = { strokeLinecap: "round", strokeLinejoin: "round" } as const;
 
 type Paint = Readonly<Record<StanToken, string>>;
 
-function part(p: StanPart, key: number, paint: Paint): React.ReactElement {
+function part(
+  p: StanPart,
+  key: number,
+  paint: Paint,
+  bezel: StanBezelSize,
+): React.ReactElement {
   switch (p.kind) {
     case "stroke":
       return (
@@ -134,7 +150,7 @@ function part(p: StanPart, key: number, paint: Paint): React.ReactElement {
     case "turn":
       return (
         <G key={key} rotation={p.deg} originX={p.px} originY={p.py}>
-          {p.parts.map((q, i) => part(q, i, paint))}
+          {p.parts.map((q, i) => part(q, i, paint, bezel))}
         </G>
       );
     case "clip":
@@ -146,10 +162,12 @@ function part(p: StanPart, key: number, paint: Paint): React.ReactElement {
             </ClipPath>
           </Defs>
           <G clipPath={`url(#${p.id})`}>
-            {p.parts.map((q, i) => part(q, i, paint))}
+            {p.parts.map((q, i) => part(q, i, paint, bezel))}
           </G>
         </React.Fragment>
       );
+    case "bezel":
+      return <StanBezel key={key} size={bezel} />;
   }
 }
 
@@ -329,6 +347,7 @@ function Snow({
 export const Stan = ({
   pose,
   width,
+  dp,
   still = false,
   talking = false,
   ground,
@@ -339,6 +358,10 @@ export const Stan = ({
   const { x, y, width: vw, height: vh } = STAN_VIEW_BOX;
   const height = (width * vh) / vw;
   const u = width / vw;
+  const window = useWindowDimensions();
+  const bezel = stanBezelFor(
+    (STAN_FIGURE_HEIGHT * u) / (dp ?? dpUnit(window.width)),
+  );
   const act = useMemo(() => actOf(pose, talking), [pose, talking]);
   const groups = useMemo(
     () => groupsOf(layersOf(act.look), act.moves, act.snow !== undefined),
@@ -364,7 +387,7 @@ export const Stan = ({
     all.map((g) => {
       const svg = (
         <Svg width={width} height={height} viewBox={`${x} ${y} ${vw} ${vh}`}>
-          {g.parts.map((p, i) => part(p, i, paint))}
+          {g.parts.map((p, i) => part(p, i, paint, bezel))}
         </Svg>
       );
       return g.move === undefined ? (

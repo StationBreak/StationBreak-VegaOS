@@ -229,7 +229,14 @@ function MoodFigure({
         transformOrigin: [origin[0], origin[1], 0],
       }}
     >
-      <Stan pose={mood} width={STAN_WIDTH} still={still} talking={talking} />
+      <Stan
+        pose={mood}
+        width={STAN_WIDTH}
+        // Laid out in Fire's dp (`StanCorner` scales it to the window).
+        dp={1}
+        still={still}
+        talking={talking}
+      />
       {dozing && <SleepZs u={UNIT} origin={origin} still={still} />}
     </Animated.View>
   );

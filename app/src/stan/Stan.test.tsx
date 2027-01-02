@@ -158,7 +158,8 @@ describe("Stan, made of parts", () => {
     expect(asleep).toContain('"clipPath":"url(#stanCap)"');
     expect(asleep).toContain('"rotation":-8');
     expect(asleep).toContain('"rotation":8');
-    expect(json(mount(stan("idle")))).not.toMatch(/ClipPath|rotation/);
+    // Everyone's bezel is clipped too, under its own ids.
+    expect(json(mount(stan("idle")))).not.toMatch(/stanCap|rotation/);
   });
 
   it("uses nothing Vega's react-native-svg lacks", () => {
@@ -322,4 +323,29 @@ describe("Stan's loops", () => {
     act(() => tree.update(stan("idle", { talking: false })));
     expect(stop).toHaveBeenCalledTimes(1);
   });
+});
+
+describe("Stan's bezel (Fire StanPainter)", () => {
+  // The bezel's outer edge ends 51 right of the middle thin, 55 bold; his figure is 360 of the art's 600 units wide.
+  const edges = (width: number, dp: number) => {
+    const drawn = json(mount(stan("idle", { width, dp })));
+    return [drawn.includes("0 0 1 51-40"), drawn.includes("0 0 1 55-40")];
+  };
+
+  it("is thin from 180 dp tall and bold under it, by the caller's dp", () => {
+    expect(edges(300, 1)).toEqual([true, false]);
+    expect(edges(299, 1)).toEqual([false, true]);
+    expect(edges(600, 2)).toEqual([true, false]);
+    expect(edges(598, 2)).toEqual([false, true]);
+  });
+
+  it.each(POSES)(
+    "%s wears one, between his cream cabinet and his screen",
+    (pose) => {
+      const body = layersOf(actOf(pose).look).find((l) => l.id === "body")!;
+      const at = body.parts.findIndex((p) => p.kind === "bezel");
+      expect(body.parts[at - 1]).toMatchObject({ w: 240, color: "cream" });
+      expect(body.parts[at + 1]).toMatchObject({ w: 144, color: "ink" });
+    },
+  );
 });
