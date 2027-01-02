@@ -74,3 +74,17 @@ export function hintLine(tree: ReactTestRenderer): string | null {
   )[0];
   return row === undefined ? null : (row.props["aria-label"] as string);
 }
+
+/** WCAG 2.x contrast of two `#RRGGBB` colours. */
+export function contrastRatio(a: string, b: string): number {
+  const channel = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = (hex: string) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(bl);
+  };
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
