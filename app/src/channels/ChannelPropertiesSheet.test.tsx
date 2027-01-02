@@ -8,6 +8,7 @@ import * as quietGate from "../input/quietGate";
 import { marginsAt, TEST_WINDOW, withFit, withTheme } from "../layout/testing";
 import { scaleFor } from "../layout/designScale";
 import { runEngine } from "../runEngine";
+import { SET_COLORS } from "../layout/setTheme";
 import { ChannelPropertiesSheet, statusLine } from "./ChannelPropertiesSheet";
 import { ChannelsScreen } from "./ChannelsScreen";
 import { channelsKey, openChannels, type ChannelRow } from "./channelsModel";
@@ -157,6 +158,14 @@ describe("ChannelPropertiesSheet", () => {
     expect(texts.some((t) => t.includes("in today's guide"))).toBe(true);
     expect(texts).not.toContain("About this channel");
     expect(texts).toContain("BACK  Return to Channels");
+    // The mark stands in the set's logo bay.
+    expect(
+      tree.root.findAll(
+        (n) =>
+          (n.type as unknown) === "View" &&
+          n.props.style?.backgroundColor === SET_COLORS.dark.logoBay,
+      ),
+    ).toHaveLength(1);
     act(() => tree.unmount());
   });
 });
@@ -274,6 +283,26 @@ describe("the Channels screen", () => {
     expect(sheet()).toHaveLength(0);
     press("select");
     expect(sheet().length).toBeGreaterThan(0);
+    // The set: the sheet's ground, and one lamp bar on the focused choice (Fire `channelsFocus`).
+    const root = tree.root.find(
+      (n) =>
+        (n.type as unknown) === "View" &&
+        n.props.testID === "channel-properties",
+    );
+    expect(
+      root.findAll(
+        (n) =>
+          (n.type as unknown) === "View" &&
+          [n.props.style]
+            .flat(2)
+            .some((st) => st?.backgroundColor === SET_COLORS.dark.sheetTop),
+      ),
+    ).toHaveLength(1);
+    expect(
+      root.findAll(
+        (n) => (n.type as unknown) === "View" && n.props.testID === "lamp",
+      ),
+    ).toHaveLength(1);
     act(() => tree.unmount());
   });
 });
