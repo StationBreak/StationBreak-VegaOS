@@ -1,11 +1,10 @@
-import { dpFor } from "../layout/designScale";
-import { Dimensions } from "react-native";
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 // The sign-in step against Fire's `SignInScreen`: its copy, step marker, focus order and Stan cues. The address was found on the server
 // step, so there is no address field here (docs/design/signin-vs-fire.md). Synthetic values only.
 
 import React from "react";
+import { Dimensions } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { serverAddress } from "@stationbreak/core";
 import type {
@@ -19,7 +18,10 @@ import type {
 import { QUICK_CONNECT_OFF } from "../session/sessionService";
 import { QUICK_CONNECT_TEXT } from "../setup/setupText";
 import { copyFor } from "../setup/errorCopy";
-import { FIT_CASES, flatStyle, marginsAt, withFit } from "../layout/testing";
+import { DESIGN_WIDTH, dpFor } from "../layout/designScale";
+import { SET_COLORS } from "../layout/setTheme";
+import { FIT_CASES, flatStyle, withFit, withTheme } from "../layout/testing";
+import { TUBES, tubeBounds } from "../set/tubeGeometry";
 import type { ConnectedServer } from "../setup/ServerScreen";
 import {
   buttons,
@@ -31,6 +33,7 @@ import {
   mount,
   preferred,
   press,
+  slateRoom,
   type as typeInto,
   valueOf,
 } from "../setup/testing";
@@ -757,24 +760,70 @@ describe("the sign-in step", () => {
     back.restore();
   });
 
-  it("keeps its content to the safe area of the viewer's screen fit, with Stan's column kept clear (5% by default, 1.5% on Edge)", async () => {
+  it("keeps its content to the safe area of the slate's opening, with Stan's column kept clear (5% by default, 1.5% on Edge)", async () => {
+    const { width } = Dimensions.get("window");
+    const bounds = tubeBounds(TUBES.slate);
+    const k = width / DESIGN_WIDTH;
+    const dp = dpFor(width);
     for (const [stored, share] of FIT_CASES) {
       let tree!: ReactTestRenderer;
       await act(async () => {
         tree = create(withFit(element(), stored));
       });
-      const scroll = tree.root.find(
-        (n) => n.props.contentContainerStyle !== undefined,
-      );
-      const style = flatStyle(scroll.props.contentContainerStyle);
-      const [side, edge] = marginsAt(share);
-      expect(style.paddingLeft).toBe(side);
-      // Stan's host (320 dp) and a 24 dp gap, in the window's scale, beyond the safe area on the right.
-      expect(style.paddingRight).toBe(
-        side + dpFor(Dimensions.get("window").width)(344),
-      );
-      expect(style.paddingBottom).toBe(edge);
+      const side = Math.round(bounds.width * k * share);
+      const edge = Math.round(bounds.height * k * share);
+      expect(slateRoom(tree)).toMatchObject({
+        paddingLeft: side,
+        // Stan's host (320 dp) and a 24 dp gap, in the window's scale, beyond the safe area on the right.
+        paddingRight: side + dp(344),
+        paddingTop: edge,
+        paddingBottom: Math.max(edge, dp(24)),
+      });
       act(() => tree.unmount());
     }
+  });
+
+  it("stands on the slate, the headline held above what scrolls, in the set's night look whatever the appearance (Fire)", async () => {
+    let tree!: ReactTestRenderer;
+    await act(async () => {
+      tree = create(withTheme(element(), "light"));
+    });
+    const scrolled = tree.root.findAll(
+      (n) => n.props.testID === "setup-content",
+    )[0];
+    expect(scrolled.findAll((n) => n.props.role === "heading")).toHaveLength(0);
+    expect(tree.root.findAll((n) => n.props.role === "heading")).not.toEqual(
+      [],
+    );
+    const field = tree.root.find(
+      (n) =>
+        (n.type as unknown) === "TextInput" &&
+        n.props["aria-label"] === "Username",
+    );
+    expect(flatStyle(field.props.style)).toMatchObject({
+      color: SET_COLORS.dark.textPrimary,
+      backgroundColor: SET_COLORS.dark.fieldFill,
+      borderColor: SET_COLORS.dark.fieldBorder,
+    });
+    act(() => tree.unmount());
+  });
+
+  it("draws the Quick Connect code in the set's cream", () => {
+    let emit: (view: QuickConnectView) => void = () => undefined;
+    const tree = mount(
+      element({
+        onQuickConnect: (_, onView) => {
+          emit = onView;
+          return { cancel: () => undefined, finished: Promise.resolve() };
+        },
+      }),
+    );
+    press(tree, "Quick Connect");
+    act(() => emit({ kind: "Code", code: "123456" }));
+    const code = tree.root.findAll(
+      (n) => n.props.testID === "quick-connect-code",
+    )[0];
+    expect(flatStyle(code.props.style).color).toBe(SET_COLORS.dark.textPrimary);
+    act(() => tree.unmount());
   });
 });
