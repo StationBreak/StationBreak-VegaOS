@@ -5,17 +5,12 @@
 
 import React from "react";
 import { BackHandler } from "react-native";
-import {
-  act,
-  create,
-  type ReactTestInstance,
-  type ReactTestRenderer,
-} from "react-test-renderer";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { Library, ServerResult } from "@stationbreak/core";
-import { GUIDE_COLORS } from "../layout/guideTheme";
+import { SET_COLORS } from "../layout/setTheme";
 import { safeInsets } from "../layout/screenFit";
 import { pictureRect } from "../layout/pictureRect";
-import { dpUnit, scaleFor } from "../layout/designScale";
+import { scaleFor } from "../layout/designScale";
 import { FIT_CASES, flatStyle, TEST_WINDOW, withFit } from "../layout/testing";
 import { LibrariesPanel } from "./LibrariesPanel";
 import { LibraryChoices, type ChangeResult } from "./libraryChoices";
@@ -144,11 +139,15 @@ const voice = (tree: ReactTestRenderer) =>
   );
 const focusedRow = (tree: ReactTestRenderer) =>
   rows(tree).findIndex(
-    (n) => flatStyle(n.props.style).borderColor === GUIDE_COLORS.dark.focusFill,
+    (n) =>
+      n.findAll(
+        (v) =>
+          (v.type as unknown) === "View" && v.props.testID === "set-row-focus",
+      ).length > 0,
   );
 
 describe("Settings, Libraries", () => {
-  it("sets Fire's type: titleLarge 22 sp, lines 16 sp, the signed-in line 14 sp", async () => {
+  it("sets The set's type: a Jost 22 sp title, 14 sp names and notes, a 13 sp line under a name", async () => {
     const { element, changes } = setup();
     const tree = await mount(element);
     key("down");
@@ -162,27 +161,19 @@ describe("Settings, Libraries", () => {
             [n.props.children].flat().join("") === words,
         ).props.style,
       );
-      return [style.fontSize, style.lineHeight, style.letterSpacing];
+      return [style.fontFamily, style.fontSize];
     };
-    const sp = dpUnit(TEST_WINDOW.width);
-    expect(type("Libraries")).toEqual([s(44), s(56), 0]);
-    expect(
-      flatStyle(
-        tree.root.find(
-          (n) =>
-            (n.type as unknown) === "Text" && n.props.children === "Libraries",
-        ).props.style,
-      ).fontFamily,
-    ).toBe("Manrope-Regular");
+    expect(type("Libraries")).toEqual(["Jost-Bold", s(44)]);
     expect(type("Signed in to Synthetic")).toEqual([
+      "PlusJakartaSans-Medium",
       s(28),
-      s(28) * 1.2,
-      undefined,
     ]);
-    expect(type("Shows")).toEqual([s(32), s(48), 0.5 * sp]);
-    expect(type("Saving…")).toEqual([s(32), s(40), 0.2 * sp]);
+    // The focused row's name is ExtraBold, one at rest SemiBold.
+    expect(type("Shows")).toEqual(["PlusJakartaSans-ExtraBold", s(28)]);
+    expect(type("Films")).toEqual(["PlusJakartaSans-SemiBold", s(28)]);
+    expect(type("Saving…")).toEqual(["PlusJakartaSans-Medium", s(26)]);
     await act(async () => changes[0].settle("Saved"));
-    expect(type("Saved.")).toEqual([s(32), s(40), 0.2 * sp]);
+    expect(type("Saved.")).toEqual(["PlusJakartaSans-Medium", s(28)]);
     act(() => tree.unmount());
   });
 
@@ -191,45 +182,41 @@ describe("Settings, Libraries", () => {
     const { element } = setup({ list });
     const tree = await mount(element);
     expect(texts(tree)).toEqual([
+      "LIBRARY",
       "Libraries",
       "Signed in to Synthetic",
       "Asking the server for its libraries…",
+      // The key hints.
+      "OK",
+      "Change",
+      "Back",
+      "Library",
     ]);
     act(() => tree.unmount());
   });
 
-  it("sizes a row by its words, as Fire: 112 design px with a line, 72 without, 4 apart", async () => {
+  it("sizes a row as Fire's: 36 dp at least, 10 by 6 dp inside, 4 dp apart", async () => {
     const { element } = setup();
     const tree = await mount(element);
-    key("down");
-    key("select");
     const s = scaleFor(TEST_WINDOW.width);
-    const heightOf = (row: ReactTestInstance) => {
-      const box = flatStyle(row.props.style);
-      expect(box.height).toBeUndefined();
-      const lines = row
-        .findAll((n) => (n.type as unknown) === "Text")
-        .map((n) => flatStyle(n.props.style).lineHeight as number);
-      return (
-        2 * ((box.paddingVertical as number) + (box.borderWidth as number)) +
-        lines.reduce((a, b) => a + b, 0)
-      );
-    };
-    // Within a pixel: each part is rounded on its own.
-    [s(72), s(112), s(72)].forEach((want, i) =>
-      expect(Math.abs(heightOf(rows(tree)[i]) - want)).toBeLessThanOrEqual(1),
-    );
+    const row = flatStyle(rows(tree)[0].props.style);
+    expect(row).toMatchObject({
+      minHeight: s(72),
+      paddingHorizontal: s(20),
+      paddingVertical: s(12),
+    });
+    expect(row.height).toBeUndefined();
     const gaps = tree.root.findAll(
       (n) =>
         (n.type as unknown) === "View" &&
-        flatStyle(n.props.style).height === s(4),
+        flatStyle(n.props.style).height === s(8),
     );
     expect(gaps).toHaveLength(2);
     act(() => tree.unmount());
   });
 
   describe("scrolling, as Fire's keepVisible", () => {
-    const gap = scaleFor(TEST_WINDOW.width)(4);
+    const gap = scaleFor(TEST_WINDOW.width)(8);
     const resize = (height: number) =>
       act(() =>
         mockListProps.onLayout?.({
@@ -279,24 +266,9 @@ describe("Settings, Libraries", () => {
     });
   });
 
-  it("pads the header and the rows as Fire does, and lets a long name wrap", async () => {
+  it("lets a long name wrap", async () => {
     const { element } = setup();
     const tree = await mount(element);
-    const s = scaleFor(TEST_WINDOW.width);
-    const header = tree.root.find(
-      (n) =>
-        (n.type as unknown) === "View" &&
-        flatStyle(n.props.style).paddingHorizontal === s(24) &&
-        flatStyle(n.props.style).paddingVertical === s(8),
-    );
-    expect(
-      header.findAll((n) => n.props.children === "Libraries").length,
-    ).toBeGreaterThan(0);
-    const row = flatStyle(rows(tree)[0].props.style);
-    // React Native's border takes room, Compose's ring does not: padding and ring together are Fire's 12 and 6 dp.
-    expect(
-      (row.paddingHorizontal as number) + (row.borderWidth as number),
-    ).toBe(s(24));
     const name = tree.root.find(
       (n) => (n.type as unknown) === "Text" && n.props.children === "Films",
     );
@@ -304,23 +276,22 @@ describe("Settings, Libraries", () => {
     act(() => tree.unmount());
   });
 
-  it("rings the focused row as Fire's drawnFocus: 3 dp in the ring colour, 4 dp corners, grown by 1.02", async () => {
+  it("draws the focus as a set row: one amber rim, nothing grown", async () => {
     const { element } = setup();
     const tree = await mount(element);
-    const s = scaleFor(TEST_WINDOW.width);
-    const [first, second] = rows(tree).map((n) => flatStyle(n.props.style));
-    expect(first).toMatchObject({
-      borderWidth: s(6),
-      borderRadius: s(8),
-      borderColor: GUIDE_COLORS.dark.focusFill,
-      transform: [{ scale: 1.02 }],
-    });
-    expect(second.borderColor).toBe("transparent");
-    expect(second.transform).toBeUndefined();
+    const rims = tree.root.findAll(
+      (n) =>
+        (n.type as unknown) === "View" &&
+        flatStyle(n.props.style).borderColor === SET_COLORS.dark.focusAmber,
+    );
+    expect(rims).toHaveLength(1);
+    for (const row of rows(tree)) {
+      expect(flatStyle(row.props.style).transform).toBeUndefined();
+    }
     act(() => tree.unmount());
   });
 
-  it("draws Fire's 24 dp tick box, filled with the text colour and marked in the ground's", async () => {
+  it("draws Fire's 20 dp tick box, filled with the text colour and marked in the ground's", async () => {
     const { element } = setup();
     const tree = await mount(element);
     const s = scaleFor(TEST_WINDOW.width);
@@ -334,16 +305,16 @@ describe("Settings, Libraries", () => {
       ),
     );
     expect(ticked).toMatchObject({
-      width: s(48),
-      height: s(48),
-      borderWidth: s(4),
+      width: s(40),
+      height: s(40),
+      borderWidth: s(3),
       borderRadius: s(6),
-      borderColor: GUIDE_COLORS.dark.textPrimary,
-      backgroundColor: GUIDE_COLORS.dark.textPrimary,
+      borderColor: SET_COLORS.dark.textPrimary,
+      backgroundColor: SET_COLORS.dark.textPrimary,
     });
     expect(clear.backgroundColor).toBe("transparent");
     const mark = rows(tree)[0].find((n) => n.props.d !== undefined);
-    expect(mark.props.stroke).toBe(GUIDE_COLORS.dark.page);
+    expect(mark.props.stroke).toBe(SET_COLORS.dark.chassis);
     act(() => tree.unmount());
   });
 
@@ -555,13 +526,11 @@ describe("Settings, Libraries: where it sits", () => {
   const panelOf = (tree: ReactTestRenderer) =>
     flatStyle(
       tree.root.find(
-        (n) =>
-          (n.type as unknown) === "View" &&
-          flatStyle(n.props.style).backgroundColor === GUIDE_COLORS.dark.page,
+        (n) => (n.type as unknown) === "View" && n.props.testID === "set-panel",
       ).props.style,
     );
 
-  it("is a panel left of the picture's hole, inside the safe area of the fit, with the picture clear", async () => {
+  it("is the set's panel, inside the safe area of the fit, with the picture clear", async () => {
     for (const [stored] of FIT_CASES) {
       const { element } = setup();
       const tree = await mount(element, stored);
@@ -572,14 +541,10 @@ describe("Settings, Libraries: where it sits", () => {
       );
       const hole = pictureRect(TEST_WINDOW.width, insets);
       const panel = panelOf(tree);
-      expect(panel.left).toBe(insets.left);
-      expect(panel.top).toBe(insets.top);
-      expect((panel.top! as number) + (panel.height as number)).toBe(
-        TEST_WINDOW.height - insets.bottom,
-      );
-      expect((panel.left as number) + (panel.width as number)).toBeLessThan(
-        hole.left,
-      );
+      expect(panel.paddingLeft).toBe(insets.left);
+      expect(panel.paddingTop).toBe(insets.top);
+      expect(panel.paddingBottom).toBe(insets.bottom);
+      expect(panel.width as number).toBeLessThanOrEqual(hole.left);
       act(() => tree.unmount());
     }
   });
