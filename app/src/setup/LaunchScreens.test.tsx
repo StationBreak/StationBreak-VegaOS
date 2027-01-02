@@ -2,16 +2,24 @@
 
 import React from "react";
 import { act } from "react-test-renderer";
+import { SetWordmark } from "../set/SetWordmark";
+import { StanStand } from "../stan/StanHost";
 import { LaunchChecking, LaunchUnavailable } from "./LaunchScreens";
 import { buttons, drawn, mount, preferred, press } from "./testing";
 
 describe("the launch screens (Fire's LaunchScreen)", () => {
-  it("checking is one line, with no title above it and no Stan", () => {
+  it("checking is the stacked wordmark and one line, with a busy Stan who says nothing and no sign-off row", () => {
     const tree = mount(<LaunchChecking />);
     const shown = drawn(tree);
     expect(shown).toContain("Checking your server…");
     expect(shown).not.toContain("StationBreak");
-    expect(shown).not.toContain("CAN'T FIND THE STATION");
+    expect(
+      tree.root.findAllByType(SetWordmark).map((w) => w.props.layout),
+    ).toEqual(["stacked"]);
+    expect(tree.root.findByType(StanStand).props.cue).toEqual({
+      mood: "busy",
+      line: null,
+    });
     act(() => tree.unmount());
   });
 

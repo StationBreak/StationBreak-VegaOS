@@ -243,6 +243,34 @@ function MoodFigure({
 }
 
 /**
+ * Stan standing in a screen's own layout (the slate's centred and split stages), at the window's scale. The box is his figure's;
+ * a bubble stands above it, as in the corner.
+ */
+export const StanStand = ({ cue }: { readonly cue: StanCue }) => {
+  const { width } = useWindowDimensions();
+  const k = dpUnit(width);
+  return (
+    <View
+      style={{ width: STAN_WIDTH * k, height: HEIGHT * k }}
+      pointerEvents="none"
+    >
+      <View
+        style={[
+          styles.stand,
+          {
+            left: (STAN_WIDTH * (k - 1)) / 2,
+            transform: [{ scale: k }],
+            transformOrigin: "50% 100%",
+          },
+        ]}
+      >
+        <StanHost cue={cue} />
+      </View>
+    </View>
+  );
+};
+
+/**
  * Stan in the bottom-right corner of a screen, inside the safe area, over the content's right edge (which the screen keeps clear: a
  * column of `STAN_WIDTH`). Lay it as a sibling of the screen's content in a full-size `View`.
  */
@@ -273,6 +301,7 @@ export const StanCorner = ({ cue }: { readonly cue: StanCue | null }) => {
 const styles = StyleSheet.create({
   host: { width: STAN_WIDTH, alignItems: "center" },
   corner: { position: "absolute" },
+  stand: { position: "absolute", bottom: 0 },
   bubble: { maxWidth: BUBBLE_MAX_WIDTH, alignItems: "center" },
   line: {
     textAlign: "center",
