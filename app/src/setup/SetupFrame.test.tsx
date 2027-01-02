@@ -9,7 +9,13 @@ import { GUIDE_COLORS } from "../layout/guideTheme";
 import { StanCorner } from "../stan/StanHost";
 import type { StanCue } from "../stan/stanCues";
 import { DOZE_AFTER_MS } from "../stan/useDoze";
-import { SetupButton, SetupScaffold } from "./SetupFrame";
+import { SET_COLORS } from "../layout/setTheme";
+import {
+  SetLookContext,
+  SetupButton,
+  SetupField,
+  SetupScaffold,
+} from "./SetupFrame";
 import { mount } from "./testing";
 
 const mockKeys: Array<() => void> = [];
@@ -197,4 +203,59 @@ it("tells a screen reader which button is selected", () => {
   );
   expect(host.props.accessibilityState).toMatchObject({ selected: true });
   act(() => tree.unmount());
+});
+
+// Fire's `SetFocusStyle` and `TvTextField` at cf592f27: a field fill and resting edge, one amber outline with a faint fill.
+describe("the controls on The Set's slate", () => {
+  const set = SET_COLORS.dark;
+  const slate = (node: React.ReactElement) =>
+    mount(<SetLookContext.Provider value>{node}</SetLookContext.Provider>);
+  const flat = (node: { props: { style?: unknown } }) =>
+    StyleSheet.flatten(node.props.style as never) as Record<string, unknown>;
+
+  it("a button rests on the field's edge and focuses in amber, with cream text", () => {
+    const tree = slate(<SetupButton label="Retry" onPress={() => undefined} />);
+    const button = () =>
+      tree.root.find(
+        (n) =>
+          n.props.role === "button" && typeof n.props.onFocus === "function",
+      );
+    expect(flat(button())).toMatchObject({
+      backgroundColor: set.fieldFill,
+      borderColor: set.fieldBorder,
+      borderWidth: 1,
+    });
+    act(() => (button().props.onFocus as () => void)());
+    expect(flat(button())).toMatchObject({
+      backgroundColor: set.focusFill,
+      borderColor: set.focusAmber,
+      borderWidth: 2,
+    });
+    act(() => tree.unmount());
+  });
+
+  it("a field keeps its fill, takes a 2 dp amber ring and an amber caret", () => {
+    const tree = slate(
+      <SetupField
+        label="Server address"
+        hint="For example"
+        value=""
+        onChangeText={() => undefined}
+      />,
+    );
+    const field = () =>
+      tree.root.find(
+        (n) =>
+          n.props.placeholder !== undefined &&
+          typeof n.props.onFocus === "function",
+      );
+    expect(field().props.selectionColor).toBe(set.focusAmber);
+    act(() => (field().props.onFocus as () => void)());
+    expect(flat(field())).toMatchObject({
+      backgroundColor: set.fieldFill,
+      borderColor: set.focusAmber,
+      borderWidth: 2,
+    });
+    act(() => tree.unmount());
+  });
 });

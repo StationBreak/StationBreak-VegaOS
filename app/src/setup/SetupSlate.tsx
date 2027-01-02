@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-// The setup screens that stand on The Set's slate (Fire feature/onboarding SetupScaffold.kt at cf592f27, its `Centre` and `Split`
-// stages): the tube and its backdrop under Fire's dark wash, Stan, and the stacked wordmark over the screen's own lines. The launch
-// check is centred, with no sign-off row; the first sync has Stan on the left and the lines on the right.
+// The setup screens that stand on The Set's slate (Fire feature/onboarding SetupScaffold.kt, its three stages, and SetupColumn.kt
+// at cf592f27): the tube and its backdrop under Fire's dark wash, and Stan. Night in either appearance, as Fire's. A `corner` screen
+// (welcome, server, launch unavailable) has its column on the left and Stan bottom right; the launch check is centred under the
+// stacked wordmark, with no sign-off row; the first sync has Stan on the left and the wordmark and lines on the right.
 import React from "react";
 import {
+  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -18,8 +20,9 @@ import {
   Svg,
 } from "@amazon-devices/react-native-svg";
 import { DESIGN_WIDTH, dpFor } from "../layout/designScale";
-import { useGuideTheme } from "../layout/GuideThemeContext";
-import { useSafeInsets } from "../layout/ScreenFitContext";
+import { GuideThemeProvider } from "../layout/GuideThemeContext";
+import { useSafeInsets, useScreenFit } from "../layout/ScreenFitContext";
+import { safeInsets } from "../layout/screenFit";
 import { SET_COLORS, SET_WASH } from "../layout/setTheme";
 import { setFontFor } from "../layout/setType";
 import { useSetupType } from "../layout/useSetupType";
@@ -29,11 +32,23 @@ import { TUBES, tubeBounds } from "../set/tubeGeometry";
 import { StanStand } from "../stan/StanHost";
 import type { StanCue } from "../stan/stanCues";
 import { useDoze } from "../stan/useDoze";
+import {
+  CONTENT_WIDTH as COLUMN_WIDTH,
+  MIN_HOST_HEIGHT,
+  SetLookContext,
+  STAN_COLUMN,
+} from "./SetupFrame";
 
 /** Fire's `ContentWidth` and `StackedWordmarkHeight` (dp), and its `Gap`. */
 const CONTENT_WIDTH = 480;
 const WORDMARK_HEIGHT = 80;
 const GAP = 24;
+/** Fire's `TOP_OFFSET`, its `server.Gap` and `LowerLip` (dp), on a corner screen. */
+const TOP_OFFSET = 0.1;
+const COLUMN_GAP = 20;
+const LOWER_LIP = 24;
+
+const keepTheme = () => {};
 
 /** The headline (Jost), body and muted lines of a slate stage, at the setup sizes. */
 export function useSlateText(): Record<
@@ -41,7 +56,7 @@ export function useSlateText(): Record<
   TextStyle
 > {
   const type = useSetupType();
-  const set = SET_COLORS[useGuideTheme().theme];
+  const set = SET_COLORS.dark;
   const body = {
     ...type.body,
     fontFamily: setFontFor("PlusJakartaSans", "400"),
@@ -86,51 +101,139 @@ function Wash() {
   );
 }
 
+/**
+ * Fire's `Corner` stage with its `SetupColumn`: the column inside the safe area of the tube's opening, Stan's column kept clear on
+ * the right whether he is there or not. With `pinned` (the step's headline) that stays put and only the controls scroll under it.
+ */
+function Corner({
+  stan,
+  pinned,
+  children,
+}: {
+  readonly stan: StanCue | null;
+  readonly pinned?: React.ReactNode;
+  readonly children: React.ReactNode;
+}) {
+  const { width, height } = useWindowDimensions();
+  const dp = dpFor(width);
+  const k = width / DESIGN_WIDTH;
+  const bounds = tubeBounds(TUBES.slate);
+  const safe = safeInsets(
+    bounds.width * k,
+    bounds.height * k,
+    useScreenFit().fit,
+  );
+  const pinnedAbove = pinned !== undefined;
+  const gap = { gap: dp(COLUMN_GAP) };
+  return (
+    <View style={styles.fill} testID="setup-slate">
+      <View
+        style={[
+          styles.room,
+          {
+            paddingLeft: safe.left,
+            paddingRight: safe.right + dp(STAN_COLUMN),
+            paddingTop: pinnedAbove ? safe.top : bounds.height * k * TOP_OFFSET,
+            paddingBottom: Math.max(safe.bottom, dp(LOWER_LIP)),
+          },
+        ]}
+      >
+        <View style={[styles.column, { maxWidth: dp(COLUMN_WIDTH) }, gap]}>
+          {pinned}
+          <ScrollView
+            style={styles.room}
+            contentContainerStyle={gap}
+            testID="setup-content"
+          >
+            {children}
+          </ScrollView>
+        </View>
+      </View>
+      {stan !== null && height >= dp(MIN_HOST_HEIGHT) && (
+        <View
+          style={[styles.host, { right: safe.right, bottom: safe.bottom }]}
+          pointerEvents="none"
+        >
+          <StanStand cue={stan} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** Fire's `Centre` and `Split` stages, with the stacked wordmark over the screen's own lines. */
+function Stage({
+  split,
+  stan,
+  children,
+}: {
+  readonly split: boolean;
+  readonly stan: StanCue | null;
+  readonly children: React.ReactNode;
+}) {
+  const dp = dpFor(useWindowDimensions().width);
+  const insets = useSafeInsets();
+  const gap = { gap: dp(GAP) };
+  return (
+    <View
+      style={[
+        styles.fill,
+        split ? styles.split : styles.centre,
+        split ? { paddingLeft: insets.left, paddingRight: insets.right } : gap,
+      ]}
+      testID="setup-slate"
+    >
+      <View style={split && styles.half}>
+        {stan !== null && <StanStand cue={stan} />}
+      </View>
+      <View style={split && styles.half}>
+        <View
+          style={[
+            gap,
+            split
+              ? { width: "100%", maxWidth: dp(CONTENT_WIDTH) }
+              : styles.centre,
+          ]}
+        >
+          <SetWordmark layout="stacked" height={WORDMARK_HEIGHT * 2} />
+          {children}
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export const SetupSlate = ({
   stage,
   cue,
+  pinned,
   children,
 }: {
-  readonly stage: "centre" | "split";
-  readonly cue: StanCue;
+  readonly stage: "corner" | "centre" | "split";
+  /** Stan's step; null leaves him out. */
+  readonly cue: StanCue | null;
+  /** A corner screen's headline, held above what scrolls. */
+  readonly pinned?: React.ReactNode;
   readonly children: React.ReactNode;
 }) => {
-  const dp = dpFor(useWindowDimensions().width);
-  const insets = useSafeInsets();
-  const stan = useDoze(cue) ?? cue;
-  const split = stage === "split";
-  const gap = { gap: dp(GAP) };
+  const stan = useDoze(cue);
   return (
-    <SlateScaffold signOff={split}>
-      <Wash />
-      <View
-        style={[
-          styles.fill,
-          split ? styles.split : styles.centre,
-          split
-            ? { paddingLeft: insets.left, paddingRight: insets.right }
-            : gap,
-        ]}
-        testID="setup-slate"
-      >
-        <View style={split && styles.half}>
-          <StanStand cue={stan} />
-        </View>
-        <View style={split && styles.half}>
-          <View
-            style={[
-              gap,
-              split
-                ? { width: "100%", maxWidth: dp(CONTENT_WIDTH) }
-                : styles.centre,
-            ]}
-          >
-            <SetWordmark layout="stacked" height={WORDMARK_HEIGHT * 2} />
-            {children}
-          </View>
-        </View>
-      </View>
-    </SlateScaffold>
+    <GuideThemeProvider theme="dark" setTheme={keepTheme}>
+      <SetLookContext.Provider value>
+        <SlateScaffold signOff={stage !== "centre"}>
+          <Wash />
+          {stage === "corner" ? (
+            <Corner stan={stan} pinned={pinned}>
+              {children}
+            </Corner>
+          ) : (
+            <Stage split={stage === "split"} stan={stan}>
+              {children}
+            </Stage>
+          )}
+        </SlateScaffold>
+      </SetLookContext.Provider>
+    </GuideThemeProvider>
   );
 };
 
@@ -139,4 +242,7 @@ const styles = StyleSheet.create({
   centre: { alignItems: "center" },
   split: { flexDirection: "row" },
   half: { flex: 1, justifyContent: "center", alignItems: "center" },
+  room: { flex: 1 },
+  column: { flex: 1, width: "100%", alignSelf: "center" },
+  host: { position: "absolute" },
 });
