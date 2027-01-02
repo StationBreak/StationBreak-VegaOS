@@ -2,20 +2,18 @@ import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
 import { SET_COLORS } from "../layout/setTheme";
 import { paletteFor } from "./guidePalette";
 
-// The guide's colours, field by field: The set's ground, text and lines (Fire's `setLook`), the viewer palette's focus.
+// The guide's colours, field by field: The set's ground, text and lines (Fire's `setLook`), and its focus.
 
 describe("the guide's palette", () => {
-  it("Dark: the warm ink, field by field", () => {
+  it("Dark: the night set, field by field", () => {
     expect(paletteFor(GUIDE_COLORS.dark)).toEqual({
       scrim: "rgba(9, 20, 17, 0.82)",
       panel: "rgba(16, 34, 29, 0.9)",
       cell: "#10221D",
-      // The break cell: the card at 50% (SLATE_ALPHA).
-      focus: "#E8642C",
-      focusText: "#1C1B19",
-      focusDim: "rgba(28, 27, 25, 0.9)",
-      // Fire: ring = focusFill (GuideColors), so the focus shows no outline of another colour.
-      ring: "#E8642C",
+      focus: "rgba(255, 184, 56, 0.18)",
+      focusText: "#F4EFE4",
+      focusDim: "#C8D5CF",
+      ring: "#FFB838",
       noRing: "transparent",
       text: "#F4EFE4",
       dim: "#C8D5CF",
@@ -23,19 +21,19 @@ describe("the guide's palette", () => {
       now: "rgba(232, 100, 44, 0.35)",
       line: "#21463C",
       progressTrack: "#21463C",
-      focusTrack: "rgba(28, 27, 25, 0.2)",
+      progress: SET_COLORS.dark.jadeProgress,
     });
   });
 
-  it("Light: the paper, field by field", () => {
+  it("Light: the day set, field by field", () => {
     expect(paletteFor(GUIDE_COLORS.light)).toEqual({
       scrim: "rgba(214, 229, 222, 0.82)",
       panel: "rgba(235, 244, 240, 0.9)",
       cell: "#EBF4F0",
-      focus: "#AE400C",
-      focusText: "#F3EEE3",
-      focusDim: "rgba(243, 238, 227, 0.95)",
-      ring: "#AE400C",
+      focus: "rgba(184, 106, 0, 0.16)",
+      focusText: "#0E1F1B",
+      focusDim: "#234038",
+      ring: "#B86A00",
       noRing: "transparent",
       text: "#0E1F1B",
       dim: "#234038",
@@ -43,7 +41,7 @@ describe("the guide's palette", () => {
       now: "rgba(212, 77, 26, 0.6)",
       line: "#B2CEC3",
       progressTrack: "#B2CEC3",
-      focusTrack: "rgba(243, 238, 227, 0.2)",
+      progress: SET_COLORS.light.jadeProgress,
     });
   });
 
@@ -124,28 +122,30 @@ describe("the guide's palette", () => {
       }
     });
 
-    it("the text on the focus fill holds 4.5:1, and the cells' text holds 4.5:1 on the cell", () => {
+    // The focus fill is translucent over the cell.
+    it("the text holds 4.5:1 on the cell, at rest and under the focus fill", () => {
       for (const theme of ["dark", "light"] as const) {
         const palette = paletteFor(GUIDE_COLORS[theme]);
-        expect(
-          ratio(rgbOf(palette.focusText), rgbOf(palette.focus)),
-        ).toBeGreaterThanOrEqual(4.5);
-        expect(
-          ratio(rgbOf(palette.text), rgbOf(palette.cell)),
-        ).toBeGreaterThanOrEqual(4.5);
-        expect(
-          ratio(rgbOf(palette.dim), rgbOf(palette.cell)),
-        ).toBeGreaterThanOrEqual(4.5);
+        const cell = rgbOf(palette.cell);
+        for (const ground of [cell, over(palette.focus, cell)]) {
+          expect(
+            ratio(rgbOf(palette.focusText), ground),
+          ).toBeGreaterThanOrEqual(4.5);
+          expect(ratio(rgbOf(palette.focusDim), ground)).toBeGreaterThanOrEqual(
+            4.5,
+          );
+        }
       }
     });
 
-    it("the ring round the focus is the focus fill itself, as on Fire, and the fill holds 3:1 against the ground", () => {
+    it("the outline round the focus holds 3:1 against the ground and the cell", () => {
       for (const theme of ["dark", "light"] as const) {
         const palette = paletteFor(GUIDE_COLORS[theme]);
-        expect(palette.ring).toBe(palette.focus);
-        expect(
-          ratio(rgbOf(palette.focus), rgbOf(SET_COLORS[theme].chassis)),
-        ).toBeGreaterThanOrEqual(3);
+        for (const ground of [SET_COLORS[theme].chassis, palette.cell]) {
+          expect(
+            ratio(rgbOf(palette.ring), rgbOf(ground)),
+          ).toBeGreaterThanOrEqual(3);
+        }
       }
     });
   });

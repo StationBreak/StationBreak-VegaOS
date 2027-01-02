@@ -170,6 +170,9 @@ import { LOCKED_NOTE } from "../live/settingsSheet";
 
 export const VISIBLE_ROWS = 5;
 
+/** The focus outline of a programme cell: 2 dp. */
+const FOCUS_OUTLINE = 4;
+
 // Fire v1.0.0 `first_visit_title` and `first_visit_body`.
 const FIRST_VISIT_TITLE = "Here are your channels";
 const FIRST_VISIT_BODY =
@@ -577,7 +580,7 @@ function CellView(props: {
     borderRadius: s(CELL_RADIUS),
   } as const;
   // Fire's `drawProgress`: 1.5 dp along the bottom edge, filled to the now line.
-  const progress = (testID: string, track: string, done: string) => (
+  const progress = (testID: string) => (
     <View
       testID={testID}
       style={{
@@ -586,7 +589,7 @@ function CellView(props: {
         bottom: 0,
         width,
         height: s(3),
-        backgroundColor: track,
+        backgroundColor: palette.progressTrack,
       }}
     >
       <View
@@ -600,7 +603,7 @@ function CellView(props: {
               timeX(nowMs, viewportStartMs, spanMs, gridWidth) - left,
             ),
           ),
-          backgroundColor: done,
+          backgroundColor: palette.progress,
         }}
       />
     </View>
@@ -637,11 +640,7 @@ function CellView(props: {
           testID="guide-cell-progress-clip"
           style={[corners, { overflow: "hidden" }]}
         >
-          {progress(
-            "guide-cell-progress",
-            palette.progressTrack,
-            palette.focus,
-          )}
+          {progress("guide-cell-progress")}
         </View>
       )}
       {filled && (
@@ -653,14 +652,27 @@ function CellView(props: {
             ...corners,
             overflow: "hidden",
             backgroundColor: palette.focus,
+            // Fire's outline, drawn inside the card.
+            borderWidth: s(FOCUS_OUTLINE),
+            borderColor: palette.ring,
           }}
         >
-          {onAir &&
-            progress(
-              "guide-cell-focus-progress",
-              palette.focusTrack,
-              palette.focusText,
-            )}
+          {onAir && progress("guide-cell-focus-progress")}
+          {/* Fire's lamp bar, 3 dp in from the card's edge; a card under 24 dp has none. */}
+          {width >= s(48) && (
+            <View
+              testID="guide-cell-lamp"
+              style={{
+                position: "absolute",
+                left: s(6 - FOCUS_OUTLINE),
+                top: (height - s(40)) / 2 - s(FOCUS_OUTLINE),
+                width: s(6),
+                height: s(40),
+                borderRadius: s(3),
+                backgroundColor: palette.ring,
+              }}
+            />
+          )}
         </FocusFill>
       )}
       <Text
@@ -1712,7 +1724,7 @@ export function Guide(props: GuideProps) {
                       // Fire `panelFocus`: a 3 dp ring and no fill. The padding and the line are less the ring,
                       // which React Native lays out and Compose draws over.
                       borderWidth: s(6),
-                      borderColor: focused ? colors.focusFill : "transparent",
+                      borderColor: focused ? palette.ring : "transparent",
                       borderRadius: s(8),
                       paddingHorizontal: s(14),
                       textAlignVertical: "center",
