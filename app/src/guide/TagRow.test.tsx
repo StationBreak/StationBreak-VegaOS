@@ -81,7 +81,7 @@ describe("TagRow", () => {
     });
     expect(style("Text")).toMatchObject({
       fontSize: 20,
-      fontFamily: "Manrope-SemiBold",
+      fontFamily: "PlusJakartaSans-SemiBold",
       fontVariant: ["tabular-nums"],
     });
   });
