@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { View } from "react-native";
 import { Text } from "../layout/Text";
-import { guideFigures, guideText } from "../layout/typography";
+import { setFontFor, SET_TABULAR } from "../layout/setType";
 import { tagsThatFit, tagText, type PanelTag } from "./panelTags";
 
 // One row of outlined tags in the details panel (Fire `TagRow`, PanelTagRow.kt): as many as fit the width, in order, the rest left out whole.
@@ -52,10 +52,20 @@ export function TagRow({
     >
       <Text
         numberOfLines={1}
-        style={{ fontSize: s(20), ...guideFigures("600"), color }}
+        style={{
+          fontSize: s(20),
+          fontFamily: setFontFor("PlusJakartaSans", "600"),
+          ...SET_TABULAR,
+          color,
+        }}
       >
         {tag.kind === "score" && (
-          <Text style={{ ...guideText("400"), color: quiet }}>
+          <Text
+            style={{
+              fontFamily: setFontFor("PlusJakartaSans", "400"),
+              color: quiet,
+            }}
+          >
             {`${tag.label} `}
           </Text>
         )}
