@@ -7,11 +7,12 @@ import { SetKeyHintRow } from "../set/SetKeyHints";
 import { SetPanel, SetSheetHeader } from "../set/SetPanel";
 import { backHint, okHint } from "../layout/keyHints";
 import { Text } from "../layout/Text";
-import { guideProse, guideText } from "../layout/typography";
+import { setFontFor, setRole } from "../layout/setType";
+import { SetRowBox } from "../set/SetRow";
 import { FAMILY_CAP_CHANNELS } from "@stationbreak/core";
-import { scaleFor } from "../layout/designScale";
-import { useGuideColors } from "../layout/GuideThemeContext";
-import type { GuideColors } from "../layout/guideTheme";
+import { dpFor } from "../layout/designScale";
+import { useGuideTheme } from "../layout/GuideThemeContext";
+import { SET_COLORS, type SetColors } from "../layout/setTheme";
 import { digitOf } from "../live/liveKeys";
 import {
   FORGOT_LABEL,
@@ -75,8 +76,8 @@ export function KidsPinPad({
   keys,
 }: KidsPinPadProps) {
   const { width } = useWindowDimensions();
-  const colors = useGuideColors();
-  const styles = useMemo(() => stylesFor(width, colors), [width, colors]);
+  const set = SET_COLORS[useGuideTheme().theme];
+  const styles = useMemo(() => stylesFor(width, set), [width, set]);
   const [entry, setEntry] = useState<PinEntry>(() => startPin(purpose, cap));
   const now = useRef(entry);
   now.current = entry;
@@ -248,19 +249,19 @@ export function KidsPinPad({
         {padRows(forgettable).map((row, r) => (
           <View key={r} style={styles.padRow}>
             {row.map((key) => (
-              <View
+              <SetRowBox
                 key={key}
+                focused={key === entry.focus}
                 style={[
                   styles.key,
                   (key === "delete" || key === "forgot") && styles.keyWide,
-                  key === entry.focus && styles.focused,
                 ]}
                 role="button"
                 aria-label={keyLabel(key)}
                 aria-selected={key === entry.focus}
               >
                 <Text style={styles.keyText}>{keyLabel(key)}</Text>
-              </View>
+              </SetRowBox>
             ))}
           </View>
         ))}
@@ -281,67 +282,70 @@ const keyLabel = (key: string): string =>
   key === "delete" ? "Delete" : key === "forgot" ? FORGOT_LABEL : key;
 
 // Sized like the sheet and the question: written for a 1920-wide screen and scaled by the real width (layout/designScale.ts).
-function stylesFor(width: number, colors: GuideColors) {
-  const s = scaleFor(width);
+function stylesFor(width: number, set: SetColors) {
+  const dp = dpFor(width);
+  const sentence = setRole("sentence", width);
+  // Fire `guideProse`: 1.2x the size.
+  const prose = (sentence.fontSize ?? 0) * 1.2;
   return StyleSheet.create({
+    // Fire `GuideKidsPin` in the set's look: the cap line 13 sp, the prompt and the notice 14 sp.
     cap: {
-      color: colors.textSecondary,
-      ...guideProse(s(28)),
-      marginTop: s(12),
+      ...setRole("subLine", width),
+      color: set.textSecondary,
+      marginTop: dp(6),
+      paddingHorizontal: dp(10),
     },
     prompt: {
-      color: colors.textPrimary,
-      ...guideProse(s(32), "500"),
-      marginTop: s(24),
+      ...sentence,
+      lineHeight: prose,
+      color: set.textPrimary,
+      marginTop: dp(12),
       textAlign: "center",
     },
     dots: {
       flexDirection: "row",
       justifyContent: "center",
-      marginTop: s(24),
+      columnGap: dp(12),
+      marginTop: dp(12),
     },
     dot: {
-      width: s(24),
-      height: s(24),
-      borderRadius: s(12),
-      borderWidth: s(3),
-      borderColor: colors.textSecondary,
-      marginHorizontal: s(12),
+      width: dp(12),
+      height: dp(12),
+      borderRadius: dp(12) / 2,
+      borderWidth: dp(1.5),
+      borderColor: set.textSecondary,
     },
     dotFilled: {
-      backgroundColor: colors.textPrimary,
-      borderColor: colors.textPrimary,
+      backgroundColor: set.textPrimary,
+      borderColor: set.textPrimary,
     },
     // A room of its own, so the pad does not move when the notice comes and goes.
     noticeRoom: {
-      minHeight: s(72),
+      minHeight: dp(36),
       justifyContent: "center",
-      marginVertical: s(8),
+      marginVertical: dp(4),
     },
     notice: {
-      color: colors.textPrimary,
-      ...guideProse(s(28)),
+      ...sentence,
+      lineHeight: prose,
+      color: set.textPrimary,
       textAlign: "center",
     },
-    pad: { alignItems: "center" },
-    padRow: { flexDirection: "row", marginTop: s(8) },
+    // Fire `PinPad`: 56 by 36 dp keys 4 dp apart, each a set row; Delete and Forgot PIN? span the five columns.
+    pad: { alignItems: "center", rowGap: dp(4) },
+    padRow: { flexDirection: "row", columnGap: dp(4) },
     key: {
-      width: s(88),
+      width: dp(56),
+      minHeight: dp(36),
       alignItems: "center",
-      paddingVertical: s(14),
-      marginHorizontal: s(4),
-      borderWidth: s(3),
-      borderColor: "transparent",
-      borderRadius: s(8),
+      justifyContent: "center",
     },
-    keyWide: { width: s(88) * 5 + s(8) * 4 },
+    keyWide: { width: dp(56) * 5 + dp(4) * 4 },
     keyText: {
-      color: colors.textPrimary,
-      fontSize: s(32),
-      ...guideText("500"),
+      color: set.textPrimary,
+      fontFamily: setFontFor("PlusJakartaSans", "500"),
+      fontSize: dp(16),
     },
-    // A ring marks the focus, not only a colour.
-    focused: { borderColor: colors.focusFill, backgroundColor: colors.page },
     hints: { marginTop: "auto" },
   });
 }
