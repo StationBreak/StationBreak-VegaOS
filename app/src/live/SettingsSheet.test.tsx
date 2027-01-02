@@ -5,9 +5,8 @@ import { SettingsSheet } from "./SettingsSheet";
 import { LOCKED_NOTE, type FamilyView } from "./settingsSheet";
 import { UPDATING_LINE } from "../libraries/updateLine";
 import { scaleFor } from "../layout/designScale";
-import { leftPanelStyle } from "../layout/fitLayout";
+import { SET_COLORS } from "../layout/setTheme";
 import { GUIDE_COLORS } from "../layout/guideTheme";
-import { safeInsets } from "../layout/screenFit";
 import {
   FIT_CASES,
   flatStyle,
@@ -146,8 +145,8 @@ describe("SettingsSheet", () => {
         )[0].props.style,
       );
     expect(styleOf("Settings")).toMatchObject({
-      fontSize: s(48),
-      fontFamily: "Manrope-SemiBold",
+      fontSize: s(44),
+      fontFamily: "Jost-Bold",
     });
     expect(styleOf("PICTURE")).toMatchObject({
       fontSize: s(20),
@@ -330,8 +329,7 @@ describe("SettingsSheet", () => {
         const { tree } = await mountHosted(stored);
         const panel = tree.root.findAll(
           (n) =>
-            (n.type as unknown) === "View" &&
-            flatStyle(n.props.style).position === "absolute",
+            (n.type as unknown) === "View" && n.props.testID === "set-panel",
         )[0];
         const style = flatStyle(panel.props.style);
         const [side, edge] = marginsAt(share);
@@ -369,8 +367,7 @@ describe("SettingsSheet", () => {
       flatStyle(
         tree.root.findAll(
           (n) =>
-            (n.type as unknown) === "View" &&
-            flatStyle(n.props.style).position === "absolute",
+            (n.type as unknown) === "View" && n.props.testID === "set-panel",
         )[0].props.style,
       );
 
@@ -397,12 +394,12 @@ describe("SettingsSheet", () => {
     it("draws the sheet in the palette of the appearance: Fire's warm ink in Dark and its paper in Light", async () => {
       const dark = await mountThemed(null);
       expect(panelStyle(dark.tree).backgroundColor).toBe(
-        GUIDE_COLORS.dark.sheet,
+        SET_COLORS.dark.sheetBottom,
       );
       act(() => dark.tree.unmount());
       const light = await mountThemed("light");
       expect(panelStyle(light.tree).backgroundColor).toBe(
-        GUIDE_COLORS.light.sheet,
+        SET_COLORS.light.sheetBottom,
       );
       const colours = JSON.stringify(light.tree.toJSON());
       expect(colours).toContain(GUIDE_COLORS.light.textPrimary);
@@ -501,23 +498,6 @@ describe("SettingsSheet", () => {
         expect(flatStyle(row.props.style).alignItems).toBe("center");
         act(() => tree.unmount());
       }
-    });
-
-    it("the row's width does not depend on the fit (the panel's inner width is the same), so the same wrap holds at Safe and at Edge", () => {
-      const s = (px: number) => px;
-      const safe = leftPanelStyle(
-        s,
-        safeInsets(1920, 1080, "safe"),
-        GUIDE_COLORS.dark,
-      );
-      const edge = leftPanelStyle(
-        s,
-        safeInsets(1920, 1080, "edge"),
-        GUIDE_COLORS.dark,
-      );
-      expect(safe.width - safe.paddingLeft - safe.paddingRight).toBe(
-        edge.width - edge.paddingLeft - edge.paddingRight,
-      );
     });
   });
 });

@@ -340,9 +340,7 @@ describe("SignOutQuestion", () => {
         );
       });
       const panel = tree.root.find(
-        (n) =>
-          (n.type as unknown) === "View" &&
-          flatStyle(n.props.style).position === "absolute",
+        (n) => (n.type as unknown) === "View" && n.props.testID === "set-panel",
       );
       const style = flatStyle(panel.props.style);
       const [side, edge] = marginsAt(share);

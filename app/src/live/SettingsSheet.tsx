@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { addBackListener } from "../stan/openingGate";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { Path, Svg } from "@amazon-devices/react-native-svg";
-import { KeyCap, KeyHintRow } from "../layout/KeyHintRow";
+import { KeyCap } from "../layout/KeyHintRow";
 import { Text } from "../layout/Text";
 import { guideProse, guideText } from "../layout/typography";
 import { oneLine } from "./oneLine";
@@ -11,7 +11,9 @@ import { TELETYPE_TRACKING } from "../guide/MetaRow";
 import { traceFields } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
 import { EdgeFade, FADE_OPACITIES } from "../layout/EdgeFade";
-import { leftPanelStyle } from "../layout/fitLayout";
+import { SetKeyHintRow } from "../set/SetKeyHints";
+import { SetPanel, SetPanelGround, SetSheetHeader } from "../set/SetPanel";
+import { SET_COLORS, type SetColors } from "../layout/setTheme";
 import { useChannelChange } from "../layout/ChannelChangeContext";
 import {
   CHANNEL_CHANGE_LABELS,
@@ -204,9 +206,10 @@ export function SettingsSheet({
       : r === "screenFit"
         ? FITS.indexOf(fit)
         : CHANGES.indexOf(change);
+  const set = SET_COLORS[theme];
   const styles = useMemo(
-    () => stylesFor(width, insets, colors),
-    [width, insets, colors],
+    () => stylesFor(width, insets, colors, set),
+    [width, insets, colors, set],
   );
   const close = useRef(onClose);
   close.current = onClose;
@@ -388,21 +391,20 @@ export function SettingsSheet({
   }, []);
 
   return (
-    <View style={styles.panel}>
+    <SetPanel scrim>
       <View
         testID="settings-inner"
         style={styles.inner}
         aria-hidden={guideShown}
         onLayout={(e) => measure("inner", e.nativeEvent.layout.height)}
       >
-        <Text
+        <View
           testID="settings-title"
           style={styles.title}
-          role="heading"
           onLayout={(e) => measure("title", e.nativeEvent.layout.height)}
         >
-          Settings
-        </Text>
+          <SetSheetHeader title="Settings" />
+        </View>
         <View
           testID="settings-rows"
           style={[
@@ -516,7 +518,7 @@ export function SettingsSheet({
           {fades.top && (
             <EdgeFade
               edge="top"
-              color={colors.sheet}
+              color={set.sheetTop}
               stripHeight={scaleFor(width)(FADE_STRIP)}
               id="settings-fade-top"
             />
@@ -524,7 +526,7 @@ export function SettingsSheet({
           {fades.bottom && (
             <EdgeFade
               edge="bottom"
-              color={colors.sheet}
+              color={set.sheetBottom}
               stripHeight={scaleFor(width)(FADE_STRIP)}
               id="settings-fade-bottom"
             />
@@ -545,12 +547,12 @@ export function SettingsSheet({
             styles={styles}
           />
           <View style={styles.hints}>
-            <KeyHintRow pairs={hintsOf(row, family)} />
+            <SetKeyHintRow pairs={hintsOf(row, family)} />
           </View>
         </View>
       </View>
       {guideShown && <UserGuide styles={styles} />}
-    </View>
+    </SetPanel>
   );
 }
 
@@ -566,7 +568,8 @@ function UserGuide({ styles }: { styles: ReturnType<typeof stylesFor> }) {
       aria-live="polite"
       aria-label="QR code for the user guide. The address is stationbreak.tv slash guide."
     >
-      <Text style={styles.title}>User guide</Text>
+      <SetPanelGround />
+      <SetSheetHeader title="User guide" breadcrumb="Help" />
       <View style={styles.guideBody}>
         <Svg
           width={styles.qr.width}
@@ -581,7 +584,7 @@ function UserGuide({ styles }: { styles: ReturnType<typeof stylesFor> }) {
           stationbreak.tv/guide
         </Text>
       </View>
-      <KeyHintRow pairs={[backHint("Close")]} />
+      <SetKeyHintRow pairs={[backHint("Close")]} />
     </View>
   );
 }
@@ -645,27 +648,17 @@ function CapSegments({
 }
 
 // Sized like the guide and the question: written for a 1920-wide screen and scaled by the real width (layout/designScale.ts).
-function stylesFor(width: number, insets: Insets, colors: GuideColors) {
+function stylesFor(
+  width: number,
+  insets: Insets,
+  colors: GuideColors,
+  set: SetColors,
+) {
   const s = scaleFor(width);
   return StyleSheet.create({
-    panel: {
-      position: "absolute",
-      left: 0,
-      top: 0,
-      bottom: 0,
-      ...leftPanelStyle(s, insets, colors),
-      backgroundColor: colors.sheet,
-    },
     // Sizes and spacing are Fire's (`SheetMeasures`, GuideSettingsSheet.kt), two design pixels to the dp. The gap under the title is padding,
     // so the title's measured height (`rowsHeightFor`) includes it.
-    title: {
-      color: colors.textPrimary,
-      fontSize: s(48),
-      lineHeight: s(48),
-      paddingHorizontal: s(20),
-      paddingBottom: s(8),
-      ...guideText("600"),
-    },
+    title: { paddingBottom: s(8) },
     flag: {
       ...teletype(s(20), TELETYPE_TRACKING, colors.sectionFlag),
       paddingHorizontal: s(20),
@@ -784,7 +777,7 @@ function stylesFor(width: number, insets: Insets, colors: GuideColors) {
       paddingTop: insets.top,
       paddingBottom: insets.bottom,
       paddingRight: s(32),
-      backgroundColor: colors.sheet,
+      backgroundColor: set.sheetBottom,
     },
     guideBody: { flex: 1, alignItems: "center", gap: s(24) },
     qr: { width: s(444) },

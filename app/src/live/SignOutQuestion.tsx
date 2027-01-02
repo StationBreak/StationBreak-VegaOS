@@ -6,7 +6,8 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { KeyHintRow } from "../layout/KeyHintRow";
+import { SetKeyHintRow } from "../set/SetKeyHints";
+import { SetPanel, SetSheetHeader } from "../set/SetPanel";
 import { SpokenFocus } from "../layout/SpokenFocus";
 import { backHint, okHint } from "../layout/keyHints";
 import { Text } from "../layout/Text";
@@ -14,11 +15,8 @@ import { guideProse, guideText } from "../layout/typography";
 import { oneLine } from "./oneLine";
 import { monotonicMs } from "../input/quietGate";
 import { scaleFor } from "../layout/designScale";
-import { leftPanelStyle } from "../layout/fitLayout";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import type { GuideColors } from "../layout/guideTheme";
-import { useSafeInsets } from "../layout/ScreenFitContext";
-import type { Insets } from "../layout/screenFit";
 import {
   openQuestion,
   pressQuestion,
@@ -96,12 +94,8 @@ export function SignOutQuestion({
   // How many times the question has asked (1 on open, +1 each time a failed sign-out has it ask again): each asking is spoken once.
   const [asked, setAsked] = useState(1);
   const { width } = useWindowDimensions();
-  const insets = useSafeInsets();
   const colors = useGuideColors();
-  const styles = useMemo(
-    () => stylesFor(width, insets, colors),
-    [width, insets, colors],
-  );
+  const styles = useMemo(() => stylesFor(width, colors), [width, colors]);
   const stay = useRef(onStay);
   stay.current = onStay;
   const out = useRef(onSignOut);
@@ -171,10 +165,8 @@ export function SignOutQuestion({
     );
   }, [asked]);
   return (
-    <View style={styles.panel}>
-      <Text style={styles.title} role="heading">
-        Sign out?
-      </Text>
+    <SetPanel>
+      <SetSheetHeader title="Sign out?" />
       {name !== null && (
         <Text
           style={styles.note}
@@ -224,10 +216,10 @@ export function SignOutQuestion({
       )}
       {(!busy || notTold) && (
         <View style={styles.hints}>
-          <KeyHintRow pairs={notTold ? GO_ON_HINTS : HINTS} />
+          <SetKeyHintRow pairs={notTold ? GO_ON_HINTS : HINTS} />
         </View>
       )}
-    </View>
+    </SetPanel>
   );
 }
 
@@ -238,26 +230,11 @@ const HINTS = [okHint("Choose"), backHint("Stay signed in")];
 const GO_ON_HINTS = [okHint("Go on"), backHint("Go on")];
 
 // Sized like the guide: written for a 1920-wide screen and scaled by the real width (layout/designScale.ts).
-function stylesFor(width: number, insets: Insets, colors: GuideColors) {
+function stylesFor(width: number, colors: GuideColors) {
   const s = scaleFor(width);
   return StyleSheet.create({
-    panel: {
-      position: "absolute",
-      left: 0,
-      top: 0,
-      bottom: 0,
-      ...leftPanelStyle(s, insets, colors),
-      backgroundColor: colors.sheet,
-    },
-    // Fire's `SheetMeasures`: title 24 sp, body 16, caption 14 (the "Signed in to" line), and every text 10 dp in (`RowTextPadding`), so
+    // Fire's `SheetMeasures`: body 16 sp, caption 14 (the "Signed in to" line), and every text 10 dp in (`RowTextPadding`), so
     // the lines and the answers' words share one left edge.
-    title: {
-      color: colors.textPrimary,
-      fontSize: s(48),
-      lineHeight: s(48),
-      paddingHorizontal: s(20),
-      ...guideText("600"),
-    },
     note: {
       color: colors.textSecondary,
       ...guideProse(s(28)),

@@ -2,15 +2,13 @@
 
 import React, { useMemo } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
-import { KeyHintRow } from "../layout/KeyHintRow";
+import { SetKeyHintRow } from "../set/SetKeyHints";
+import { SetPanel, SetSheetHeader } from "../set/SetPanel";
 import { Text } from "../layout/Text";
 import { scaleFor } from "../layout/designScale";
 import { guideProse, guideText } from "../layout/typography";
-import { leftPanelStyle } from "../layout/fitLayout";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import type { GuideColors } from "../layout/guideTheme";
-import { useSafeInsets } from "../layout/ScreenFitContext";
-import type { Insets } from "../layout/screenFit";
 import {
   RESET_STEPS,
   RESET_TITLE,
@@ -27,28 +25,16 @@ import {
 
 export function KidsPinReset({ state }: { readonly state: ResetState }) {
   const { width } = useWindowDimensions();
-  const insets = useSafeInsets();
   const colors = useGuideColors();
-  const styles = useMemo(
-    () => stylesFor(width, insets, colors),
-    [width, insets, colors],
-  );
+  const styles = useMemo(() => stylesFor(width, colors), [width, colors]);
   const code = state?.kind === "Code" ? state.code : null;
   return (
-    <View
-      style={styles.panel}
+    <SetPanel
       accessible
       aria-label={`${RESET_TITLE}. ${RESET_STEPS} ${spokenReset(state)}`}
       aria-live="polite"
     >
-      <Text
-        style={styles.title}
-        aria-level={1}
-        numberOfLines={1}
-        ellipsizeMode="clip"
-      >
-        {RESET_TITLE}
-      </Text>
+      <SetSheetHeader title={RESET_TITLE} breadcrumb="Family Mode" />
       <Text style={styles.steps}>{RESET_STEPS}</Text>
       <View style={styles.codeRoom}>
         {code !== null && (
@@ -61,29 +47,15 @@ export function KidsPinReset({ state }: { readonly state: ResetState }) {
         <Text style={styles.status}>{statusText(state)}</Text>
       </View>
       <View style={styles.hints}>
-        <KeyHintRow pairs={resetHint(state)} />
+        <SetKeyHintRow pairs={resetHint(state)} />
       </View>
-    </View>
+    </SetPanel>
   );
 }
 
-function stylesFor(width: number, insets: Insets, colors: GuideColors) {
+function stylesFor(width: number, colors: GuideColors) {
   const s = scaleFor(width);
   return StyleSheet.create({
-    panel: {
-      position: "absolute",
-      left: 0,
-      top: 0,
-      bottom: 0,
-      ...leftPanelStyle(s, insets, colors),
-      backgroundColor: colors.sheet,
-    },
-    title: {
-      color: colors.textPrimary,
-      fontSize: s(48),
-      lineHeight: s(48),
-      ...guideText("600"),
-    },
     steps: {
       color: colors.textPrimary,
       ...guideProse(s(32)),
