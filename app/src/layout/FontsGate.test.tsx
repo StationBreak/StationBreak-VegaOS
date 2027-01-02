@@ -9,6 +9,7 @@ jest.mock("@amazon-devices/expo-font", () => ({
 }));
 
 import { FontsGate } from "./FontsGate";
+import { SET_FONT_FILES } from "./setType";
 import { FONT_FILES } from "./typography";
 
 function render(): TestRenderer.ReactTestRenderer {
@@ -27,7 +28,10 @@ describe("FontsGate", () => {
   it("loads every bundled font and draws nothing until they are ready", () => {
     mockUseFonts.mockReturnValue([false, null]);
     const r = render();
-    expect(mockUseFonts).toHaveBeenCalledWith(FONT_FILES);
+    expect(mockUseFonts).toHaveBeenCalledWith({
+      ...FONT_FILES,
+      ...SET_FONT_FILES,
+    });
     expect(r.toJSON()).toBeNull();
   });
 

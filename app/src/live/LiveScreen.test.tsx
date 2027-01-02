@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
-import { STAN_COLORS, STAN_GROUND } from "../stan/stanStyle";
+import { STAN_GROUND } from "../stan/stanStyle";
 import React from "react";
 import {
   BackHandler,
@@ -27,6 +27,7 @@ import {
   NO_SUCH_CHANNEL_MS,
 } from "./digitEntry";
 import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
+import { SET_COLORS } from "../layout/setTheme";
 import {
   FIT_CASES,
   flatStyle,
@@ -5244,8 +5245,13 @@ describe("LiveScreen", () => {
       withAlpha(dark.page, 0.92),
       "#000000",
       "transparent",
-      // The station card's ground (Fire's, not the guide's): its edge colour, behind the lift.
+      // The station card's ground in the guide's corner (Fire's, not the guide's): its edge colour, behind the lift.
       STAN_GROUND.edge,
+      // The full card's slate: the chassis, the tube's glass, the sign-off's clock and the status line.
+      SET_COLORS.dark.chassis,
+      SET_COLORS.dark.tubeGlass,
+      SET_COLORS.dark.textPrimary,
+      SET_COLORS.dark.statusAmber,
     ]);
     const drawn = (tree: ReactTestRenderer) =>
       [
@@ -5287,7 +5293,7 @@ describe("LiveScreen", () => {
       for (const stored of [null, "light"]) {
         const tree = await open(stored);
         expect(textColour(tree, "TUNING CHANNEL 1")).toBe(
-          STAN_COLORS.dark.accent,
+          SET_COLORS.dark.statusAmber,
         );
         const banner = strip(tree);
         expect(flatStyle(banner.props.style).backgroundColor).toBe(

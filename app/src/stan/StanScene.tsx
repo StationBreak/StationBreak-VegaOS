@@ -126,7 +126,7 @@ function Spark({
 
 /** The moon and the stars behind a sleeper, in stage units scaled by `k` pixels. */
 function Sky({ k, still }: { readonly k: number; readonly still: boolean }) {
-  const { x, y, r, bite } = MOON;
+  const { x, y, r, path } = MOON;
   return (
     <>
       <Svg
@@ -135,15 +135,7 @@ function Sky({ k, still }: { readonly k: number; readonly still: boolean }) {
         height={r * 2 * k}
         viewBox={`${x - r} ${y - r} ${r * 2} ${r * 2}`}
       >
-        <Path
-          d={`M${x - r} ${y} a${r} ${r} 0 1 0 ${r * 2} 0 a${r} ${r} 0 1 0 ${-r * 2} 0 Z`}
-          fill={PAINT.cream}
-        />
-        {/* The ground is flat Ink, so the bite is cut with Ink, not clipped. */}
-        <Path
-          d={`M${bite.x - bite.r} ${bite.y} a${bite.r} ${bite.r} 0 1 0 ${bite.r * 2} 0 a${bite.r} ${bite.r} 0 1 0 ${-bite.r * 2} 0 Z`}
-          fill={PAINT.ink}
-        />
+        <Path d={path} fill={PAINT.cream} />
       </Svg>
       {STARS.map(([sx, sy, sr], i) => (
         <Star
