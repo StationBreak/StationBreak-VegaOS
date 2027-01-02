@@ -22,7 +22,8 @@ import {
 } from "react-native";
 import { Text } from "../layout/Text";
 import { BandFlag } from "../layout/BandFlag";
-import { guideText, setupType } from "../layout/typography";
+import { setFontFor } from "../layout/setType";
+import { setupType } from "../layout/typography";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import {
   channelsKey,
@@ -233,6 +234,11 @@ const TYPE = {
 function typeOf(slot: keyof typeof TYPE, s: (px: number) => number) {
   const [size, line, tracking] = TYPE[slot];
   return {
+    // Fire's `ProvideSetTypography`: Jost for the large figures, Plus Jakarta Sans for the rest, at each slot's weight.
+    fontFamily:
+      slot === "headlineMedium"
+        ? setFontFor("Jost", "400")
+        : setFontFor("PlusJakartaSans", slot === "titleMedium" ? "500" : "400"),
     fontSize: s(size * 2),
     lineHeight: s(line * 2),
     // Not rounded: a whole pixel would be far off at a fifth of a dp.
@@ -459,7 +465,11 @@ const HouseholdLine = React.memo(function HouseholdLine(props: {
       <View style={{ flexDirection: "row", alignItems: "center" }}>
         {/* The label takes the room the state leaves, so the two never run together. */}
         <Text style={[label, { flex: 1 }]}>Use my collections</Text>
-        <Text style={[label, guideText("600")]}>{on ? "On" : "Off"}</Text>
+        <Text
+          style={[label, { fontFamily: setFontFor("PlusJakartaSans", "700") }]}
+        >
+          {on ? "On" : "Off"}
+        </Text>
       </View>
       {/* The hint wraps inside the row (Fire's own wraps): it is longer than the list is wide. */}
       <Text style={{ ...typeOf("bodyMedium", s), color: palette.dim }}>
@@ -559,7 +569,6 @@ function PanelView(props: {
             style={{
               flexShrink: 1,
               ...typeOf("titleMedium", s),
-              ...guideText("500"),
               color: palette.text,
             }}
           >
@@ -570,7 +579,6 @@ function PanelView(props: {
           <Text
             style={{
               ...typeOf("bodyMedium", s),
-              ...guideText("400"),
               color: palette.dim,
             }}
           >
@@ -643,6 +651,7 @@ function PanelView(props: {
 const noteType = (width: number) => {
   const s = scaleFor(width);
   return {
+    fontFamily: setFontFor("PlusJakartaSans", "400"),
     fontSize: s(28),
     lineHeight: s(40),
     letterSpacing: 0.2 * dpUnit(width),
@@ -945,7 +954,7 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
             <Text
               style={{
                 ...setupType("tagline", width),
-                ...guideText("400"),
+                fontFamily: setFontFor("Jost", "400"),
                 color: palette.text,
               }}
             >
@@ -996,7 +1005,6 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
         <Text
           style={{
             ...typeOf("secondary", s),
-            ...guideText("400"),
             color: palette.dim,
             paddingLeft: insets.left + s(24),
             paddingRight: s(24),

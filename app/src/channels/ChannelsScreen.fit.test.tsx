@@ -146,7 +146,7 @@ describe("the Channels screen's margins follow the screen fit", () => {
       ).props.style,
     );
     expect([title.fontSize, title.lineHeight]).toEqual([s(44), s(56)]);
-    expect(title.fontFamily).toBe("Manrope-Regular");
+    expect(title.fontFamily).toBe("Jost-Regular");
     act(() => tree.unmount());
   });
 

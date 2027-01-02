@@ -419,6 +419,42 @@ describe("the Channels screen takes each colour from its role in the palette", (
     }
   });
 
+  it("the text is in The set's faces, at Fire's weights", async () => {
+    mockMessage = "A synthetic status line";
+    const tree = await open(KEEPER, null);
+    const family = (words: (text: string) => boolean) =>
+      flatStyle(
+        tree.root.findAll(
+          (n) =>
+            (n.type as unknown) === "Text" &&
+            words([n.props.children].flat(Infinity).join("")),
+        )[0]?.props.style,
+      ).fontFamily;
+    const press = () =>
+      act(() => mockKey?.({ eventType: "select", eventKeyAction: 0 }));
+    expect(family((t) => t === "Reset channels")).toBe(
+      "PlusJakartaSans-Regular",
+    );
+    expect(family((t) => t === "On" || t === "Off")).toBe(
+      "PlusJakartaSans-Bold",
+    );
+    expect(family((t) => t === mockMessage)).toBe("PlusJakartaSans-Regular");
+    // The first row's panel: its channel's name is titleMedium.
+    press();
+    const panel = tree.root.find(
+      (n) =>
+        (n.type as unknown) === "View" &&
+        flatStyle(n.props.style).rowGap !== undefined &&
+        flatStyle(n.props.style).padding !== undefined,
+    );
+    expect(
+      panel
+        .findAll((n) => (n.type as unknown) === "Text")
+        .map((n) => flatStyle(n.props.style).fontFamily),
+    ).toContain("PlusJakartaSans-Medium");
+    act(() => tree.unmount());
+  });
+
   it("the rows, flags and panel are Fire's sizes, in dp at density 2", async () => {
     const s = (px: number) => Math.round((px * TEST_WINDOW.width) / 1920);
     const tree = await open(KEEPER, null);
