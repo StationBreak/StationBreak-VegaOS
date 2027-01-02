@@ -1,7 +1,7 @@
 import React from "react";
 import * as ReactNative from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { GUIDE_COLORS } from "../layout/guideTheme";
+import { SET_LOOK } from "./setLook";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import { Guide } from "./Guide";
 import { TagRow } from "./TagRow";
@@ -146,7 +146,7 @@ describe("the details panel's server details", () => {
       "Audience 7.8",
     ]);
     expect(tree.root.findByType(TagRow).props.stroke).toBe(
-      GUIDE_COLORS.dark.keyCapStroke,
+      SET_LOOK.dark.keyCapStroke,
     );
   });
 

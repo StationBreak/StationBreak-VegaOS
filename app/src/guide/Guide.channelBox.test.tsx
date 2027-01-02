@@ -7,6 +7,7 @@ import { StarterCatalog } from "@stationbreak/core";
 import { tagLineOf } from "./channelBox";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
 import * as quietGate from "../input/quietGate";
+import { SET_LOOK } from "./setLook";
 import { GUIDE_COLORS } from "../layout/guideTheme";
 import { KeyHintRow } from "../layout/KeyHintRow";
 import { hintRank } from "../layout/keyHints";
@@ -107,7 +108,7 @@ describe("Guide channel box identity", () => {
     const flag = box.findByType(BandFlag);
     expect(flag.props.text).toBe("KIDS · 34-66");
     expect(flag.props.accent).toBe(GUIDE_COLORS.dark.band.kids);
-    expect(flag.props.color).toBe(GUIDE_COLORS.dark.textSecondary);
+    expect(flag.props.color).toBe(SET_LOOK.dark.textSecondary);
     const words = box
       .findAll((n) => (n.type as unknown) === "Text")
       .map((n) => n.children.join(""));
@@ -148,7 +149,7 @@ describe("Guide channel box identity", () => {
       { kind: "plain", text: "BUILT-IN" },
     ]);
     // Fire's `keyCapStroke`, not the secondary text colour.
-    expect(row.props.stroke).toBe(GUIDE_COLORS.dark.keyCapStroke);
+    expect(row.props.stroke).toBe(SET_LOOK.dark.keyCapStroke);
   });
 
   it("sizes the tag line at Fire's 13 sp on 15, and On now / Next at 11 sp", () => {
@@ -205,7 +206,7 @@ describe("Guide channel column hint", () => {
       "OK About this channel   \u25B8 Back to programmes   Menu Open the menu",
     );
     expect(textStyle(tree, "\u25B8").borderColor).toBe(
-      GUIDE_COLORS.dark.keyCapStroke,
+      SET_LOOK.dark.keyCapStroke,
     );
     expect(textStyle(tree, "OK Watch \u00B7 Right Programmes")).toBeUndefined();
     const pairs = tree.root.findByType(KeyHintRow).props.pairs;
