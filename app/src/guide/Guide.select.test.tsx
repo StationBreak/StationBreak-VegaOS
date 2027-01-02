@@ -411,7 +411,7 @@ describe("the menu sheet (Fire: GuideMenu.kt, a left sheet over the dimmed guide
     const entry = (name: string) => texts().find((t) => t.text === name);
     key("down");
     expect(entry("Channels")?.style).toMatchObject({
-      borderColor: c.focusFill,
+      borderColor: paletteFor(c).ring,
       color: paletteFor(c).text,
     });
     expect(entry("Channels")?.style.backgroundColor).toBeUndefined();
@@ -421,11 +421,11 @@ describe("the menu sheet (Fire: GuideMenu.kt, a left sheet over the dimmed guide
     });
     key("down");
     expect(entry("Settings")?.style).toMatchObject({
-      borderColor: c.focusFill,
+      borderColor: paletteFor(c).ring,
     });
     key("up");
     expect(entry("Channels")?.style).toMatchObject({
-      borderColor: c.focusFill,
+      borderColor: paletteFor(c).ring,
     });
   });
 });

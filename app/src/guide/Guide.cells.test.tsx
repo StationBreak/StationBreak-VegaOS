@@ -8,7 +8,7 @@ import {
 } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { DAY_START, MIN, dayOf } from "../live/liveFixtures";
-import { GUIDE_COLORS, withAlpha } from "../layout/guideTheme";
+import { GUIDE_COLORS } from "../layout/guideTheme";
 import { GuideThemeProvider } from "../layout/GuideThemeContext";
 import { ScreenFitProvider } from "../layout/ScreenFitContext";
 import type { ScreenFit } from "../layout/screenFit";
@@ -169,10 +169,10 @@ const ROW: [number, number, string | null][] = [
 ];
 
 describe("a cell's title", () => {
-  it("is one 13 sp Medium line, cream at rest and ink on the focus, at one weight", () => {
+  it("is one 13 sp Medium line, in the set's text at rest and on the focus, at one weight", () => {
     const tree = mount(ROW);
     for (const [title, color] of [
-      ["Series A", C.focusText],
+      ["Series A", paletteFor(C).focusText],
       ["Series B", paletteFor(C).text],
     ]) {
       const node = cellText(tree, title!)!;
@@ -204,12 +204,12 @@ describe("a cell's title", () => {
 });
 
 describe("an episode cell's second line", () => {
-  it("is S1 E2 or E7 in 11 sp Regular, secondary at rest and faded ink on the focus", () => {
+  it("is S1 E2 or E7 in 11 sp Regular, in the secondary text at rest and on the focus", () => {
     const tree = mount(ROW);
     expect(styleOf(cellText(tree, "S1 E2")!)).toMatchObject({
       fontSize: 22,
       fontFamily: "Manrope-Regular",
-      color: withAlpha(C.focusText, 0.9),
+      color: paletteFor(C).focusDim,
     });
     expect(styleOf(cellText(tree, "E7")!).color).toBe(paletteFor(C).dim);
   });
@@ -363,7 +363,7 @@ describe("the progress line of a cell on now", () => {
   });
 
   it.each(["dark", "light"] as const)(
-    "is the progress colours at rest and ink on the focus (%s)",
+    "is the same progress colours at rest and on the focus (%s)",
     (theme) => {
       const c = GUIDE_COLORS[theme];
       const tree = mount(ROW, 10, theme);
@@ -373,11 +373,11 @@ describe("the progress line of a cell on now", () => {
         );
       expect(colours("guide-cell-progress")).toEqual([
         paletteFor(c).progressTrack,
-        c.focusFill,
+        paletteFor(c).progress,
       ]);
       expect(colours("guide-cell-focus-progress")).toEqual([
-        withAlpha(c.focusText, 0.2),
-        c.focusText,
+        paletteFor(c).progressTrack,
+        paletteFor(c).progress,
       ]);
     },
   );
@@ -389,13 +389,20 @@ describe("the progress line of a cell on now", () => {
 });
 
 describe("a cell at rest", () => {
-  it("is a fill alone, as is the focus: no outline on either", () => {
+  it("is a fill alone; the focus has an amber outline and a lamp bar", () => {
     const tree = mount(ROW);
     // The focus fill lies over the card's own.
     expect(cellOf(tree, "Series A").backgroundColor).toBe(paletteFor(C).cell);
     expect(styleOf(hosts(tree, "guide-cell-focus")[0]!)).toMatchObject({
-      backgroundColor: C.focusFill,
+      backgroundColor: paletteFor(C).focus,
       borderRadius: 4,
+      borderWidth: 4,
+      borderColor: paletteFor(C).ring,
+    });
+    expect(styleOf(hosts(tree, "guide-cell-lamp")[0]!)).toMatchObject({
+      width: 6,
+      height: 40,
+      backgroundColor: paletteFor(C).ring,
     });
     for (const title of ["Series A", "Series B"]) {
       const cell = cellOf(tree, title);

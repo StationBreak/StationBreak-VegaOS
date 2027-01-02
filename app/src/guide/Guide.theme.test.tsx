@@ -140,12 +140,14 @@ describe("the guide takes each colour from its role in the palette", () => {
           (t) => t.style.color === SET_COLORS[theme].textSecondary,
         ),
       ).toBe(true);
-      // The focused cell: the focus fill and the text on the fill.
-      const focused = v.filter((s) => s.backgroundColor === c.focusFill);
-      expect(focused.length).toBeGreaterThan(0);
-      expect(textsOf(tree).some((t) => t.style.color === c.focusText)).toBe(
-        true,
+      // The focused cell: the set's faint amber fill, the text unchanged.
+      const focused = v.filter(
+        (s) => s.backgroundColor === paletteFor(c).focus,
       );
+      expect(focused.length).toBeGreaterThan(0);
+      expect(
+        textsOf(tree).some((t) => t.style.color === paletteFor(c).focusText),
+      ).toBe(true);
       // A cell that is not focused is the card fill.
       const resting = tree.root.findAll(
         (n) => typeof n.type === "string" && n.props["aria-selected"] === false,
