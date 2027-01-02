@@ -172,7 +172,9 @@ it("tells a screen reader which button is selected", () => {
 describe("the controls on The Set's slate", () => {
   const set = SET_COLORS.dark;
   const slate = (node: React.ReactElement) =>
-    mount(<SetLookContext.Provider value>{node}</SetLookContext.Provider>);
+    mount(
+      <SetLookContext.Provider value="dark">{node}</SetLookContext.Provider>,
+    );
   const flat = (node: { props: { style?: unknown } }) =>
     StyleSheet.flatten(node.props.style as never) as Record<string, unknown>;
 
@@ -221,4 +223,29 @@ describe("the controls on The Set's slate", () => {
     });
     act(() => tree.unmount());
   });
+});
+
+it("draws the set controls in light where the screen provides light", () => {
+  const light = SET_COLORS.light;
+  const tree = mount(
+    <SetLookContext.Provider value="light">
+      <SetupField
+        label="Channel name"
+        hint="For example"
+        value=""
+        onChangeText={() => undefined}
+      />
+    </SetLookContext.Provider>,
+  );
+  const field = tree.root.find(
+    (n) =>
+      n.props.placeholder !== undefined &&
+      typeof n.props.onFocus === "function",
+  );
+  expect(StyleSheet.flatten(field.props.style)).toMatchObject({
+    backgroundColor: light.fieldFill,
+    color: light.textPrimary,
+  });
+  expect(field.props.selectionColor).toBe(light.focusAmber);
+  act(() => tree.unmount());
 });

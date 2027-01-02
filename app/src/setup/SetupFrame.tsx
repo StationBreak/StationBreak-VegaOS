@@ -12,7 +12,11 @@ import {
 import { Path, Svg } from "@amazon-devices/react-native-svg";
 import { trace } from "../debugTrace";
 import { useGuideColors } from "../layout/GuideThemeContext";
-import { withAlpha, type GuideColors } from "../layout/guideTheme";
+import {
+  withAlpha,
+  type GuideColors,
+  type GuideTheme,
+} from "../layout/guideTheme";
 import { SET_COLORS, SET_FOCUS, SET_RADIUS } from "../layout/setTheme";
 import { setFontFor } from "../layout/setType";
 import { Text } from "../layout/Text";
@@ -22,7 +26,7 @@ import { useSetupType } from "../layout/useSetupType";
 import { stepMarker } from "./setupText";
 
 // The parts the setup screens share (the Fire app's `SetupColumn`, `StepHeadline`, `TvTextField`, `ServerButton`).
-// The controls have two looks: The Set's under `SetLookContext` (on `SetupSlate`: every setup screen), else the older one, which the
+// The controls have two looks: The Set's under `SetLookContext` (every setup screen provides night), else the older one, which the
 // channel builder's screens still use.
 
 // A fixed on-screen label as a trace word ("Sign in" -> "sign-in"). Only the screen's own labels pass through it.
@@ -37,11 +41,16 @@ const GAP = 24;
 /** Fire's `HINT_ALPHA`. */
 const HINT_ALPHA = 0.9;
 
-/** True on The Set's setup slate, which is night in either appearance: the controls draw Fire's `SetFocusStyle` and faces. */
-export const SetLookContext = React.createContext(false);
+/**
+ * The Set's appearance where the controls draw Fire's `SetFocusStyle` and faces, null for the older look. The setup slate is night in
+ * either appearance; a screen that follows the viewer provides their own.
+ */
+export const SetLookContext = React.createContext<GuideTheme | null>(null);
 
-const useSetupStyles = () =>
-  useScaledStyles(useContext(SetLookContext) ? setStylesFor : guideStylesFor);
+const useSetupStyles = () => {
+  const look = useContext(SetLookContext);
+  return useScaledStyles(look === null ? guideStylesFor : SET_STYLES_FOR[look]);
+};
 
 /** True under a dialog: the screen is still drawn, but the remote and a screen reader reach none of it. */
 export const CoveredContext = React.createContext(false);
@@ -199,7 +208,8 @@ export const SetupField = (props: {
   const styles = useSetupStyles();
   const type = useSetupType();
   const colors = useGuideColors();
-  const set = useContext(SetLookContext);
+  const look = useContext(SetLookContext);
+  const set = look === null ? null : SET_COLORS[look];
   const [focused, setFocused] = useState(false);
   const covered = useContext(CoveredContext);
   return (
@@ -220,12 +230,12 @@ export const SetupField = (props: {
       onSubmitEditing={props.onSubmit}
       placeholder={props.hint}
       placeholderTextColor={
-        set
-          ? withAlpha(SET_COLORS.dark.textSecondary, HINT_ALPHA)
-          : colors.textSecondary
+        set === null
+          ? colors.textSecondary
+          : withAlpha(set.textSecondary, HINT_ALPHA)
       }
       // The caret (Fire's amber cursor); Vega's `cursorColor` is Android Vega only.
-      selectionColor={set ? SET_COLORS.dark.focusAmber : undefined}
+      selectionColor={set?.focusAmber}
       editable={props.editable !== false}
       secureTextEntry={props.secure === true}
       keyboardType={props.keyboardType ?? "default"}
@@ -287,12 +297,13 @@ const PROBLEM_BADGE =
 /** Fire's problem icon: colour is never the only signal of an error. */
 export const ProblemIcon = () => {
   const { width } = useWindowDimensions();
+  const look = useContext(SetLookContext);
   const size = dpFor(width)(32);
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" aria-label="Problem">
       <Path
         d={PROBLEM_BADGE}
-        fill={SET_COLORS.dark.coralPilot}
+        fill={SET_COLORS[look ?? "dark"].coralPilot}
         fillRule="evenodd"
       />
     </Svg>
@@ -451,23 +462,30 @@ const guideStylesFor = (c: GuideColors, dp: (n: number) => number) =>
   );
 
 /** Fire's `SetFocusStyle` and `SetupTheme`: Jost headlines, Plus Jakarta Sans, and one amber outline with a faint fill. */
-const setStylesFor = (_: GuideColors, dp: (n: number) => number) => {
-  const set = SET_COLORS.dark;
-  return sheet(
-    {
-      text: set.textPrimary,
-      muted: set.textSecondary,
-      error: set.coralPilot,
-      control: set.fieldFill,
-      line: set.fieldBorder,
-      radius: SET_RADIUS.field,
-      focusLine: set.focusAmber,
-      focusFill: set.focusFill,
-      focusText: set.textPrimary,
-      ring: SET_FOCUS.outlineWidth,
-      heading: { fontFamily: setFontFor("Jost", "700") },
-      reading: { fontFamily: setFontFor("PlusJakartaSans", "400") },
-    },
-    dp,
-  );
+const setStylesOf = (look: GuideTheme) => {
+  const set = SET_COLORS[look];
+  return (_: GuideColors, dp: (n: number) => number) =>
+    sheet(
+      {
+        text: set.textPrimary,
+        muted: set.textSecondary,
+        error: set.coralPilot,
+        control: set.fieldFill,
+        line: set.fieldBorder,
+        radius: SET_RADIUS.field,
+        focusLine: set.focusAmber,
+        focusFill: set.focusFill,
+        focusText: set.textPrimary,
+        ring: SET_FOCUS.outlineWidth,
+        heading: { fontFamily: setFontFor("Jost", "700") },
+        reading: { fontFamily: setFontFor("PlusJakartaSans", "400") },
+      },
+      dp,
+    );
+};
+
+// One function for each appearance, so that useScaledStyles keeps its sheet.
+const SET_STYLES_FOR = {
+  dark: setStylesOf("dark"),
+  light: setStylesOf("light"),
 };

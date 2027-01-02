@@ -227,7 +227,7 @@ export const SetupSlate = ({
   const stan = useDoze(cue);
   return (
     <GuideThemeProvider theme="dark" setTheme={keepTheme}>
-      <SetLookContext.Provider value>
+      <SetLookContext.Provider value="dark">
         <SlateScaffold signOff={stage !== "centre"}>
           <Wash />
           {stage === "corner" ? (

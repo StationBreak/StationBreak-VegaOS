@@ -35,7 +35,7 @@ export const CleartextDialog = ({
     return () => sub.remove();
   }, [onCancel]);
   return (
-    <SetLookContext.Provider value>
+    <SetLookContext.Provider value="dark">
       <View style={styles.scrim} testID="cleartext-dialog">
         {/* The platform's trap: focus stays on the card whatever Vega makes of `focusable={false}` behind it. */}
         <TVFocusGuideView
