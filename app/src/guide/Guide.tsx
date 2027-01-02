@@ -60,7 +60,6 @@ import type { ChannelHoldings } from "@stationbreak/core";
 import { trace } from "../debugTrace";
 import { scaleFor } from "../layout/designScale";
 import { pictureRect } from "../layout/pictureRect";
-import { useGuideColors } from "../layout/GuideThemeContext";
 import { sheetEdgeLine } from "../layout/fitLayout";
 import { useSafeInsets } from "../layout/ScreenFitContext";
 import {
@@ -72,7 +71,12 @@ import {
 import { usePictureLabelCovered } from "./labelCover";
 import { pictureLabelOf, type PictureLead } from "./pictureLabel";
 import { useThemedStyles } from "../layout/useThemedStyles";
+import {
+  GuideColorsOverride,
+  useGuideTheme,
+} from "../layout/GuideThemeContext";
 import { paletteFor, useGuidePalette } from "./guidePalette";
+import { SET_LOOK } from "./setLook";
 import { guideVertical } from "./guideInsets";
 import type { Insets } from "../layout/screenFit";
 import { ChannelMark } from "../marks/ChannelMark";
@@ -303,7 +307,7 @@ function ChannelBox(props: {
   room: number | null;
 }) {
   const palette = useGuidePalette();
-  const colors = useGuideColors();
+  const colors = SET_LOOK[useGuideTheme().theme];
   const { row, identity, plays, held, nowMs, words, initials, s, room } = props;
   const band = numberBandOf(row.channelNumber);
   const tagLine = identity === null ? null : tagLineOf(identity, plays);
@@ -728,7 +732,7 @@ function CellView(props: {
 
 export function Guide(props: GuideProps) {
   const palette = useGuidePalette();
-  const colors = useGuideColors();
+  const colors = SET_LOOK[useGuideTheme().theme];
   const styles = useThemedStyles(stylesFor);
   const { days, nextDays, nowMs, describe, onTune, onClose, onMenu, onAbout } =
     props;
@@ -1140,7 +1144,9 @@ export function Guide(props: GuideProps) {
       style={{ marginTop: s(12), flexShrink: 0 }}
       onLayout={(e) => setHintHeight(e.nativeEvent.layout.height)}
     >
-      <KeyHintRow fit pairs={pairs} />
+      <GuideColorsOverride colors={colors}>
+        <KeyHintRow fit pairs={pairs} />
+      </GuideColorsOverride>
     </View>
   );
 
@@ -1292,7 +1298,7 @@ export function Guide(props: GuideProps) {
                                 nowWord={NOW}
                                 meta={programme.meta}
                                 s={s}
-                                accent={colors.focusFill}
+                                accent={colors.nowLine}
                                 color={palette.dim}
                               />
                             ),

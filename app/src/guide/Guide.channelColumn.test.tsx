@@ -2,7 +2,7 @@ import React from "react";
 import * as ReactNative from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { T0, MIN, dayOf } from "./testFixtures";
-import { GUIDE_COLORS } from "../layout/guideTheme";
+import { SET_LOOK } from "./setLook";
 import { scaleFor } from "../layout/designScale";
 import { flatStyle, withTheme } from "../layout/testing";
 import { Guide } from "./Guide";
@@ -23,7 +23,7 @@ jest.mock("../debugTrace", () => ({
   errorClass: () => "error",
 }));
 
-const C = GUIDE_COLORS.dark;
+const C = SET_LOOK.dark;
 const s = scaleFor(ReactNative.Dimensions.get("window").width);
 // Numbers either side of the band edges: Tots, Tots, Kids, Adults.
 const DAYS = [1, 2, 40, 200].map((n) =>
@@ -237,7 +237,7 @@ describe("the guide's channel column", () => {
   });
 
   it("takes the Light theme's colours", async () => {
-    const L = GUIDE_COLORS.light;
+    const L = SET_LOOK.light;
     let tree!: ReactTestRenderer;
     await act(async () => {
       tree = create(withTheme(guide(2), "light"));

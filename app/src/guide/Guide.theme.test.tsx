@@ -3,6 +3,7 @@ import { StyleSheet } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { Guide } from "./Guide";
 import { paletteFor } from "./guidePalette";
+import { SET_LOOK } from "./setLook";
 import { GUIDE_COLORS, withAlpha, type GuideTheme } from "../layout/guideTheme";
 import { SET_COLORS } from "../layout/setTheme";
 import { flatStyle, withTheme } from "../layout/testing";
@@ -103,6 +104,10 @@ describe("the guide takes each colour from its role in the palette", () => {
       const allowed = new Set<string>([
         ...(Object.values(c).filter((v) => v !== null) as string[]),
         ...(Object.values(paletteFor(c)) as string[]),
+        // The set's look, which the channel tiles and the box draw in.
+        ...(Object.values(SET_LOOK[theme]).filter(
+          (v) => typeof v === "string",
+        ) as string[]),
         ...Object.values(c.band),
         "transparent",
       ]);
