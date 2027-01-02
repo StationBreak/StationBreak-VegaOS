@@ -2,18 +2,15 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { addBackListener } from "../stan/openingGate";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { Path, Svg } from "@amazon-devices/react-native-svg";
-import { KeyCap } from "../layout/KeyHintRow";
 import { Text } from "../layout/Text";
-import { guideProse, guideText } from "../layout/typography";
-import { oneLine } from "./oneLine";
-import { teletype } from "../stan/stanStyle";
-import { TELETYPE_TRACKING } from "../guide/MetaRow";
 import { traceFields } from "../debugTrace";
-import { scaleFor } from "../layout/designScale";
+import { dpFor, scaleFor } from "../layout/designScale";
 import { EdgeFade, FADE_OPACITIES } from "../layout/EdgeFade";
-import { SetKeyHintRow } from "../set/SetKeyHints";
+import { SetKeyCap, SetKeyHintRow } from "../set/SetKeyHints";
+import { setRowText, SetRowBox, SetValueDots } from "../set/SetRow";
 import { SetPanel, SetPanelGround, SetSheetHeader } from "../set/SetPanel";
 import { SET_COLORS, type SetColors } from "../layout/setTheme";
+import { setFontFor, setRole } from "../layout/setType";
 import { useChannelChange } from "../layout/ChannelChangeContext";
 import {
   CHANNEL_CHANGE_LABELS,
@@ -25,8 +22,6 @@ import { useScreenFit, useSafeInsets } from "../layout/ScreenFitContext";
 import {
   GUIDE_THEME_LABELS,
   nextTheme,
-  INERT_ALPHA,
-  type GuideColors,
   type GuideTheme,
 } from "../layout/guideTheme";
 import {
@@ -76,25 +71,6 @@ const PIP_COUNTS: Partial<Record<SettingsRow, number>> = {
   screenFit: FITS.length,
   channelChange: CHANGES.length,
 };
-
-/** A choice's dots (Fire `ChoiceValue`): one for each value it has, the chosen one filled, so the choice is a shape and not only a colour. */
-function Pips({
-  count,
-  at,
-  styles,
-}: {
-  count: number;
-  at: number;
-  styles: ReturnType<typeof stylesFor>;
-}) {
-  return (
-    <View style={styles.pips} aria-hidden>
-      {Array.from({ length: count }, (_, i) => (
-        <View key={i} style={[styles.pip, i === at && styles.pipOn]} />
-      ))}
-    </View>
-  );
-}
 
 // The guide's Settings sheet, drawn over the guide (Fire: GuideSettingsSheet.kt at 94c4c413). Its rows come from `settingsSheet.ts`; it
 // holds the keys while it is the top of the stack, and leaves them (and Back) to what is over it (`covered`: the sign-out question). The
@@ -191,7 +167,7 @@ export function SettingsSheet({
   const { style: change, setStyle: setChange } = useChannelChange();
   const changeNow = useRef({ change, setChange });
   changeNow.current = { change, setChange };
-  const { theme, setTheme, colors } = useGuideTheme();
+  const { theme, setTheme } = useGuideTheme();
   const themeNow = useRef({ theme, setTheme });
   themeNow.current = { theme, setTheme };
   // The value each choice row shows.
@@ -208,8 +184,8 @@ export function SettingsSheet({
         : CHANGES.indexOf(change);
   const set = SET_COLORS[theme];
   const styles = useMemo(
-    () => stylesFor(width, insets, colors, set),
-    [width, insets, colors, set],
+    () => stylesFor(width, insets, set),
+    [width, insets, set],
   );
   const close = useRef(onClose);
   close.current = onClose;
@@ -447,17 +423,16 @@ export function SettingsSheet({
                       })
                     }
                   >
-                    <View
-                      style={[
-                        styles.row,
-                        r === "familyCap" && styles.capRow,
-                        row === r && styles.focused,
-                        isInert(r, family) && styles.inert,
-                      ]}
+                    <SetRowBox
+                      focused={row === r}
+                      style={[styles.row, r === "familyCap" && styles.capRow]}
                     >
                       <Text
                         style={[
                           styles.label,
+                          setRowText(width, row === r),
+                          // Dimmed by colour, not alpha (Fire): the secondary colour keeps its contrast in Light.
+                          isInert(r, family) && styles.inert,
                           r === "familyCap" && styles.capLabel,
                           r === "familyCap" &&
                             family?.known === false &&
@@ -467,7 +442,14 @@ export function SettingsSheet({
                         {SETTINGS_LABELS[r]}
                       </Text>
                       {SETTINGS_KINDS[r] === "link" && (
-                        <Text style={styles.chevron}>›</Text>
+                        <Text
+                          style={[
+                            styles.chevron,
+                            row === r && styles.chevronOn,
+                          ]}
+                        >
+                          ›
+                        </Text>
                       )}
                       {r === "familyMode" && family !== undefined && (
                         <Text style={styles.value}>{familyValue(family)}</Text>
@@ -476,21 +458,17 @@ export function SettingsSheet({
                         <CapSegments family={family} styles={styles} />
                       )}
                       {SETTINGS_KINDS[r] === "choice" && r !== "familyCap" && (
-                        <>
-                          <Text style={styles.value}>{choiceValues[r]}</Text>
-                          <Pips
-                            count={PIP_COUNTS[r] ?? 0}
-                            at={pipAt(r)}
-                            styles={styles}
-                          />
-                        </>
+                        <SetValueDots
+                          value={choiceValues[r] ?? ""}
+                          count={PIP_COUNTS[r] ?? 0}
+                          index={pipAt(r)}
+                          focused={row === r}
+                        />
                       )}
                       {SETTINGS_KINDS[r] === "action" && r !== "familyMode" && (
-                        <View style={styles.okCap}>
-                          <KeyCap label="OK" round />
-                        </View>
+                        <SetKeyCap label="OK" round />
                       )}
-                    </View>
+                    </SetRowBox>
                     {isInert(r, family) ? (
                       <Text
                         style={styles.note}
@@ -648,124 +626,99 @@ function CapSegments({
 }
 
 // Sized like the guide and the question: written for a 1920-wide screen and scaled by the real width (layout/designScale.ts).
-function stylesFor(
-  width: number,
-  insets: Insets,
-  colors: GuideColors,
-  set: SetColors,
-) {
+function stylesFor(width: number, insets: Insets, set: SetColors) {
   const s = scaleFor(width);
+  const dp = dpFor(width);
+  const sentence = setRole("sentence", width);
+  // Fire `guideProse`: 1.2x the size.
+  const prose = (sentence.fontSize ?? 0) * 1.2;
   return StyleSheet.create({
-    // Sizes and spacing are Fire's (`SheetMeasures`, GuideSettingsSheet.kt), two design pixels to the dp. The gap under the title is padding,
-    // so the title's measured height (`rowsHeightFor`) includes it.
-    title: { paddingBottom: s(8) },
+    // The gap under the title is padding, so the title's measured height (`rowsHeightFor`) includes it.
+    title: { paddingBottom: dp(4) },
+    // Fire `breadcrumb`'s face: Vega's one page keeps its groups, so each is headed in the jade highlight.
     flag: {
-      ...teletype(s(20), TELETYPE_TRACKING, colors.sectionFlag),
-      paddingHorizontal: s(20),
-      marginTop: s(8),
+      fontFamily: setFontFor("PlusJakartaSans", "700"),
+      fontSize: dp(12),
+      color: set.jadeHighlight,
+      paddingHorizontal: dp(10),
+      marginTop: dp(4),
     },
+    // Fire `SettingsLine`: 48 dp at least, 10 by 6 dp inside, 2 dp apart.
     row: {
       flexDirection: "row",
       alignItems: "center",
-      minHeight: s(68),
-      // Fire's 12 and 20, less the ring: React Native's border takes room, Compose's does not.
-      paddingVertical: s(6),
-      paddingHorizontal: s(14),
-      marginTop: s(4),
-      borderWidth: s(6),
-      borderColor: "transparent",
-      borderRadius: s(8),
+      minHeight: dp(48),
+      paddingVertical: dp(6),
+      paddingHorizontal: dp(10),
+      marginTop: dp(2),
     },
     // The label takes what the value leaves and WRAPS (Fire: the label is the row's weighted part; a long one such as "When changing channel"
     // beside "Stand-by card" runs onto a second line, never into the value or off the sheet). A gap keeps them apart.
-    label: {
-      flex: 1,
-      marginRight: s(24),
-      color: colors.textPrimary,
-      ...guideProse(s(32), "500"),
-    },
+    label: { flex: 1, marginRight: dp(12), color: set.textPrimary },
+    inert: { color: set.textSecondary },
     // The value and the link's chevron keep their size and sit at the right.
     value: {
       flexShrink: 0,
-      color: colors.textSecondary,
-      ...oneLine(s(32)),
-      ...guideText("500"),
+      color: set.textPrimary,
+      fontFamily: setFontFor("PlusJakartaSans", "700"),
+      fontSize: dp(14),
     },
-    // Fire `PipSize` 8 dp, `PipGap` 4 dp, `PipStroke` 1.5 dp, `ValueGap` 12 dp (design pixels at density 2).
-    pips: { flexDirection: "row", alignItems: "center", marginLeft: s(16) },
-    pip: {
-      width: s(16),
-      height: s(16),
-      borderRadius: s(8),
-      borderWidth: s(3),
-      borderColor: colors.textSecondary,
-      marginLeft: s(8),
-    },
-    pipOn: {
-      backgroundColor: colors.textPrimary,
-      borderColor: colors.textPrimary,
-    },
-    // An action row ends in the OK key cap (Fire `KeyCap(hint_key_ok, round)`).
-    okCap: { flexShrink: 0 },
-    // Fire `CapRow`: 4 dp above and below (less the ring), 16 dp between its items, each word on a 6 dp round ground of 12 by 2 dp, the
-    // text in `bodyLarge` (16 sp Regular, 24 sp line, 0.5 sp tracking). The label does not fill the row, so the words follow it.
-    capRow: { paddingVertical: s(2), paddingHorizontal: s(14) },
-    capLabel: {
-      flex: undefined,
-      flexShrink: 1,
-      marginRight: 0,
-      lineHeight: s(48),
-      letterSpacing: s(1),
-      ...guideText("400"),
-    },
+    // Fire `CapRow`: 4 dp above and below, 8 dp between its items, each word on a 6 dp round ground of 8 by 2 dp. The label does not
+    // fill the row, so the words follow it.
+    capRow: { paddingVertical: dp(4) },
+    capLabel: { flex: undefined, flexShrink: 1, marginRight: 0 },
     capSegment: {
       flexShrink: 0,
-      marginLeft: s(32),
-      paddingHorizontal: s(24),
-      paddingVertical: s(4),
-      borderRadius: s(12),
-      backgroundColor: colors.page,
+      marginLeft: dp(8),
+      paddingHorizontal: dp(8),
+      paddingVertical: dp(2),
+      borderRadius: dp(6),
+      backgroundColor: set.panel,
     },
-    capSegmentOn: { backgroundColor: colors.textPrimary },
+    capSegmentOn: { backgroundColor: set.textPrimary },
     capWord: {
-      color: colors.textPrimary,
-      fontSize: s(32),
-      lineHeight: s(48),
-      letterSpacing: s(1),
-      ...guideText("400"),
+      color: set.textPrimary,
+      fontFamily: setFontFor("PlusJakartaSans", "600"),
+      fontSize: dp(14),
     },
-    capWordOn: { color: colors.page },
+    capWordOn: { color: set.chassis },
     // Fire `DIMMED_ALPHA`: the cap row until the stored lock has been read.
     capDim: { opacity: 0.7 },
-    // Fire `LockedNote`: one caption line under a row Family Mode has switched off.
+    // Fire `LockedNote`: one line under a row Family Mode has switched off.
     note: {
-      color: colors.textSecondary,
-      ...guideProse(s(28)),
-      marginTop: s(4),
-      paddingHorizontal: s(20),
+      ...sentence,
+      lineHeight: prose,
+      color: set.textSecondary,
+      marginTop: dp(2),
+      paddingHorizontal: dp(10),
     },
     chevron: {
       flexShrink: 0,
-      color: colors.textSecondary,
-      fontSize: s(40),
-      ...guideText("500"),
+      color: set.textSecondary,
+      fontFamily: setFontFor("PlusJakartaSans", "500"),
+      fontSize: dp(20),
     },
-    inert: { opacity: INERT_ALPHA },
-    // Fire `panelFocus`: a 3 dp ring and no fill.
-    focused: { borderColor: colors.focusFill },
+    chevronOn: { color: set.focusAmber },
     // The rows take what the title and the foot leave and scroll (Fire: a weighted, scrolling column), so the well and hints are always on screen.
     inner: { flex: 1 },
     rows: { flex: 1, overflow: "hidden" },
     // The content takes its own height (not the window's) and is moved by `translateY`.
     content: { position: "absolute", left: 0, right: 0, top: 0, gap: s(4) },
     // The well and the hint row sit together at the foot of the sheet. The well reserves two lines (Fire `RESERVED_LINES`).
-    bottom: { flexShrink: 0, paddingTop: s(8) },
-    well: { minHeight: s(76.8), paddingHorizontal: s(20), marginBottom: s(8) },
-    hints: { paddingLeft: s(20) },
-    wellText: {
-      color: colors.textSecondary,
-      ...guideProse(s(32)),
+    bottom: { flexShrink: 0, paddingTop: dp(4) },
+    well: {
+      minHeight: dp(33.6),
+      paddingHorizontal: dp(10),
+      marginBottom: dp(4),
     },
+    // Fire: a seam rule above the hints (SPEC 3.8).
+    hints: {
+      paddingLeft: dp(10),
+      paddingTop: dp(4),
+      borderTopWidth: dp(0.75),
+      borderTopColor: set.seam,
+    },
+    wellText: { ...sentence, lineHeight: prose, color: set.textSecondary },
     // The user guide's screen covers the sheet, with its padding (Fire `QrGap` 12 dp, the code 222 dp, the address 20 sp).
     guide: {
       position: "absolute",
@@ -776,11 +729,15 @@ function stylesFor(
       paddingLeft: insets.left,
       paddingTop: insets.top,
       paddingBottom: insets.bottom,
-      paddingRight: s(32),
+      paddingRight: dp(16),
       backgroundColor: set.sheetBottom,
     },
-    guideBody: { flex: 1, alignItems: "center", gap: s(24) },
-    qr: { width: s(444) },
-    url: { color: colors.textPrimary, ...guideProse(s(40), "500") },
+    guideBody: { flex: 1, alignItems: "center", gap: dp(12) },
+    qr: { width: dp(222) },
+    url: {
+      color: set.textPrimary,
+      fontFamily: setFontFor("PlusJakartaSans", "500"),
+      fontSize: dp(20),
+    },
   });
 }
