@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { SettingsSheet } from "../live/SettingsSheet";
 import { SignOutQuestion } from "../live/SignOutQuestion";
 import { GUIDE_COLORS, type GuideTheme } from "./guideTheme";
+import { SET_COLORS } from "./setTheme";
 import { flatStyle, withTheme } from "./testing";
 
 // Each screen takes each of its colours from the ROLE the palette gives it (S2a). The palette is replaced here by one whose every value is
@@ -58,7 +59,7 @@ const textStyle = (tree: ReactTestRenderer, content: string | RegExp) =>
     ).props.style,
   );
 describe("each screen takes each colour from its role in the palette", () => {
-  it("the sign-out question: the sheet, the title, the note and hints, the answers and the focus ring", async () => {
+  it("the sign-out question: the sheet, the note, the answers and the focus ring", async () => {
     for (const [stored, theme] of THEMES) {
       const c = GUIDE_COLORS[theme];
       const tree = await draw(
@@ -71,19 +72,12 @@ describe("each screen takes each colour from its role in the palette", () => {
         stored,
       );
       const panel = tree.root.find(
-        (n) =>
-          (n.type as unknown) === "View" &&
-          flatStyle(n.props.style).position === "absolute",
+        (n) => (n.type as unknown) === "View" && n.props.testID === "set-panel",
       );
-      expect(flatStyle(panel.props.style).backgroundColor).toBe(c.sheet);
-      expect(textStyle(tree, "Sign out?").color).toBe(c.textPrimary);
+      expect(flatStyle(panel.props.style).backgroundColor).toBe(
+        SET_COLORS[theme].sheetBottom,
+      );
       expect(textStyle(tree, /^You'll need/).color).toBe(c.textSecondary);
-      // The hint row: the key cap and its outline in the palette, then what it does in the quieter text.
-      expect(textStyle(tree, "OK")).toMatchObject({
-        color: c.textPrimary,
-        borderColor: c.keyCapStroke,
-      });
-      expect(textStyle(tree, "Choose").color).toBe(c.textSecondary);
       // The focus starts on "Stay signed in": a ring in the accent and no fill (Fire `panelFocus`); the other answer has none.
       const answers = tree.root.findAll(
         (n) => (n.type as unknown) === "Text" && n.props.role === "button",
@@ -111,18 +105,19 @@ describe("each screen takes each colour from its role in the palette", () => {
         stored,
       );
       const panel = tree.root.find(
-        (n) =>
-          (n.type as unknown) === "View" &&
-          flatStyle(n.props.style).position === "absolute",
+        (n) => (n.type as unknown) === "View" && n.props.testID === "set-panel",
       );
-      expect(flatStyle(panel.props.style).backgroundColor).toBe(c.sheet);
-      expect(textStyle(tree, "Settings").color).toBe(c.textPrimary);
+      expect(flatStyle(panel.props.style).backgroundColor).toBe(
+        SET_COLORS[theme].sheetBottom,
+      );
       expect(textStyle(tree, "PICTURE").color).toBe(c.sectionFlag);
       expect(textStyle(tree, "Appearance").color).toBe(c.textPrimary);
       expect(textStyle(tree, theme === "dark" ? "Dark" : "Light").color).toBe(
         c.textSecondary,
       );
-      expect(textStyle(tree, "Next").color).toBe(c.textSecondary);
+      expect(textStyle(tree, "Next").color).toBe(
+        SET_COLORS[theme].textSecondary,
+      );
       // The first row is focused: the ring, and no fill (Fire `panelFocus`).
       const rows = tree.root.findAll(
         (n) =>

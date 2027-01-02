@@ -3,17 +3,15 @@
 import { addBackListener } from "../stan/openingGate";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
-import { KeyHintRow } from "../layout/KeyHintRow";
+import { SetKeyHintRow } from "../set/SetKeyHints";
+import { SetPanel, SetSheetHeader } from "../set/SetPanel";
 import { backHint, okHint } from "../layout/keyHints";
 import { Text } from "../layout/Text";
 import { guideProse, guideText } from "../layout/typography";
 import { FAMILY_CAP_CHANNELS } from "@stationbreak/core";
 import { scaleFor } from "../layout/designScale";
-import { leftPanelStyle } from "../layout/fitLayout";
 import { useGuideColors } from "../layout/GuideThemeContext";
 import type { GuideColors } from "../layout/guideTheme";
-import { useSafeInsets } from "../layout/ScreenFitContext";
-import type { Insets } from "../layout/screenFit";
 import { digitOf } from "../live/liveKeys";
 import {
   FORGOT_LABEL,
@@ -77,12 +75,8 @@ export function KidsPinPad({
   keys,
 }: KidsPinPadProps) {
   const { width } = useWindowDimensions();
-  const insets = useSafeInsets();
   const colors = useGuideColors();
-  const styles = useMemo(
-    () => stylesFor(width, insets, colors),
-    [width, insets, colors],
-  );
+  const styles = useMemo(() => stylesFor(width, colors), [width, colors]);
   const [entry, setEntry] = useState<PinEntry>(() => startPin(purpose, cap));
   const now = useRef(entry);
   now.current = entry;
@@ -223,20 +217,15 @@ export function KidsPinPad({
   if (reset !== null) return <KidsPinReset state={reset.state} />;
   const forgettable = isForgettable(entry) && recover !== undefined;
   return (
-    <View
-      style={styles.panel}
+    <SetPanel
       accessible
       aria-label={spokenOf(entry, capLine, !justTyped)}
       aria-live="polite"
     >
-      <Text
-        style={styles.title}
-        aria-level={1}
-        numberOfLines={1}
-        ellipsizeMode="clip"
-      >
-        {PIN_TITLES[entry.purpose]}
-      </Text>
+      <SetSheetHeader
+        title={PIN_TITLES[entry.purpose]}
+        breadcrumb="Family Mode"
+      />
       {capLine !== null && <Text style={styles.cap}>{capLine}</Text>}
       {/* The prompt and the dots are said once, by the root's description above (what is asked while no digit is typed, and how many digits). */}
       <Text style={styles.prompt} aria-hidden={true}>
@@ -277,14 +266,14 @@ export function KidsPinPad({
         ))}
       </View>
       <View style={styles.hints}>
-        <KeyHintRow
+        <SetKeyHintRow
           pairs={[
             okHint(entry.stage === "turnOn" ? "Try again" : "Type"),
             backHint("Cancel"),
           ]}
         />
       </View>
-    </View>
+    </SetPanel>
   );
 }
 
@@ -292,24 +281,9 @@ const keyLabel = (key: string): string =>
   key === "delete" ? "Delete" : key === "forgot" ? FORGOT_LABEL : key;
 
 // Sized like the sheet and the question: written for a 1920-wide screen and scaled by the real width (layout/designScale.ts).
-function stylesFor(width: number, insets: Insets, colors: GuideColors) {
+function stylesFor(width: number, colors: GuideColors) {
   const s = scaleFor(width);
   return StyleSheet.create({
-    panel: {
-      position: "absolute",
-      left: 0,
-      top: 0,
-      bottom: 0,
-      ...leftPanelStyle(s, insets, colors),
-      backgroundColor: colors.sheet,
-    },
-    // Fire's `SheetMeasures`: title 24 sp, body 16, caption 14.
-    title: {
-      color: colors.textPrimary,
-      fontSize: s(48),
-      lineHeight: s(48),
-      ...guideText("600"),
-    },
     cap: {
       color: colors.textSecondary,
       ...guideProse(s(28)),

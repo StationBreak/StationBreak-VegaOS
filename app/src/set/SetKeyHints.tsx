@@ -1,54 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 // The set's key caps and hint row (Fire core/ui SetSheet.kt `SetKeyCap`, `SetKeyHint`, `SetKeyHintRow` at cf592f27, SPEC 3.3): a cream
-// key name on a jade gradient with a jadeite rim, OK the one round cap. Nothing draws one yet.
+// key name on a jade gradient with a jadeite rim, OK the one round cap.
 import React from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
-import {
-  Defs,
-  LinearGradient,
-  Rect,
-  Stop,
-  Svg,
-} from "@amazon-devices/react-native-svg";
 import { dpFor } from "../layout/designScale";
 import { useGuideTheme } from "../layout/GuideThemeContext";
 import { spokenHint, type KeyHintPair } from "../layout/keyHints";
 import { JADE_RIM, SET_COLORS, SET_RADIUS } from "../layout/setTheme";
 import { setFontFor, setRole } from "../layout/setType";
 import { Text } from "../layout/Text";
+import { Wash } from "./Wash";
 
 const CAP_TOP = "#105A47";
 const CAP_BOTTOM = "#08372B";
 /** Fire's dp: the cap's height and rim. */
 const CAP_HEIGHT = 18;
 const CAP_RIM = 1;
-
-/** A rounded rectangle of a gradient, filling its parent. */
-function Wash({
-  id,
-  stops,
-  diagonal,
-  radius,
-}: {
-  readonly id: string;
-  readonly stops: readonly { offset: number; color: string }[];
-  readonly diagonal: boolean;
-  readonly radius: number;
-}) {
-  return (
-    <Svg width="100%" height="100%" style={StyleSheet.absoluteFill}>
-      <Defs>
-        <LinearGradient id={id} x1="0" y1="0" x2={diagonal ? "1" : "0"} y2="1">
-          {stops.map((s) => (
-            <Stop key={s.offset} offset={s.offset} stopColor={s.color} />
-          ))}
-        </LinearGradient>
-      </Defs>
-      <Rect width="100%" height="100%" rx={radius} fill={`url(#${id})`} />
-    </Svg>
-  );
-}
 
 const CAP_STOPS = [
   { offset: 0, color: CAP_TOP },
@@ -78,12 +46,7 @@ export function SetKeyCap({
       <View
         style={[styles.fill, { left: rim, top: rim, right: rim, bottom: rim }]}
       >
-        <Wash
-          id="capFill"
-          stops={CAP_STOPS}
-          diagonal={false}
-          radius={radius - rim}
-        />
+        <Wash id="capFill" stops={CAP_STOPS} radius={radius - rim} />
       </View>
       <Text
         numberOfLines={1}
@@ -111,12 +74,13 @@ export function SetKeyHintRow({
   const dp = dpFor(width);
   return (
     <View
+      testID="key-hint-row"
       accessible
       aria-label={spokenHint(pairs)}
       style={[styles.row, { columnGap: dp(13) }]}
     >
       {pairs.map((p) => (
-        <View key={p.key} style={styles.pair}>
+        <View key={p.key} style={styles.pair} testID="key-hint">
           <SetKeyCap label={p.key} round={p.round} />
           <Text
             numberOfLines={1}

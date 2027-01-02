@@ -102,6 +102,16 @@ export const JADE_RIM = {
 /** The ground of Fire's `WASH` over a setup screen's backdrop (SPEC 3.9), the same in both appearances; its alphas are SetupSlate's. */
 export const SET_WASH = "#060E0C";
 
+/** The dimmed guide behind the settings panel (Fire `SetSheet.SCRIM_ALPHA`), the same in both appearances. */
+export const SET_SCRIM = withAlpha("#000000", 0.8);
+
+/** The jade plate under a settings page's title (Fire SetSheet.kt `PlateStart`, `PlateMid`, `PlateEnd`), dark in both appearances. */
+export const SET_PLATE = [
+  { offset: 0, color: "#0E5443" },
+  { offset: 0.5, color: "#0A3D30" },
+  { offset: 1, color: "#072C22" },
+] as const;
+
 /** Fire's `SetFocus`: no scale; the outline is drawn inside the element's bounds. */
 export const SET_FOCUS = {
   outlineWidth: 2,

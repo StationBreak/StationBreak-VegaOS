@@ -8,8 +8,8 @@ import { SettingsSheet } from "../live/SettingsSheet";
 import { SignOutQuestion } from "../live/SignOutQuestion";
 import { TrackPickerSheet } from "../live/TrackPickerSheet";
 import { FAMILY_CAP_CHANNELS } from "@stationbreak/core";
-import { PIN_PROMPTS, PIN_TITLES } from "../kids/pinPad";
-import { RESET_STEPS, RESET_TITLE, statusText } from "../kids/pinReset";
+import { PIN_PROMPTS } from "../kids/pinPad";
+import { RESET_STEPS, statusText } from "../kids/pinReset";
 import { LOCKED_NOTE, type FamilyView } from "../live/settingsSheet";
 import { scaleFor } from "./designScale";
 import { guideProse } from "./typography";
@@ -67,7 +67,6 @@ describe("Fire's sheet sizes on the sign-out question and the Family PIN panels"
       />,
     );
     expectType(tree, [
-      ["Sign out?", 48, "600"],
       ["Signed in to Home", 28, "400"],
       ["You'll need to sign in again on this TV.", 32, "400"],
       ["Stay signed in", 32, "500"],
@@ -91,7 +90,6 @@ describe("Fire's sheet sizes on the sign-out question and the Family PIN panels"
     for (let i = 0; i < 4; i++) act(() => pressed.current?.("select"));
     await act(async () => {});
     expectType(tree, [
-      [PIN_TITLES.cap, 48, "600"],
       [FAMILY_CAP_CHANNELS.kids, 28, "400"],
       [PIN_PROMPTS.current, 32, "500"],
       ["Wrong PIN. 2 tries left.", 28, "400"],
@@ -102,38 +100,10 @@ describe("Fire's sheet sizes on the sign-out question and the Family PIN panels"
   it("draws the reset sheet", () => {
     const tree = render(<KidsPinReset state={null} />);
     expectType(tree, [
-      [RESET_TITLE, 48, "600"],
       [RESET_STEPS, 32, "400"],
       [statusText(null), 32, "500"],
     ]);
   });
-});
-
-// Fire: `maxLines = 1` with Compose's default overflow, Clip.
-it("keeps the PIN pad's and the reset sheet's titles on one clipped line", () => {
-  for (const [tree, title] of [
-    [
-      render(
-        <KidsPinPad
-          purpose="cap"
-          cap="kids"
-          submit={async () => ({ kind: "wrong", triesLeft: 2 })}
-          onClose={jest.fn()}
-          keys={{ current: null }}
-        />,
-      ),
-      PIN_TITLES.cap,
-    ],
-    [render(<KidsPinReset state={null} />), RESET_TITLE],
-  ] as const) {
-    const node = tree.root.findAll(
-      (n) => (n.type as unknown) === "Text" && n.children.join("") === title,
-    )[0];
-    expect(node.props).toMatchObject({
-      numberOfLines: 1,
-      ellipsizeMode: "clip",
-    });
-  }
 });
 
 describe("Fire's guideProse", () => {
