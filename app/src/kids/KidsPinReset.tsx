@@ -5,10 +5,10 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { SetKeyHintRow } from "../set/SetKeyHints";
 import { SetPanel, SetSheetHeader } from "../set/SetPanel";
 import { Text } from "../layout/Text";
-import { scaleFor } from "../layout/designScale";
-import { guideProse, guideText } from "../layout/typography";
-import { useGuideColors } from "../layout/GuideThemeContext";
-import type { GuideColors } from "../layout/guideTheme";
+import { dpFor } from "../layout/designScale";
+import { SET_TABULAR, setFontFor, setRole } from "../layout/setType";
+import { useGuideTheme } from "../layout/GuideThemeContext";
+import { SET_COLORS, type SetColors } from "../layout/setTheme";
 import {
   RESET_STEPS,
   RESET_TITLE,
@@ -25,8 +25,8 @@ import {
 
 export function KidsPinReset({ state }: { readonly state: ResetState }) {
   const { width } = useWindowDimensions();
-  const colors = useGuideColors();
-  const styles = useMemo(() => stylesFor(width, colors), [width, colors]);
+  const set = SET_COLORS[useGuideTheme().theme];
+  const styles = useMemo(() => stylesFor(width, set), [width, set]);
   const code = state?.kind === "Code" ? state.code : null;
   return (
     <SetPanel
@@ -38,7 +38,7 @@ export function KidsPinReset({ state }: { readonly state: ResetState }) {
       <Text style={styles.steps}>{RESET_STEPS}</Text>
       <View style={styles.codeRoom}>
         {code !== null && (
-          <Text style={styles.code} aria-hidden={true}>
+          <Text style={[SET_TABULAR, styles.code]} aria-hidden={true}>
             {code}
           </Text>
         )}
@@ -53,33 +53,32 @@ export function KidsPinReset({ state }: { readonly state: ResetState }) {
   );
 }
 
-function stylesFor(width: number, colors: GuideColors) {
-  const s = scaleFor(width);
+function stylesFor(width: number, set: SetColors) {
+  const dp = dpFor(width);
+  const sentence = setRole("sentence", width);
+  // Fire `guideProse`: 1.2x the size.
+  const words = {
+    ...sentence,
+    lineHeight: (sentence.fontSize ?? 0) * 1.2,
+    color: set.textPrimary,
+  };
   return StyleSheet.create({
-    steps: {
-      color: colors.textPrimary,
-      ...guideProse(s(32)),
-      marginTop: s(24),
-    },
+    steps: { ...words, marginTop: dp(12), paddingHorizontal: dp(10) },
     // A room of its own, so the status does not move when the code arrives.
     codeRoom: {
-      minHeight: s(104),
+      minHeight: dp(52),
       alignItems: "center",
       justifyContent: "center",
-      marginTop: s(24),
+      marginTop: dp(12),
     },
     code: {
-      color: colors.textPrimary,
-      fontSize: s(88),
-      letterSpacing: s(16),
-      ...guideText("700"),
+      color: set.textPrimary,
+      fontFamily: setFontFor("Jost", "700"),
+      fontSize: dp(44),
+      letterSpacing: dp(8),
     },
-    statusRoom: { minHeight: s(144), marginTop: s(24) },
-    status: {
-      color: colors.textPrimary,
-      ...guideProse(s(32), "500"),
-      textAlign: "center",
-    },
+    statusRoom: { minHeight: dp(72), marginTop: dp(12) },
+    status: { ...words, textAlign: "center" },
     hints: { marginTop: "auto" },
   });
 }

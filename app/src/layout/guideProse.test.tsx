@@ -12,6 +12,7 @@ import { PIN_PROMPTS } from "../kids/pinPad";
 import { RESET_STEPS, statusText } from "../kids/pinReset";
 import { LOCKED_NOTE, type FamilyView } from "../live/settingsSheet";
 import { scaleFor } from "./designScale";
+import { setFontFor, type SetWeight } from "./setType";
 import { guideProse } from "./typography";
 
 // The lines Fire draws with `guideProse` (1.2x line height) do so here too.
@@ -36,13 +37,12 @@ function expectProse(tree: ReactTestRenderer, ...words: string[]) {
   }
 }
 
-// Fire's `SheetMeasures` (title 24 sp SemiBold, body 16, caption 14), two design pixels to the sp.
+// The set's faces and sizes on the pages over Settings (Fire `cf592f27`), two design pixels to the sp.
 function expectType(
   tree: ReactTestRenderer,
-  lines: readonly (readonly [string, number, "400" | "500" | "600"])[],
+  lines: readonly (readonly [string, number, SetWeight])[],
 ) {
   const s = scaleFor(Dimensions.get("window").width);
-  const face = { "400": "Regular", "500": "Medium", "600": "SemiBold" };
   for (const [w, size, weight] of lines) {
     const node = tree.root.findAll(
       (n) => (n.type as unknown) === "Text" && n.children.join("") === w,
@@ -51,7 +51,7 @@ function expectType(
     expect([w, style.fontSize, style.fontFamily]).toEqual([
       w,
       s(size),
-      `Manrope-${face[weight]}`,
+      setFontFor("PlusJakartaSans", weight),
     ]);
   }
 }
@@ -67,10 +67,10 @@ describe("Fire's sheet sizes on the sign-out question and the Family PIN panels"
       />,
     );
     expectType(tree, [
-      ["Signed in to Home", 28, "400"],
-      ["You'll need to sign in again on this TV.", 32, "400"],
-      ["Stay signed in", 32, "500"],
-      ["Sign out", 32, "500"],
+      ["Signed in to Home", 28, "500"],
+      ["You'll need to sign in again on this TV.", 32, "500"],
+      ["Stay signed in", 32, "800"],
+      ["Sign out", 32, "600"],
     ]);
   });
 
@@ -90,9 +90,9 @@ describe("Fire's sheet sizes on the sign-out question and the Family PIN panels"
     for (let i = 0; i < 4; i++) act(() => pressed.current?.("select"));
     await act(async () => {});
     expectType(tree, [
-      [FAMILY_CAP_CHANNELS.kids, 28, "400"],
-      [PIN_PROMPTS.current, 32, "500"],
-      ["Wrong PIN. 2 tries left.", 28, "400"],
+      [FAMILY_CAP_CHANNELS.kids, 26, "500"],
+      [PIN_PROMPTS.current, 28, "500"],
+      ["Wrong PIN. 2 tries left.", 28, "500"],
       ["1", 32, "500"],
     ]);
   });
@@ -100,8 +100,8 @@ describe("Fire's sheet sizes on the sign-out question and the Family PIN panels"
   it("draws the reset sheet", () => {
     const tree = render(<KidsPinReset state={null} />);
     expectType(tree, [
-      [RESET_STEPS, 32, "400"],
-      [statusText(null), 32, "500"],
+      [RESET_STEPS, 28, "500"],
+      [statusText(null), 28, "500"],
     ]);
   });
 });
@@ -131,7 +131,7 @@ describe("Fire's guideProse", () => {
     );
   });
 
-  it("draws the PIN pad's cap line, prompt and notice", async () => {
+  it("draws the PIN pad's prompt and notice", async () => {
     const pressed: { current: ((eventType: string) => void) | null } = {
       current: null,
     };
@@ -146,12 +146,7 @@ describe("Fire's guideProse", () => {
     );
     for (let i = 0; i < 4; i++) act(() => pressed.current?.("select"));
     await act(async () => {});
-    expectProse(
-      tree,
-      FAMILY_CAP_CHANNELS.kids,
-      PIN_PROMPTS.current,
-      "Wrong PIN. 2 tries left.",
-    );
+    expectProse(tree, PIN_PROMPTS.current, "Wrong PIN. 2 tries left.");
   });
 
   it("draws the reset sheet's steps and status", () => {

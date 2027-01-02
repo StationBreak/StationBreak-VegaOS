@@ -2,7 +2,7 @@ import React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { SettingsSheet } from "../live/SettingsSheet";
 import { SignOutQuestion } from "../live/SignOutQuestion";
-import { GUIDE_COLORS, type GuideTheme } from "./guideTheme";
+import type { GuideTheme } from "./guideTheme";
 import { SET_COLORS } from "./setTheme";
 import { flatStyle, withTheme } from "./testing";
 
@@ -59,9 +59,8 @@ const textStyle = (tree: ReactTestRenderer, content: string | RegExp) =>
     ).props.style,
   );
 describe("each screen takes each colour from its role in the palette", () => {
-  it("the sign-out question: the sheet, the note, the answers and the focus ring", async () => {
+  it("the sign-out question: the sheet, the note, the answers and the focus rim", async () => {
     for (const [stored, theme] of THEMES) {
-      const c = GUIDE_COLORS[theme];
       const tree = await draw(
         <SignOutQuestion
           onStay={jest.fn()}
@@ -77,17 +76,22 @@ describe("each screen takes each colour from its role in the palette", () => {
       expect(flatStyle(panel.props.style).backgroundColor).toBe(
         SET_COLORS[theme].sheetBottom,
       );
-      expect(textStyle(tree, /^You'll need/).color).toBe(c.textSecondary);
-      // The focus starts on "Stay signed in": a ring in the accent and no fill (Fire `panelFocus`); the other answer has none.
-      const answers = tree.root.findAll(
-        (n) => (n.type as unknown) === "Text" && n.props.role === "button",
+      const set = SET_COLORS[theme];
+      expect(textStyle(tree, /^You'll need/).color).toBe(set.textSecondary);
+      const stay = tree.root.find(
+        (n) =>
+          (n.type as unknown) === "Text" &&
+          n.props.role === "button" &&
+          textOf(n) === "Stay signed in",
       );
-      expect(flatStyle(answers[0].props.style)).toMatchObject({
-        color: c.textPrimary,
-        borderColor: c.focusFill,
-      });
-      expect(flatStyle(answers[0].props.style).backgroundColor).toBeUndefined();
-      expect(flatStyle(answers[1].props.style).borderColor).toBe("transparent");
+      expect(flatStyle(stay.props.style).color).toBe(set.textPrimary);
+      // The focus starts on "Stay signed in": the one amber rim.
+      const rims = tree.root.findAll(
+        (n) =>
+          (n.type as unknown) === "View" &&
+          flatStyle(n.props.style).borderColor === set.focusAmber,
+      );
+      expect(rims).toHaveLength(1);
       act(() => tree.unmount());
     }
   });

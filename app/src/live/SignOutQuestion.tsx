@@ -11,12 +11,13 @@ import { SetPanel, SetSheetHeader } from "../set/SetPanel";
 import { SpokenFocus } from "../layout/SpokenFocus";
 import { backHint, okHint } from "../layout/keyHints";
 import { Text } from "../layout/Text";
-import { guideProse, guideText } from "../layout/typography";
+import { setFontFor } from "../layout/setType";
+import { setRowText, SetRowBox } from "../set/SetRow";
 import { oneLine } from "./oneLine";
 import { monotonicMs } from "../input/quietGate";
-import { scaleFor } from "../layout/designScale";
-import { useGuideColors } from "../layout/GuideThemeContext";
-import type { GuideColors } from "../layout/guideTheme";
+import { dpFor } from "../layout/designScale";
+import { useGuideTheme } from "../layout/GuideThemeContext";
+import { SET_COLORS, type SetColors } from "../layout/setTheme";
 import {
   openQuestion,
   pressQuestion,
@@ -94,8 +95,8 @@ export function SignOutQuestion({
   // How many times the question has asked (1 on open, +1 each time a failed sign-out has it ask again): each asking is spoken once.
   const [asked, setAsked] = useState(1);
   const { width } = useWindowDimensions();
-  const colors = useGuideColors();
-  const styles = useMemo(() => stylesFor(width, colors), [width, colors]);
+  const set = SET_COLORS[useGuideTheme().theme];
+  const styles = useMemo(() => stylesFor(width, set), [width, set]);
   const stay = useRef(onStay);
   stay.current = onStay;
   const out = useRef(onSignOut);
@@ -198,20 +199,21 @@ export function SignOutQuestion({
       {!notTold && <SpokenFocus words={ANSWERS[focus]} />}
       {!notTold && (
         <View style={styles.answers}>
-          <Text
-            role="button"
-            aria-selected={focus === "stay"}
-            style={[styles.answer, focus === "stay" && styles.focused]}
-          >
-            {ANSWERS.stay}
-          </Text>
-          <Text
-            role="button"
-            aria-selected={focus === "signOut"}
-            style={[styles.answer, focus === "signOut" && styles.focused]}
-          >
-            {ANSWERS.signOut}
-          </Text>
+          {(["stay", "signOut"] as const).map((answer) => (
+            <SetRowBox
+              key={answer}
+              focused={focus === answer}
+              style={styles.answer}
+            >
+              <Text
+                role="button"
+                aria-selected={focus === answer}
+                style={[setRowText(width, focus === answer), styles.answerText]}
+              >
+                {ANSWERS[answer]}
+              </Text>
+            </SetRowBox>
+          ))}
         </View>
       )}
       {(!busy || notTold) && (
@@ -230,37 +232,30 @@ const HINTS = [okHint("Choose"), backHint("Stay signed in")];
 const GO_ON_HINTS = [okHint("Go on"), backHint("Go on")];
 
 // Sized like the guide: written for a 1920-wide screen and scaled by the real width (layout/designScale.ts).
-function stylesFor(width: number, colors: GuideColors) {
-  const s = scaleFor(width);
+function stylesFor(width: number, set: SetColors) {
+  const dp = dpFor(width);
+  // Fire `Line`: Medium, 1.2x, 10 dp in (`RowTextPadding`), so the lines and the answers' words share one left edge.
+  const line = (size: number) => ({
+    color: set.textSecondary,
+    fontFamily: setFontFor("PlusJakartaSans", "500"),
+    fontSize: dp(size),
+    lineHeight: dp(size) * 1.2,
+    marginTop: dp(8),
+    paddingHorizontal: dp(10),
+  });
   return StyleSheet.create({
-    // Fire's `SheetMeasures`: body 16 sp, caption 14 (the "Signed in to" line), and every text 10 dp in (`RowTextPadding`), so
-    // the lines and the answers' words share one left edge.
-    note: {
-      color: colors.textSecondary,
-      ...guideProse(s(28)),
-      marginTop: s(16),
-      paddingHorizontal: s(20),
-    },
-    body: {
-      color: colors.textSecondary,
-      ...guideProse(s(32)),
-      marginTop: s(16),
-      paddingHorizontal: s(20),
-    },
-    answers: { marginTop: s(16), gap: s(8) },
+    // The "Signed in to" line is 14 sp, the rest 16.
+    note: line(14),
+    body: line(16),
+    answers: { marginTop: dp(8), rowGap: dp(4) },
+    // Fire `Answer`: a set row 36 dp high and 10 by 6 dp inside.
     answer: {
-      color: colors.textPrimary,
-      ...oneLine(s(32)),
-      ...guideText("500"),
-      // Fire `Answer`: 36 dp high and 10 dp in, less the ring, which takes room here as it does not in Compose.
-      paddingVertical: s(14),
-      paddingHorizontal: s(14),
-      borderWidth: s(6),
-      borderColor: "transparent",
-      borderRadius: s(8),
+      minHeight: dp(36),
+      justifyContent: "center",
+      paddingVertical: dp(6),
+      paddingHorizontal: dp(10),
     },
-    // Fire `panelFocus`: a 3 dp ring and no fill.
-    focused: { borderColor: colors.focusFill },
-    hints: { marginTop: "auto", paddingLeft: s(20) },
+    answerText: { color: set.textPrimary, ...oneLine(dp(16)) },
+    hints: { marginTop: "auto", paddingLeft: dp(10) },
   });
 }
