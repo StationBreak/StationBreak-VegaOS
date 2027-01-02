@@ -1,7 +1,7 @@
 import React from "react";
 import { View } from "react-native";
 import { Text } from "../layout/Text";
-import { guideText } from "../layout/typography";
+import { setFontFor } from "../layout/setType";
 import { CELL_INSET, TITLE_FONT } from "./guideCells";
 import type { GuideCell } from "./guideModel";
 import { useGuidePalette } from "./guidePalette";
@@ -25,7 +25,7 @@ export function RunLabel(props: {
   const style = {
     fontSize: view.s(TITLE_FONT),
     lineHeight: view.s(TITLE_FONT),
-    ...guideText("500"),
+    fontFamily: setFontFor("PlusJakartaSans", "500"),
   };
   return (
     <View
