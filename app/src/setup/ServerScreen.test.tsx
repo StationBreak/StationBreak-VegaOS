@@ -334,6 +334,31 @@ describe("the server step", () => {
       act(() => tree.unmount());
     });
 
+    it("stands on the slate with the headline held above what scrolls, and gives up the help and tip (Fire)", async () => {
+      const { tree } = setup({
+        probe: () =>
+          Promise.resolve({
+            ok: false,
+            error: { kind: "Timeout", causes: [] },
+          }),
+      });
+      const help = "Use the address you open Jellyfin with";
+      const scrolled = () =>
+        JSON.stringify(
+          tree.root
+            .findAll((n) => n.props.testID === "setup-content")[0]
+            .findAll((n) => typeof n.props.children === "string")
+            .map((n) => n.props.children as string),
+        );
+      expect(scrolled()).toContain(help);
+      expect(scrolled()).not.toContain("Connect to your Jellyfin server");
+      await test(tree);
+      expect(drawn(tree)).not.toContain(help);
+      expect(drawn(tree)).not.toContain("Tip:");
+      expect(drawn(tree)).toContain("Connect to your Jellyfin server");
+      act(() => tree.unmount());
+    });
+
     it("Edit address puts the focus back on the field and keeps the text", async () => {
       const { tree } = setup({
         probe: () => Promise.resolve(fails("Timeout")),

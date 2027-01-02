@@ -581,7 +581,7 @@ describe("App launch", () => {
     act(() => tree.unmount());
   });
 
-  it("draws the launch screen in the palette of the viewer's appearance (Dark by default, Light when chosen)", async () => {
+  it("draws the launch screen in The Set's night palette, whatever the appearance (Fire's SetupScaffold)", async () => {
     for (const theme of ["dark", "light"] as const) {
       mockGuideTheme.load.mockResolvedValue(theme);
       mockRestore.mockReturnValue(deferred<RestoreResult>().promise);
@@ -589,12 +589,11 @@ describe("App launch", () => {
       const screen = tree.root.find(
         (n) =>
           (n.type as unknown) === "View" &&
-          flatStyle(n.props.style).backgroundColor ===
-            SET_COLORS[theme].chassis,
+          flatStyle(n.props.style).backgroundColor === SET_COLORS.dark.chassis,
       );
       expect(screen).toBeDefined();
       expect(JSON.stringify(tree.toJSON())).toContain(
-        SET_COLORS[theme].textPrimary,
+        SET_COLORS.dark.textPrimary,
       );
       act(() => tree.unmount());
     }

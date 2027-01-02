@@ -5,6 +5,7 @@ import { act } from "react-test-renderer";
 import { SetWordmark } from "../set/SetWordmark";
 import { StanStand } from "../stan/StanHost";
 import { LaunchChecking, LaunchUnavailable } from "./LaunchScreens";
+import { SetupSlate } from "./SetupSlate";
 import { buttons, drawn, mount, preferred, press } from "./testing";
 
 describe("the launch screens (Fire's LaunchScreen)", () => {
@@ -46,6 +47,19 @@ describe("the launch screens (Fire's LaunchScreen)", () => {
     press(tree, "Change server");
     expect(onRetry).toHaveBeenCalledTimes(1);
     expect(onChangeServer).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it("stands unavailable on The Set's slate, with Stan in its corner", () => {
+    const tree = mount(
+      <LaunchUnavailable
+        error={{ kind: "Timeout", causes: [] }}
+        onRetry={() => undefined}
+        onChangeServer={() => undefined}
+      />,
+    );
+    expect(tree.root.findByType(SetupSlate).props.stage).toBe("corner");
+    expect(tree.root.findAllByType(StanStand)).toHaveLength(1);
     act(() => tree.unmount());
   });
 

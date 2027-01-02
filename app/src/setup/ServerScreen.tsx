@@ -14,10 +14,10 @@ import {
   ProblemLine,
   SetupButton,
   SetupField,
-  SetupScaffold,
   StepHeadline,
   useSetupLayout,
 } from "./SetupFrame";
+import { SetupSlate } from "./SetupSlate";
 import { SPINNER_DELAY_MS, StatusLine } from "./ProgressSpinner";
 import {
   BLANK_ADDRESS,
@@ -151,13 +151,23 @@ export const ServerScreen = ({
       >
         <CoveredContext.Provider value={covered}>
           {/* Fire does not draw Stan under its dialog. */}
-          <SetupScaffold cue={covered ? null : serverCue(phase.kind)}>
-            <StepHeadline
-              headline={SERVER_TEXT.headline}
-              step={showStep ? 1 : null}
-            />
-            <BodyText muted>{SERVER_TEXT.help}</BodyText>
-            <BodyText muted>{REMOTE_APP_TIP}</BodyText>
+          <SetupSlate
+            stage="corner"
+            cue={covered ? null : serverCue(phase.kind)}
+            pinned={
+              <StepHeadline
+                headline={SERVER_TEXT.headline}
+                step={showStep ? 1 : null}
+              />
+            }
+          >
+            {/* Fire: once an error is up they give way, as the tube's opening is short. */}
+            {phase.kind !== "Failed" && (
+              <>
+                <BodyText muted>{SERVER_TEXT.help}</BodyText>
+                <BodyText muted>{REMOTE_APP_TIP}</BodyText>
+              </>
+            )}
             <SetupField
               key={`field-${epoch}`}
               label={SERVER_TEXT.addressLabel}
@@ -239,7 +249,7 @@ export const ServerScreen = ({
                 </View>
               </View>
             )}
-          </SetupScaffold>
+          </SetupSlate>
         </CoveredContext.Provider>
       </View>
       {phase.kind === "ConfirmCleartext" && (

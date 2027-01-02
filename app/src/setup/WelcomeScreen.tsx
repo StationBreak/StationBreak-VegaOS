@@ -1,19 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React, { useContext, useState } from "react";
-import { StyleSheet } from "react-native";
-import type { GuideColors } from "../layout/guideTheme";
 import { Text } from "../layout/Text";
 import { useSetupType } from "../layout/useSetupType";
-import { useThemedStyles } from "../layout/useThemedStyles";
 import { OpeningCovers } from "../stan/openingGate";
 import { welcomeCueFor } from "../stan/stanCues";
-import {
-  BodyText,
-  SetupButton,
-  SetupScaffold,
-  StepHeadline,
-} from "./SetupFrame";
+import { BodyText, SetupButton, StepHeadline } from "./SetupFrame";
+import { SetupSlate, useSlateText } from "./SetupSlate";
 import { WELCOME_TEXT } from "./setupText";
 
 // The welcome screen (the Fire app's `WelcomeDestination`): what StationBreak needs from the viewer and one button, "Get started", which
@@ -28,14 +21,14 @@ export const WelcomeScreen = ({
   /** The TV's local hour, 0 to 23, read once (tests pass their own). */
   readonly hourOfDay?: () => number;
 }) => {
-  const styles = useThemedStyles(stylesFor);
+  const text = useSlateText();
   const type = useSetupType();
   const [cue] = useState(() => welcomeCueFor(hourOfDay()));
   const covered = useContext(OpeningCovers);
   return (
-    <SetupScaffold cue={covered ? null : cue}>
+    <SetupSlate stage="corner" cue={covered ? null : cue}>
       <StepHeadline headline={WELCOME_TEXT.title} step={null} />
-      <Text style={[styles.tagline, type.tagline]}>{WELCOME_TEXT.tagline}</Text>
+      <Text style={[text.body, type.tagline]}>{WELCOME_TEXT.tagline}</Text>
       <BodyText muted>{WELCOME_TEXT.body}</BodyText>
       <SetupButton
         label={WELCOME_TEXT.getStarted}
@@ -44,9 +37,6 @@ export const WelcomeScreen = ({
         preferred
         testID="welcome-get-started"
       />
-    </SetupScaffold>
+    </SetupSlate>
   );
 };
-
-const stylesFor = (c: GuideColors) =>
-  StyleSheet.create({ tagline: { color: c.textPrimary } });
