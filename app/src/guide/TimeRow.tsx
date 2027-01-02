@@ -10,7 +10,7 @@ import { minutesUntil } from "./channelBox";
 import { formatClock, type CellDetails } from "./guideDetails";
 import type { GuideCell } from "./guideModel";
 import { Text } from "../layout/Text";
-import { guideFigures } from "../layout/typography";
+import { setFontFor, SET_TABULAR } from "../layout/setType";
 
 export function TimeRow({
   details,
@@ -30,7 +30,12 @@ export function TimeRow({
   readonly strong: string;
 }) {
   // Fire's 11 sp.
-  const text = { fontSize: s(22), ...guideFigures("400"), color };
+  const text = {
+    fontSize: s(22),
+    fontFamily: setFontFor("PlusJakartaSans", "400"),
+    ...SET_TABULAR,
+    color,
+  };
   if (cell === undefined) return <Text style={text}>{details.time}</Text>;
   const left = `${minutesUntil(cell.endMs, nowMs)} min left`;
   if (details.onAir && cell.kind === "programme") {
