@@ -137,7 +137,7 @@ describe("ChannelPropertiesSheet", () => {
             screen={screen}
             notes={["A synthetic refusal"]}
             s={(px) => px}
-            choiceStyle={() => ({})}
+            choiceBox={(_, line) => line}
             day={undefined}
             describe={undefined}
             scroll={{ current: null }}
@@ -194,7 +194,7 @@ describe("the sheet on a custom channel", () => {
             screen={{ ...screen, about: id, lineup: planned }}
             notes={[]}
             s={(px) => px}
-            choiceStyle={() => ({})}
+            choiceBox={(_, line) => line}
             day={undefined}
             describe={undefined}
             scroll={{ current: null }}
@@ -227,7 +227,7 @@ describe("a channel switched on since the screen opened", () => {
             screen={{ ...screen, about: id, rows }}
             notes={[]}
             s={(px) => px}
-            choiceStyle={() => ({})}
+            choiceBox={(_, line) => line}
             day={undefined}
             describe={undefined}
             scroll={{ current: null }}
@@ -458,7 +458,7 @@ describe("the sheet opened from the guide", () => {
               screen={screen}
               notes={[]}
               s={(px) => px}
-              choiceStyle={() => ({})}
+              choiceBox={(_, line) => line}
               day={undefined}
               describe={undefined}
               scroll={{ current: null }}

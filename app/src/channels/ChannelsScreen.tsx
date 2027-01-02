@@ -904,7 +904,11 @@ export function ChannelsScreen(props: ChannelsScreenProps): React.JSX.Element {
             gettingReady ? GETTING_READY : null,
           ]}
           s={s}
-          choiceStyle={(focused) => focusStyle(palette, s, focused, 6)}
+          choiceBox={(focused, line) => (
+            <RowBox focused={focused} s={s} vertical={6}>
+              {line}
+            </RowBox>
+          )}
         />
       )}
       {(screen.panel !== null || screen.confirmingReset) && (
