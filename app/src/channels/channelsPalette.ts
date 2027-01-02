@@ -1,9 +1,10 @@
 import { useGuideColors } from "../layout/GuideThemeContext";
-import type { GuideColors } from "../layout/guideTheme";
+import { GUIDE_COLORS, type GuideColors } from "../layout/guideTheme";
+import { SET_COLORS } from "../layout/setTheme";
 
-// The colours the Channels screen draws with, from the viewer's palette (Fire's GuideColors roles). The screen and its question panel are on the
-// page, a row has no fill, and the focus is a ring round it in the focus colour (Fire's `panelFocus`:
-// the panel's ring is the focus fill), the text unchanged.
+// The colours the Channels screen draws with, from The set (Fire's `ChannelsPalette`, over `SetColors`), by the viewer's Appearance. The screen
+// and its question panel are on the chassis, a row has no fill, and the focus is an amber ring round it, the text unchanged. The number bands'
+// accents are still the viewer palette's, as on Fire: they are shapes, never text.
 
 export interface ChannelsPalette {
   readonly scrim: string;
@@ -14,19 +15,20 @@ export interface ChannelsPalette {
   readonly dim: string;
   /** The accents of the number bands (the stripe on a row). */
   readonly band: GuideColors["band"];
-  /** The 1 dp rule above a group's flag (Fire `sheetLine`, the sheet's line). */
+  /** The 1 dp rule above a group's flag (Fire `sheetLine`). */
   readonly line: string;
 }
 
 function build(c: GuideColors): ChannelsPalette {
+  const set = SET_COLORS[c === GUIDE_COLORS.light ? "light" : "dark"];
   return {
-    scrim: c.page,
-    ring: c.focusFill,
+    scrim: set.chassis,
+    ring: set.focusAmber,
     noRing: "transparent",
-    text: c.textPrimary,
-    dim: c.textSecondary,
+    text: set.textPrimary,
+    dim: set.textSecondary,
     band: c.band,
-    line: c.sheetEdge,
+    line: set.seam,
   };
 }
 

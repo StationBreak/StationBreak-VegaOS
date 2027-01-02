@@ -6,6 +6,7 @@ import { openChannels } from "./channelsModel";
 import { ChannelsRoute } from "./ChannelsRoute";
 import { STORE_CALL_LIMIT_MS, type ChoicesKeeper } from "./choicesWriter";
 import { GUIDE_COLORS, type GuideTheme } from "../layout/guideTheme";
+import { SET_COLORS } from "../layout/setTheme";
 import { flatStyle, TEST_WINDOW, withTheme } from "../layout/testing";
 import { runEngine } from "../runEngine";
 
@@ -148,13 +149,20 @@ async function open(
   });
   return tree;
 }
-// The tokens of the theme and "transparent": the screen draws nothing else (no derived colour, no literal).
+// What the screen draws with in a theme: The set's colours, named here by the viewer-palette roles they took over.
+const roles = (theme: GuideTheme) => ({
+  ...GUIDE_COLORS[theme],
+  page: SET_COLORS[theme].chassis,
+  textPrimary: SET_COLORS[theme].textPrimary,
+  textSecondary: SET_COLORS[theme].textSecondary,
+  focusFill: SET_COLORS[theme].focusAmber,
+});
+// The set's tokens, the band accents and "transparent": the screen draws nothing else (no derived colour, no literal).
 const allowed = (theme: GuideTheme) =>
   new Set<string>([
-    ...(Object.values(GUIDE_COLORS[theme]).filter(
-      (v) => typeof v === "string",
-    ) as string[]),
+    ...Object.values(SET_COLORS[theme]),
     ...Object.values(GUIDE_COLORS[theme].band),
+    GUIDE_COLORS[theme].markTint ?? "transparent",
     "transparent",
   ]);
 const drawnColours = (tree: ReactTestRenderer) =>
@@ -177,7 +185,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
 
   it("the ground, the title, the headings, a row at rest and the focused row each take their role", async () => {
     for (const [stored, theme] of THEMES) {
-      const c = GUIDE_COLORS[theme];
+      const c = roles(theme);
       const tree = await open(KEEPER, stored);
       const views = tree.root
         .findAll((n) => (n.type as unknown) === "View")
@@ -221,7 +229,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
 
   it("the question panel is on the page's ground, with no sheet or edge (Fire)", async () => {
     for (const [stored, theme] of THEMES) {
-      const c = GUIDE_COLORS[theme];
+      const c = roles(theme);
       const tree = await open(KEEPER, stored);
       // Select on the focused row opens its actions over the list.
       act(() => mockKey?.({ eventType: "select", eventKeyAction: 0 }));
@@ -237,6 +245,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
 
   it("the route's loading line is the primary text, and its could-not-be-saved note (under the title) is the secondary text, on the page", async () => {
     for (const [stored, theme] of THEMES) {
+      // The route draws the loading line itself, still with the viewer palette.
       const c = GUIDE_COLORS[theme];
       const tree = await open(SLOW, stored);
       const loading = tree.root
@@ -260,7 +269,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
               .includes("still getting ready"),
         )
         .map((n) => flatStyle(n.props.style));
-      expect(note[0]?.color).toBe(c.textSecondary);
+      expect(note[0]?.color).toBe(roles(theme).textSecondary);
       act(() => tree.unmount());
     }
   });
@@ -268,7 +277,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
   it("the screen's message line, the Reset channels row and a row's status each take their role", async () => {
     mockMessage = "A synthetic message";
     for (const [stored, theme] of THEMES) {
-      const c = GUIDE_COLORS[theme];
+      const c = roles(theme);
       const tree = await open(KEEPER, stored);
       const texts = tree.root
         .findAll((n) => (n.type as unknown) === "Text")
@@ -327,7 +336,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
 
   it("the question panel's focused choice keeps the primary text and has the focus ring; the others have no ring", async () => {
     for (const [stored, theme] of THEMES) {
-      const c = GUIDE_COLORS[theme];
+      const c = roles(theme);
       const tree = await open(KEEPER, stored);
       act(() => mockKey?.({ eventType: "select", eventKeyAction: 0 }));
       const choices = tree.root
@@ -354,7 +363,7 @@ describe("the Channels screen takes each colour from its role in the palette", (
 
   it("the number picker's focused digit keeps the primary text and has the focus ring; the others have no ring", async () => {
     for (const [stored, theme] of THEMES) {
-      const c = GUIDE_COLORS[theme];
+      const c = roles(theme);
       const tree = await open(KEEPER, stored);
       // Select opens the row's actions (Switch off, Change number); Down then Select on Change number opens the picker.
       act(() => mockKey?.({ eventType: "select", eventKeyAction: 0 }));
