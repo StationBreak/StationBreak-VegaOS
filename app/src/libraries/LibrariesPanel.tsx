@@ -15,12 +15,16 @@ import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { traceFields } from "../debugTrace";
 import { SpokenFocus } from "../layout/SpokenFocus";
 import { Text } from "../layout/Text";
-import { guideProse, guideText, setupType } from "../layout/typography";
-import { dpFor, dpUnit, scaleFor } from "../layout/designScale";
+import { dpFor } from "../layout/designScale";
+import { useGuideTheme } from "../layout/GuideThemeContext";
+import { backHint, okHint } from "../layout/keyHints";
 import { useSafeInsets } from "../layout/ScreenFitContext";
-import { pictureRect } from "../layout/pictureRect";
-import type { GuideColors } from "../layout/guideTheme";
-import { useThemedStyles } from "../layout/useThemedStyles";
+import type { GuideTheme } from "../layout/guideTheme";
+import { SET_COLORS } from "../layout/setTheme";
+import { setRole } from "../layout/setType";
+import { SetKeyHintRow } from "../set/SetKeyHints";
+import { SetPanel, SetSheetHeader, setPanelStyle } from "../set/SetPanel";
+import { setRowText, SetRowBox } from "../set/SetRow";
 import type { LibraryChoices } from "./libraryChoices";
 import {
   LIBRARIES_PANEL_TEXT,
@@ -33,10 +37,10 @@ import {
 } from "./libraryRows";
 import { TickBox } from "./TickBox";
 
-// Settings, Libraries (Fire `LibrariesSettingsScreen`, `LibrariesDestination`): a left panel over live TV, inside the safe area, with the
-// picture's hole kept clear. The title, "Signed in to <server>", one line for what is happening or why nothing can be changed, and a
-// row per library. Keys are model-driven, as in the guide: Up and Down move, Select ticks or unticks at once, Back closes once, Left and
-// Right do nothing. The panel is transparent: the live screen under it paints the page round the picture. Names and ticks only.
+// Settings, Libraries (Fire `LibrariesSettingsScreen`, `LibrariesDestination`): The set's settings panel over live TV, with the picture's
+// hole kept clear. The header, "Signed in to <server>", one line for what is happening or why nothing can be changed, a row per library
+// and the key hints. Keys are model-driven, as in the guide: Up and Down move, Select ticks or unticks at once, Back closes once, Left and
+// Right do nothing. The rest of the screen is transparent: the live screen under it paints the page round the picture. Names and ticks only.
 
 export interface LibrariesPanelProps {
   readonly choices: LibraryChoices;
@@ -48,20 +52,17 @@ export interface LibrariesPanelProps {
   readonly onDone: () => void;
 }
 
-/** The gap between the panel and the picture's hole, before scaling (Fire `PanelGap`). */
-const PANEL_GAP = 32;
-/** Fire `drawnFocus` grows the focused row. */
-const FOCUS_SCALE = 1.02;
+/** Fire's dp between rows (`SheetMeasures.RowGap`). */
+const ROW_GAP = 4;
+const HINTS = [okHint("Change"), backHint("Library")];
 
 export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
   const { choices, serverName, onDone } = props;
-  const styles = useThemedStyles(stylesFor);
+  const { theme } = useGuideTheme();
   const { width, height } = useWindowDimensions();
-  const s = useMemo(() => scaleFor(width), [width]);
   const insets = useSafeInsets();
   const dp = useMemo(() => dpFor(width), [width]);
-  // Fire's sp, unrounded: tracking is under a pixel.
-  const sp = dpUnit(width);
+  const styles = useMemo(() => stylesFor(width, theme), [width, theme]);
   const opening = useRef(props.stored);
   const state = useSyncExternalStore(choices.subscribe, choices.getState);
 
@@ -96,12 +97,11 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
     return () => sub.remove();
   }, [onDone]);
 
-  const hole = pictureRect(width, insets);
+  // The panel's room, for the debug trace.
+  const panelStyle = setPanelStyle(width, insets, SET_COLORS[theme]);
   const panel = {
-    left: insets.left,
-    top: insets.top,
-    width: Math.max(0, hole.left - insets.left - s(PANEL_GAP)),
-    height: Math.max(0, height - insets.top - insets.bottom),
+    width: panelStyle.width - insets.left - panelStyle.paddingRight,
+    height: height - insets.top - insets.bottom,
   };
 
   const list = useRef<FlashListRef<LibraryRow>>(null);
@@ -125,7 +125,7 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
     if (!at || !row || viewport.current === 0) return;
     const top = row.y + at.getFirstItemOffset();
     // A cell but the last holds the gap under its row.
-    const gap = state.focus < state.rows.length - 1 ? s(4) : 0;
+    const gap = state.focus < state.rows.length - 1 ? dp(ROW_GAP) : 0;
     const bottom = top + row.height - gap;
     const offset = at.getAbsoluteLastScrollOffset();
     if (top < offset) {
@@ -136,7 +136,7 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
         animated: false,
       });
     }
-  }, [state.focus, state.rows.length, s]);
+  }, [state.focus, state.rows.length, dp]);
   useEffect(keepFocus, [keepFocus]);
 
   return (
@@ -145,31 +145,25 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
       {focused !== undefined && (
         <SpokenFocus words={spokenOf(focused)} value={tickText(focused)} />
       )}
-      <View style={[styles.panel, panel]}>
-        <View style={{ paddingHorizontal: s(24), paddingVertical: s(8) }}>
-          <Text style={[styles.title, setupType("tagline", width)]}>
-            {LIBRARIES_PANEL_TEXT.title}
-          </Text>
+      <SetPanel>
+        <SetSheetHeader
+          title={LIBRARIES_PANEL_TEXT.title}
+          breadcrumb="Library"
+        />
+        <View style={styles.header}>
           {serverName !== null && (
-            // Fire's `SignedInLine` is the sheet's caption: 14 sp, 1.2x line.
-            <Text style={[styles.note, guideProse(s(28))]}>
+            <Text style={styles.note}>
               {LIBRARIES_PANEL_TEXT.signedIn(serverName)}
             </Text>
           )}
           {state.phase === "Loading" && (
-            <Note s={s} sp={sp}>
-              {LIBRARIES_PANEL_TEXT.loading}
-            </Note>
+            <Note styles={styles}>{LIBRARIES_PANEL_TEXT.loading}</Note>
           )}
           {state.phase === "Unavailable" && (
-            <Note s={s} sp={sp}>
-              {LIBRARIES_PANEL_TEXT.unavailable}
-            </Note>
+            <Note styles={styles}>{LIBRARIES_PANEL_TEXT.unavailable}</Note>
           )}
           {state.notice !== null && (
-            <Note s={s} sp={sp}>
-              {noticeText(state.notice)}
-            </Note>
+            <Note styles={styles}>{noticeText(state.notice)}</Note>
           )}
         </View>
         {/* The list the Channels screen draws on: the stick's own, which shows its rows (a plain FlatList drew none here). */}
@@ -182,16 +176,13 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
             <Line
               row={item}
               focused={index === state.focus}
-              dp={dp}
-              s={s}
-              sp={sp}
+              width={width}
+              styles={styles}
             />
           )}
           ItemSeparatorComponent={RowGap}
           showsVerticalScrollIndicator={false}
-          // The list clips: room at its sides for the focused row's growth, taken back so the rows keep the panel's width.
-          style={[styles.list, { marginHorizontal: -s(12) }]}
-          contentContainerStyle={{ paddingHorizontal: s(12) }}
+          style={styles.list}
           onContentSizeChange={keepFocus}
           onLayout={(e) => {
             viewport.current = e.nativeEvent.layout.height;
@@ -202,53 +193,43 @@ export function LibrariesPanel(props: LibrariesPanelProps): React.JSX.Element {
             });
           }}
         />
-      </View>
+        <View style={styles.hints}>
+          <SetKeyHintRow pairs={HINTS} />
+        </View>
+      </SetPanel>
     </View>
   );
 }
 
-// Fire's 2 dp between rows.
 const RowGap = () => {
   const { width } = useWindowDimensions();
-  return <View style={{ height: scaleFor(width)(4) }} />;
+  return <View style={{ height: dpFor(width)(ROW_GAP) }} />;
 };
 
 // A line under the title: polite, so a screen reader says it when it changes (Fire `NoteLine`).
 const Note = ({
-  s,
-  sp,
+  styles,
   children,
 }: {
-  readonly s: (px: number) => number;
-  readonly sp: number;
+  readonly styles: ReturnType<typeof stylesFor>;
   readonly children: string;
-}) => {
-  const styles = useThemedStyles(stylesFor);
-  return (
-    <Text
-      aria-live="polite"
-      style={[
-        styles.note,
-        { fontSize: s(32), lineHeight: s(40), letterSpacing: 0.2 * sp },
-      ]}
-    >
-      {children}
-    </Text>
-  );
-};
+}) => (
+  <Text aria-live="polite" style={styles.note}>
+    {children}
+  </Text>
+);
 
 const Line = React.memo(function Line(props: {
   readonly row: LibraryRow;
   readonly focused: boolean;
-  readonly dp: (n: number) => number;
-  readonly s: (px: number) => number;
-  readonly sp: number;
+  readonly width: number;
+  readonly styles: ReturnType<typeof stylesFor>;
 }) {
-  const { row, focused, dp, s, sp } = props;
-  const styles = useThemedStyles(stylesFor);
+  const { row, focused, width, styles } = props;
   const status = rowStatusText(row);
   return (
-    <View
+    <SetRowBox
+      focused={focused}
       accessible
       role="checkbox"
       aria-label={spokenOf(row)}
@@ -256,60 +237,37 @@ const Line = React.memo(function Line(props: {
       aria-selected={focused}
       accessibilityHint="Selects or clears this library"
       accessibilityValue={{ text: tickText(row) }}
-      // React Native's border takes room, Compose's ring does not: the padding is Fire's 12 and 6 dp less the 3 dp ring.
-      style={[
-        styles.line,
-        {
-          paddingHorizontal: s(24) - s(6),
-          paddingVertical: s(12) - s(6),
-          borderWidth: s(6),
-          borderRadius: s(8),
-        },
-        focused && styles.focused,
-      ]}
+      style={styles.line}
     >
-      <TickBox ticked={row.ticked} dp={dp} panel />
-      <View style={[styles.texts, { marginLeft: s(24) }]}>
-        <Text
-          style={[
-            styles.name,
-            { fontSize: s(32), lineHeight: s(48), letterSpacing: 0.5 * sp },
-          ]}
-        >
+      <TickBox ticked={row.ticked} dp={dpFor(width)} panel />
+      <View style={styles.texts}>
+        <Text style={[styles.name, setRowText(width, focused)]}>
           {rowName(row)}
         </Text>
-        {status !== null && (
-          <Text
-            style={[
-              styles.note,
-              { fontSize: s(32), lineHeight: s(40), letterSpacing: 0.2 * sp },
-            ]}
-          >
-            {status}
-          </Text>
-        )}
+        {status !== null && <Text style={styles.status}>{status}</Text>}
       </View>
-    </View>
+    </SetRowBox>
   );
 });
 
-const stylesFor = (c: GuideColors) =>
-  StyleSheet.create({
-    // Fire's `LocalPanelColors.ground` is the guide's page.
-    panel: { position: "absolute", backgroundColor: c.page },
-    title: { color: c.textPrimary, ...guideText("400") },
-    note: { color: c.textSecondary },
-    name: { color: c.textPrimary },
-    texts: { flexShrink: 1 },
+function stylesFor(width: number, theme: GuideTheme) {
+  const dp = dpFor(width);
+  const colors = SET_COLORS[theme];
+  return StyleSheet.create({
+    header: { paddingHorizontal: dp(10), paddingVertical: dp(ROW_GAP) },
+    note: { ...setRole("sentence", width), color: colors.textSecondary },
+    status: { ...setRole("subLine", width), color: colors.textSecondary },
+    name: { color: colors.textPrimary },
+    texts: { flexShrink: 1, marginLeft: dp(10) },
     list: { flex: 1 },
-    // The ring is always laid out (transparent when not focused), so a move never shifts the row.
+    // Fire `LibraryLine`: a set row 36 dp high and 10 by 6 dp inside.
     line: {
       flexDirection: "row",
       alignItems: "center",
-      borderColor: "transparent",
+      minHeight: dp(36),
+      paddingHorizontal: dp(10),
+      paddingVertical: dp(6),
     },
-    focused: {
-      borderColor: c.focusFill,
-      transform: [{ scale: FOCUS_SCALE }],
-    },
+    hints: { paddingLeft: dp(10), paddingTop: dp(ROW_GAP) },
   });
+}
