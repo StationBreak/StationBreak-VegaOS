@@ -6,7 +6,7 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
 import { Text } from "../layout/Text";
-import { guideFigures } from "../layout/typography";
+import { setFontFor, SET_TABULAR } from "../layout/setType";
 import type { GuideColors } from "../layout/guideTheme";
 import type { NumberBand } from "../channels/channelsModel";
 import { ChannelMark } from "../marks/ChannelMark";
@@ -131,7 +131,8 @@ export function ChannelTile(props: ChannelTileProps): React.JSX.Element {
           textAlign: "right",
           marginRight: s(NUMBER_GAP),
           fontSize: s(NUMBER_FONT),
-          ...guideFigures("500"),
+          fontFamily: setFontFor("Jost", "500"),
+          ...SET_TABULAR,
           color: lit ? colors.textPrimary : colors.textSecondary,
         }}
       >
