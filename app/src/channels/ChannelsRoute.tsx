@@ -901,10 +901,6 @@ export function ChannelsRoute(props: ChannelsRouteProps): React.JSX.Element {
   );
 }
 
-// The route has no ground of its own: the live screen under it paints the page colour and keeps the picture's hole
-// clear (#473), so an opaque fill here would cover the picture. The exception is a builder page, which paints the set's
-// chassis round the picture. The loading line is the viewer's primary text. (The could-not-be-saved note is drawn by the
-// screen, under its title.)
 /** Fire's `setLook`: the builder pages' palette, with The set's ground, text and lines. */
 const builderColors = (theme: GuideTheme): GuideColors => {
   const set = SET_COLORS[theme];
@@ -922,6 +918,10 @@ const BUILDER_COLORS = {
   light: builderColors("light"),
 };
 
+// The route has no ground of its own: the live screen under it paints the page colour and keeps the picture's hole
+// clear (#473), so an opaque fill here would cover the picture. The exception is a builder page, which paints the set's
+// chassis round the picture. The loading line is the viewer's primary text. (The could-not-be-saved note is drawn by the
+// screen, under its title.)
 const stylesFor = (c: GuideColors, dp: (n: number) => number) =>
   StyleSheet.create({
     screen: { flex: 1 },

@@ -4,6 +4,8 @@
 // flag, never by name, over made-up server and user IDs and no library.
 
 import React from "react";
+import { GuideThemeProvider } from "../layout/GuideThemeContext";
+import type { GuideTheme } from "../layout/guideTheme";
 import { SET_COLORS } from "../layout/setTheme";
 import { Dimensions, StyleSheet, View } from "react-native";
 import { pictureRect } from "../layout/pictureRect";
@@ -103,8 +105,16 @@ jest.mock("./EditChannelScreen", () => ({
     return null;
   },
 }));
+let mockLook: unknown;
 jest.mock("./NewChannelScreen", () => ({
   NewChannelScreen: (props: typeof mockSheet) => {
+    const { useContext } = jest.requireActual("react");
+    mockLook = {
+      set: useContext(jest.requireActual("../setup/SetupFrame").SetLookContext),
+      colors: jest
+        .requireActual("../layout/GuideThemeContext")
+        .useGuideColors(),
+    };
     mockSheet = props;
     return null;
   },
@@ -402,6 +412,7 @@ describe("ChannelsRoute copying", () => {
     onDone = jest.fn(),
     about?: string,
     copy = true,
+    theme: GuideTheme = "dark",
   ) {
     mockList = null;
     mockSheet = null;
@@ -413,13 +424,15 @@ describe("ChannelsRoute copying", () => {
     } as unknown as LineupResult;
     await act(async () => {
       tree = create(
-        <ChannelsRoute
-          run={run}
-          store={null}
-          mustStore={true}
-          onDone={onDone}
-          about={about}
-        />,
+        <GuideThemeProvider theme={theme} setTheme={jest.fn()}>
+          <ChannelsRoute
+            run={run}
+            store={null}
+            mustStore={true}
+            onDone={onDone}
+            about={about}
+          />
+        </GuideThemeProvider>,
       );
     });
     if (copy) await act(async () => mockList!.onCopy(ID.value));
@@ -434,6 +447,23 @@ describe("ChannelsRoute copying", () => {
     expect(mockSheet!.draft.tier).toBe("tots");
     expect(mockSheet!.preview.origin?.value).toBe(ID.value);
   });
+
+  it.each(["dark", "light"] as const)(
+    "draws the builder in The set, by the viewer's %s Appearance",
+    async (theme) => {
+      await openRoute(jest.fn(), jest.fn(), undefined, true, theme);
+      const set = SET_COLORS[theme];
+      expect(mockLook).toMatchObject({
+        set: theme,
+        colors: {
+          page: set.chassis,
+          textPrimary: set.textPrimary,
+          textSecondary: set.textSecondary,
+          line: set.seam,
+        },
+      });
+    },
+  );
 
   it("leaves the picture showing under a builder page from Channels", async () => {
     await openRoute(jest.fn());
