@@ -2,7 +2,7 @@
 
 // The setup screens that stand on The Set's slate (Fire feature/onboarding SetupScaffold.kt, its three stages, and SetupColumn.kt
 // at cf592f27): the tube and its backdrop under Fire's dark wash, and Stan. Night in either appearance, as Fire's. A `corner` screen
-// (welcome, server, launch unavailable) has its column on the left and Stan bottom right; the launch check is centred under the
+// (welcome, server, sign-in, the libraries, and what cannot go on) has its column on the left and Stan bottom right; the launch check is centred under the
 // stacked wordmark, with no sign-off row; the first sync has Stan on the left and the wordmark and lines on the right.
 import React from "react";
 import {
@@ -29,16 +29,16 @@ import { useSetupType } from "../layout/useSetupType";
 import { SetWordmark } from "../set/SetWordmark";
 import { SlateScaffold } from "../set/SlateScaffold";
 import { TUBES, tubeBounds } from "../set/tubeGeometry";
-import { StanStand } from "../stan/StanHost";
+import { STAN_WIDTH, StanStand } from "../stan/StanHost";
 import type { StanCue } from "../stan/stanCues";
 import { useDoze } from "../stan/useDoze";
-import {
-  CONTENT_WIDTH as COLUMN_WIDTH,
-  MIN_HOST_HEIGHT,
-  SetLookContext,
-  STAN_COLUMN,
-} from "./SetupFrame";
+import { SetLookContext } from "./SetupFrame";
 
+/** A corner screen's column at most, and Stan's host and a gap beside it (Fire `HOST_COLUMN`: 320 + 24). */
+const COLUMN_WIDTH = 640;
+const STAN_COLUMN = STAN_WIDTH + 24;
+/** Below this height Stan is left out: a short window must never be crowded by him (Fire `MIN_HOST_HEIGHT`). */
+const MIN_HOST_HEIGHT = 400;
 /** Fire's `ContentWidth` and `StackedWordmarkHeight` (dp), and its `Gap`. */
 const CONTENT_WIDTH = 480;
 const WORDMARK_HEIGHT = 80;
@@ -104,15 +104,18 @@ function Wash() {
 
 /**
  * Fire's `Corner` stage with its `SetupColumn`: the column inside the safe area of the tube's opening, Stan's column kept clear on
- * the right whether he is there or not. With `pinned` (the step's headline) that stays put and only the controls scroll under it.
+ * the right whether he is there or not. With `pinned` (the step's headline) that stays put and only the controls scroll under it;
+ * a `footer` is pinned under them, so what the step ends in stays on screen however long the list is.
  */
 function Corner({
   stan,
   pinned,
+  footer,
   children,
 }: {
   readonly stan: StanCue | null;
   readonly pinned?: React.ReactNode;
+  readonly footer?: React.ReactNode;
   readonly children: React.ReactNode;
 }) {
   const { width, height } = useWindowDimensions();
@@ -148,6 +151,7 @@ function Corner({
           >
             {children}
           </ScrollView>
+          {footer}
         </View>
       </View>
       {stan !== null && height >= dp(MIN_HOST_HEIGHT) && (
@@ -208,6 +212,7 @@ export const SetupSlate = ({
   stage,
   cue,
   pinned,
+  footer,
   children,
 }: {
   readonly stage: "corner" | "centre" | "split";
@@ -215,6 +220,8 @@ export const SetupSlate = ({
   readonly cue: StanCue | null;
   /** A corner screen's headline, held above what scrolls. */
   readonly pinned?: React.ReactNode;
+  /** A corner screen's last controls, held below what scrolls. */
+  readonly footer?: React.ReactNode;
   readonly children: React.ReactNode;
 }) => {
   const stan = useDoze(cue);
@@ -224,7 +231,7 @@ export const SetupSlate = ({
         <SlateScaffold signOff={stage !== "centre"}>
           <Wash />
           {stage === "corner" ? (
-            <Corner stan={stan} pinned={pinned}>
+            <Corner stan={stan} pinned={pinned} footer={footer}>
               {children}
             </Corner>
           ) : (

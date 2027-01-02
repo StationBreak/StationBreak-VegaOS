@@ -4,12 +4,8 @@ import { addBackListener } from "../stan/openingGate";
 import React, { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { StatusLine } from "../setup/ProgressSpinner";
-import {
-  SetupButton,
-  SetupScaffold,
-  StepHeadline,
-  useSetupLayout,
-} from "../setup/SetupFrame";
+import { SetupButton, StepHeadline, useSetupLayout } from "../setup/SetupFrame";
+import { SetupSlate } from "../setup/SetupSlate";
 import { signedInCue } from "../stan/stanCues";
 
 // "Signed in as", reached by Back from the library picker (the Fire app's `SignedInScreen`, feature/onboarding). The words are
@@ -64,7 +60,7 @@ export const SignedInScreen = ({
   const user = oneLine(userName);
   const server = oneLine(serverName);
   return (
-    <SetupScaffold cue={signedInCue}>
+    <SetupSlate stage="corner" cue={signedInCue}>
       <StepHeadline
         headline={
           user !== ""
@@ -97,6 +93,6 @@ export const SignedInScreen = ({
         />
       </View>
       {switching && <StatusLine text={SIGNED_IN_TEXT.switching} />}
-    </SetupScaffold>
+    </SetupSlate>
   );
 };

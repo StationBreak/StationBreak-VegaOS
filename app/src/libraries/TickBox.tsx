@@ -3,14 +3,12 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
 import { Path, Svg } from "@amazon-devices/react-native-svg";
-import type { GuideColors } from "../layout/guideTheme";
-import { useThemedStyles } from "../layout/useThemedStyles";
 import { useGuideColors } from "../layout/GuideThemeContext";
+import { SET_COLORS } from "../layout/setTheme";
 
-// The drawn checkbox of a library row, in Fire's two looks: setup's (`LibrariesScreen.TickBox`) is outlined in the text colour, filled with
-// the accent and marked in the accent's text colour; Settings' (`LibrariesSettingsScreen.Tick`) is filled with the text colour and marked in
-// the ground's. Decoration only: the row it sits in carries the checkbox role and
-// the state, so this has no semantics and takes no focus.
+// The drawn checkbox of a library row, in Fire's two places, each filled with the text colour and marked in the ground's when ticked:
+// setup's (`LibrariesScreen.TickBox`) in the set's night colours, Settings' (`LibrariesSettingsScreen.Tick`) in the viewer's appearance.
+// Decoration only: the row it sits in carries the checkbox role and the state, so this has no semantics and takes no focus.
 
 // Fire's tick: two round-capped strokes from (22, 52) down to (42, 72) and up to (78, 30) of a 100-wide box.
 export const TICK_PATH = "M22 52 L42 72 L78 30";
@@ -27,22 +25,21 @@ export const TickBox = ({
   readonly dp: (n: number) => number;
   readonly panel?: boolean;
 }) => {
-  const styles = useThemedStyles(stylesFor);
   const colors = useGuideColors();
+  const ink = panel ? colors.textPrimary : SET_COLORS.dark.textPrimary;
+  const ground = panel ? colors.page : SET_COLORS.dark.chassis;
   const size = dp(panel ? 24 : 28);
   const outline = dp(panel ? 2 : 3);
   return (
     <View
-      style={[
-        styles.box,
-        {
-          width: size,
-          height: size,
-          borderWidth: outline,
-          borderRadius: dp(panel ? 3 : 4),
-        },
-        ticked && (panel ? styles.panelTicked : styles.boxTicked),
-      ]}
+      style={{
+        width: size,
+        height: size,
+        borderWidth: outline,
+        borderRadius: dp(panel ? 3 : 4),
+        borderColor: ink,
+        backgroundColor: ticked ? ink : "transparent",
+      }}
       accessible={false}
       importantForAccessibility="no-hide-descendants"
     >
@@ -57,7 +54,7 @@ export const TickBox = ({
           <Path
             d={panel ? PANEL_TICK_PATH : TICK_PATH}
             fill="none"
-            stroke={panel ? colors.page : colors.focusText}
+            stroke={ground}
             strokeWidth={panel ? 2.5 : 11}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -68,10 +65,4 @@ export const TickBox = ({
   );
 };
 
-const stylesFor = (c: GuideColors) =>
-  StyleSheet.create({
-    box: { borderColor: c.textPrimary, backgroundColor: "transparent" },
-    boxTicked: { backgroundColor: c.focusFill },
-    panelTicked: { backgroundColor: c.textPrimary },
-    mark: { position: "absolute" },
-  });
+const styles = StyleSheet.create({ mark: { position: "absolute" } });

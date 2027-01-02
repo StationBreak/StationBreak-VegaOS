@@ -12,7 +12,6 @@ import {
 import { Path, Svg } from "@amazon-devices/react-native-svg";
 import { dpUnit } from "../layout/designScale";
 import { useGuideTheme } from "../layout/GuideThemeContext";
-import { useSafeInsets } from "../layout/ScreenFitContext";
 import { Stan } from "./Stan";
 import { STAN_VIEW_BOX } from "./stanArt";
 import { SleepZs } from "./SleepZs";
@@ -232,7 +231,7 @@ function MoodFigure({
       <Stan
         pose={mood}
         width={STAN_WIDTH}
-        // Laid out in Fire's dp (`StanCorner` scales it to the window).
+        // Laid out in Fire's dp (`StanStand` scales it to the window).
         dp={1}
         still={still}
         talking={talking}
@@ -270,37 +269,8 @@ export const StanStand = ({ cue }: { readonly cue: StanCue }) => {
   );
 };
 
-/**
- * Stan in the bottom-right corner of a screen, inside the safe area, over the content's right edge (which the screen keeps clear: a
- * column of `STAN_WIDTH`). Lay it as a sibling of the screen's content in a full-size `View`.
- */
-export const StanCorner = ({ cue }: { readonly cue: StanCue | null }) => {
-  const { right, bottom } = useSafeInsets();
-  const { width } = useWindowDimensions();
-  if (cue === null) return null;
-  // Drawn in Fire's dp, then grown about the corner to the window (dp at density 2, as everything else is), so he stays in his column.
-  const k = dpUnit(width);
-  return (
-    <View
-      style={[
-        styles.corner,
-        {
-          right,
-          bottom,
-          transform: [{ scale: k }],
-          transformOrigin: "100% 100%",
-        },
-      ]}
-      pointerEvents="none"
-    >
-      <StanHost cue={cue} />
-    </View>
-  );
-};
-
 const styles = StyleSheet.create({
   host: { width: STAN_WIDTH, alignItems: "center" },
-  corner: { position: "absolute" },
   stand: { position: "absolute", bottom: 0 },
   bubble: { maxWidth: BUBBLE_MAX_WIDTH, alignItems: "center" },
   line: {

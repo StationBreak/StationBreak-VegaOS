@@ -15,10 +15,10 @@ import {
   ProblemLine,
   SetupButton,
   SetupRow,
-  SetupScaffold,
   StepHeadline,
   useSetupLayout,
 } from "../setup/SetupFrame";
+import { SetupSlate } from "../setup/SetupSlate";
 import { PRODUCT_NAME } from "../setup/setupText";
 import { sessionLost } from "../session/errorText";
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
@@ -200,11 +200,49 @@ export const LibrariesScreen = ({
   failed.current ||= phase === "SaveFailed";
   const arrived = useJustArrived(phase === "Choosing", restored !== null);
   return (
-    <SetupScaffold cue={librariesCue(phase, arrived)} topOffset={0.08}>
-      <StepHeadline
-        headline={LIBRARIES_TEXT.headline}
-        step={showStep ? 3 : null}
-      />
+    <SetupSlate
+      stage="corner"
+      cue={librariesCue(phase, arrived)}
+      pinned={
+        <StepHeadline
+          headline={LIBRARIES_TEXT.headline}
+          step={showStep ? 3 : null}
+        />
+      }
+      // Continue and what stands in its way are on screen however long the list is (Fire `Footer`).
+      footer={
+        checklist && (
+          <View style={layout.panel}>
+            {phase === "SaveFailed" && (
+              <Problem
+                message={LIBRARIES_TEXT.saveFailed}
+                details={LIBRARIES_TEXT.saveFailedDetails}
+              />
+            )}
+            {tooManyTicked(state) && (
+              <BodyText>
+                {LIBRARIES_TEXT.tooMany(MAX_CHOSEN_LIBRARIES)}
+              </BodyText>
+            )}
+            {editable && state.selected.size === 0 && (
+              <ProblemLine message={LIBRARIES_TEXT.noneTicked} />
+            )}
+            <SetupButton
+              // Fire `FocusFollowsPhase`.
+              key={failed.current ? "continue-again" : "continue"}
+              label={LIBRARIES_TEXT.continue}
+              hint="Stores your choice and builds your channels"
+              onPress={finish}
+              // Not greyed while saving, as Fire's: `finish` ignores the press.
+              disabled={phase !== "Saving" && !canFinish(state)}
+              emphasis
+              preferred={failed.current}
+              testID="libraries-continue"
+            />
+          </View>
+        )
+      }
+    >
       <BodyText muted>{LIBRARIES_TEXT.subtitle}</BodyText>
       {phase === "Loading" && <StatusLine text={LIBRARIES_TEXT.loading} />}
       {phase === "LoadFailed" && state.error !== null && (
@@ -242,36 +280,9 @@ export const LibrariesScreen = ({
           onPress={() => dispatch({ kind: "ToggleCollections" })}
         />
       )}
-      {phase === "SaveFailed" && (
-        <Problem
-          message={LIBRARIES_TEXT.saveFailed}
-          details={LIBRARIES_TEXT.saveFailedDetails}
-        />
-      )}
-      {tooManyTicked(state) && (
-        <BodyText>{LIBRARIES_TEXT.tooMany(MAX_CHOSEN_LIBRARIES)}</BodyText>
-      )}
-      {editable && state.selected.size === 0 && (
-        <ProblemLine message={LIBRARIES_TEXT.noneTicked} />
-      )}
-      {checklist && (
-        <>
-          <BodyText muted>{LIBRARIES_TEXT.next}</BodyText>
-          <SetupButton
-            // Fire `FocusFollowsPhase`.
-            key={failed.current ? "continue-again" : "continue"}
-            label={LIBRARIES_TEXT.continue}
-            hint="Stores your choice and builds your channels"
-            onPress={finish}
-            // Not greyed while saving, as Fire's: `finish` ignores the press.
-            disabled={phase !== "Saving" && !canFinish(state)}
-            emphasis
-            preferred={failed.current}
-            testID="libraries-continue"
-          />
-        </>
-      )}
-    </SetupScaffold>
+      {/* Under the switch and not pinned as Fire's: pinned too, it leaves the list no room on this slate. */}
+      {checklist && <BodyText muted>{LIBRARIES_TEXT.next}</BodyText>}
+    </SetupSlate>
   );
 };
 

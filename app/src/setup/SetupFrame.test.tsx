@@ -1,21 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-StationBreak-AppStore
 
 import React from "react";
-import { Dimensions, StyleSheet } from "react-native";
-import { RadialGradient, Stop } from "@amazon-devices/react-native-svg";
+import { StyleSheet } from "react-native";
 import { act } from "react-test-renderer";
-import { GuideThemeProvider } from "../layout/GuideThemeContext";
 import { GUIDE_COLORS } from "../layout/guideTheme";
-import { StanCorner } from "../stan/StanHost";
+import { StanStand } from "../stan/StanHost";
 import type { StanCue } from "../stan/stanCues";
 import { DOZE_AFTER_MS } from "../stan/useDoze";
 import { SET_COLORS } from "../layout/setTheme";
-import {
-  SetLookContext,
-  SetupButton,
-  SetupField,
-  SetupScaffold,
-} from "./SetupFrame";
+import { SetLookContext, SetupButton, SetupField } from "./SetupFrame";
+import { SetupSlate } from "./SetupSlate";
 import { mount } from "./testing";
 
 const mockKeys: Array<() => void> = [];
@@ -30,13 +24,15 @@ jest.mock("@amazon-devices/react-native-kepler", () => ({
 describe("a setup screen's dozing Stan (Fire's DozeTimer)", () => {
   const LINE: StanCue = { mood: "idle", line: "HELLO" };
   const shown = (tree: ReturnType<typeof mount>) =>
-    tree.root.findByType(StanCorner).props.cue as StanCue;
+    tree.root.findByType(StanStand).props.cue as StanCue;
   const wait = (ms: number) =>
     act(() => {
       jest.advanceTimersByTime(ms);
     });
   const screen = (cue: StanCue) => (
-    <SetupScaffold cue={cue}>{null}</SetupScaffold>
+    <SetupSlate stage="corner" cue={cue}>
+      {null}
+    </SetupSlate>
   );
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
@@ -157,39 +153,6 @@ describe("a setup button's focus (Fire's FocusStyle)", () => {
     act(() => (button().props.onFocus as () => void)());
     expect(style(button()).borderRadius).toBe(999);
     expect(style(button()).transform).toBeUndefined();
-    act(() => tree.unmount());
-  });
-});
-
-// Fire's `screenLift`: a circle from the middle of the screen, 0.8 of its longer side, behind the setup column.
-describe("a setup screen's ground (Fire's screenLift)", () => {
-  it.each([
-    ["dark", "#2E2A25", "#151412"],
-    ["light", "#F5F1E7", "#E6DFD0"],
-  ] as const)("%s: lifts from the middle to the edge", (theme, lift, edge) => {
-    const tree = mount(
-      <GuideThemeProvider theme={theme} setTheme={() => undefined}>
-        <SetupScaffold cue={null}>{null}</SetupScaffold>
-      </GuideThemeProvider>,
-    );
-    const { width, height } = Dimensions.get("window");
-    expect(tree.root.findByType(RadialGradient).props).toMatchObject({
-      gradientUnits: "userSpaceOnUse",
-      cx: width / 2,
-      cy: height / 2,
-      r: Math.max(width, height) * 0.8,
-    });
-    expect(tree.root.findAllByType(Stop).map((s) => s.props.stopColor)).toEqual(
-      [lift, edge],
-    );
-    // The column's own scroller paints nothing over the ground.
-    const content = tree.root.findAll(
-      (n) => n.props.testID === "setup-content",
-    )[0];
-    expect(
-      (StyleSheet.flatten(content.props.style) as { backgroundColor?: string })
-        .backgroundColor,
-    ).toBeUndefined();
     act(() => tree.unmount());
   });
 });

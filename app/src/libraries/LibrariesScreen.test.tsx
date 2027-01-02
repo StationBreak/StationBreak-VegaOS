@@ -15,15 +15,14 @@ import type {
 import { MAX_CHOSEN_LIBRARIES } from "../limits";
 import { LibrariesScreen, LIBRARIES_TEXT } from "./LibrariesScreen";
 import { COLLECTIONS_TEXT } from "./CollectionsRow";
+import { TickBox } from "./TickBox";
+import { DESIGN_WIDTH } from "../layout/designScale";
+import { SET_COLORS } from "../layout/setTheme";
+import { TUBES, tubeBounds } from "../set/tubeGeometry";
 import type { PickerState } from "./libraryPicker";
 import { COLLECTIONS_DEFAULT, type CollectionsStart } from "./collectionsSetup";
-import {
-  FIT_CASES,
-  flatStyle,
-  marginsAt,
-  TEST_WINDOW,
-  withFit,
-} from "../layout/testing";
+import { FIT_CASES, flatStyle, withFit } from "../layout/testing";
+import { slateRoom } from "../setup/testing";
 
 const A = "a".repeat(32);
 const B = "b".repeat(32);
@@ -505,7 +504,7 @@ describe("the library picker screen", () => {
     expect(save).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps its content to the safe area of the viewer's screen fit (5% by default, 1.5% on Edge)", async () => {
+  it("keeps its content to the safe area of the slate's opening (5% by default, 1.5% on Edge)", async () => {
     for (const [stored, share] of FIT_CASES) {
       let tree!: ReactTestRenderer;
       await act(async () => {
@@ -524,22 +523,56 @@ describe("the library picker screen", () => {
           ),
         );
       });
-      const scroll = tree.root.find(
-        (n) => n.props.contentContainerStyle !== undefined,
-      );
-      const style = flatStyle(scroll.props.contentContainerStyle);
-      const [side, edge] = marginsAt(share);
-      expect(style.paddingLeft).toBe(side);
-      // Stan's host (320 dp) and a 24 dp gap, in the window's scale, beyond the safe area on the right; the top at 8% of the height (Fire's `TOP_OFFSET`).
-      expect(style.paddingRight).toBe(
-        side + dpFor(Dimensions.get("window").width)(344),
-      );
-      expect([style.paddingTop, style.paddingBottom]).toEqual([
-        TEST_WINDOW.height * 0.08,
-        edge,
-      ]);
+      const { width } = Dimensions.get("window");
+      const bounds = tubeBounds(TUBES.slate);
+      const k = width / DESIGN_WIDTH;
+      const side = Math.round(bounds.width * k * share);
+      const edge = Math.round(bounds.height * k * share);
+      expect(slateRoom(tree)).toMatchObject({
+        paddingLeft: side,
+        // Stan's host (320 dp) and a 24 dp gap, in the window's scale, beyond the safe area on the right.
+        paddingRight: side + dpFor(width)(344),
+        paddingTop: edge,
+        paddingBottom: Math.max(edge, dpFor(width)(24)),
+      });
       act(() => tree.unmount());
     }
+  });
+
+  it("holds the headline and Continue outside what scrolls, with the rows and the switch inside (Fire `Footer`)", async () => {
+    const tree = mount({ list: () => Promise.resolve(ok(LIBS)) });
+    await settled();
+    const scrolled = tree.root.findAll(
+      (n) => n.props.testID === "setup-content",
+    )[0];
+    const inside = (props: Record<string, unknown>) =>
+      scrolled.findAll((n) =>
+        Object.entries(props).every(([key, value]) => n.props[key] === value),
+      ).length > 0;
+    expect(inside({ role: "checkbox" })).toBe(true);
+    expect(inside({ testID: "libraries-collections" })).toBe(true);
+    expect(inside({ testID: "libraries-continue" })).toBe(false);
+    expect(inside({ role: "heading" })).toBe(false);
+    expect(
+      tree.root.findAll((n) => n.props.testID === "libraries-continue"),
+    ).not.toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it("ticks a box in the set's cream with its mark in the chassis colour, whatever the appearance (Fire)", async () => {
+    const tree = mount({ list: () => Promise.resolve(ok(LIBS)) });
+    await settled();
+    const box = tree.root.findAll((n) => n.type === TickBox)[0];
+    expect(
+      flatStyle(box.findAll((n) => typeof n.type === "string")[0].props.style),
+    ).toMatchObject({
+      borderColor: SET_COLORS.dark.textPrimary,
+      backgroundColor: SET_COLORS.dark.textPrimary,
+    });
+    expect(
+      box.findAll((n) => n.props.stroke !== undefined)[0].props.stroke,
+    ).toBe(SET_COLORS.dark.chassis);
+    act(() => tree.unmount());
   });
 
   describe("Stan", () => {
